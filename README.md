@@ -1,14 +1,31 @@
 # Nature sounds
 
-A web app that generates endless wind, waves, rain and animal sounds in your browser: [hummat.github.io/nature-sounds](https://hummat.github.io/nature-sounds/)
+**[Listen here](https://hummat.github.io/nature-sounds/)**: endless wind, waves, rain and animals, generated live in your browser.
 
-Wind, waves and rain are random noise, shaped into gusts, breaking waves and single drops. Crickets, blackbirds, woodpeckers, frogs, owls and wolves are built from simple tones. Field recordings served as reference for the frequencies, how they change over time and how often a wave breaks or a bird sings. The page contains the resulting numbers, but none of the audio, and it never loops.
+![Frequencies of the generated sound over time, with four waves, crickets, blackbirds and an owl](thumbnail.webp)
 
-Mix the sounds with the sliders, or let the app pick a random mix, once or again and again. Mixes can switch at intervals or change continuously, and only the ticked settings take part.
+## Why?
 
-"Fully random" combines any sounds. "Realistic" makes up a place, a time of day and the weather, and works out the sounds from them: strong wind makes the waves break, blackbirds sing most at dawn and in light rain, frogs and crickets need a mild, calm night, and all animals fall silent in a storm. The rules are in `mixer.js`; they are simplified and partly guesswork.
+I find listening to nature very relaxing and enjoyable, but often there's no nature around, or it isn't making the sounds I want. Sure, there are recordings, but those are like canned food: useful, but a bit repetitive and bland.
 
-After your first visit the page also works offline, and you can save a mix as an audio file of up to an hour.
+As it turns out, you can take recorded sounds apart into their frequencies and build them up again with some random variation. The result sounds similar, never repeats and can be changed to your taste. More wind? Fewer crickets? A lower owl? There's a slider for that.
+
+## How does it work?
+
+**Wind, waves and rain** are basically noise. What turns noise into wind is how loud each frequency is and how that changes over time, and both can be measured in real recordings (listed [below](#references)). The app draws new random numbers about 86 times per second, gives each frequency a loudness based on those measurements and turns the result into sound. Gusts, single waves and raindrops come at random times and strengths, so there is no loop.
+
+**Animals** need a different approach, because shaped noise doesn't get you a blackbird. For them, the pitch, length and rhythm of real calls were measured, and the app builds new calls from simple tones: gliding whistles for the birds, knocks for the woodpecker, a fast rattle for the frogs. Some are lower than in reality (on purpose), since high sounds get annoying quickly.
+
+**Random mixes** come in two flavours. "Fully random" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, then works out what you would hear: strong wind makes the waves break, blackbirds sing most at dawn and in light rain, and all animals fall silent in a storm. These rules are simplified and partly guesswork, though.
+
+None of the recorded audio is in the app, only numbers measured from it. Everything runs on your device.
+
+## Usage
+
+- Set the sliders yourself or press "Random mix". Only ticked settings change, and moving a slider unticks it.
+- Let the mix change on its own, either in steps or continuously, at the speed you like.
+- Save up to an hour as an audio file. If the mix is set to change, the recording changes too.
+- After your first visit, the page also works offline.
 
 ## Build
 

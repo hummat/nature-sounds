@@ -29,7 +29,7 @@ function anyMix(free) {
   if (Object.keys(groups).length && chance(0.55)) add(near(0.15, 0.5));
   if (Object.keys(groups).length && chance(0.15)) add(near(0.1, 0.3));
   for (const animal of LAYERS.animals) if (chance(0.13)) mix[animal] = near(0.15, 0.5);
-  return { ...mix, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
+  return { ...mix, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
 }
 
 /** Weather at some place and time, following on from `last` or unrelated to it. Everything runs from 0 to 1, except `hour`. */
@@ -47,7 +47,7 @@ function weather(last) {
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
     warm: last ? 0.7 * last.warm + 0.3 * Math.random() : near(0.1, 1),
     blackbirds: visits(0.85), woodpecker: visits(0.6), crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
-    swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
+    hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
 const PLACES = ["coast", "forest", "mountain", "pond"];
@@ -72,7 +72,7 @@ function scene(w) {
     frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
     owl: 0.45 * w.owl * night * calm * dry(0.25) * (forest + 0.3 * pond),
     wolves: 0.45 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
-    strength: 0.08 + 0.42 * wind, swing: w.swing, pace: -0.5 + 0.9 * wind, brightness: -0.45 + 0.35 * wind + w.tone, width: w.width,
+    hoot: w.hoot, strength: 0.08 + 0.42 * wind, swing: w.swing, pace: -0.5 + 0.9 * wind, brightness: -0.45 + 0.35 * wind + w.tone, width: w.width,
     // birds sing most in light rain and right after it; crickets chirp faster when it is warm
     lively: { blackbirds: 0.7 + 0.8 * above(wet, 0.05, 0.4), crickets: 0.7 + 0.6 * warm, frogs: 0.7 + 0.5 * wet },
   };

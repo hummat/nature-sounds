@@ -260,7 +260,7 @@ class Engine {
     const silent = () => Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0]));
     this.params = {
       ...silent(),
-      strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, brightness: -0.25, width: 1,
+      strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
     this.volume = silent(); // follows the levels in `params` smoothly
@@ -372,7 +372,7 @@ class Engine {
     }));
     animals.pack = { wait: 2 };
     animals.wolves = [-0.6, 0.1, 0.5, -0.2].map((pan, i) => ({ pan, far: [0.75, 1, 0.9, 1][i], pitch: [390, 460, 330, 540][i] * uniform(0.94, 1.06) }));
-    animals.owls = [{ pan: 0.4, far: 0.75, pitch: uniform(0.68, 0.74), wait: 2 }, { pan: -0.8, far: 1, pitch: uniform(0.68, 0.74), wait: uniform(15, 40) }];
+    animals.owls = [{ pan: 0.4, far: 0.75, pitch: uniform(0.96, 1.04), wait: 2 }, { pan: -0.8, far: 1, pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
   }
 
   /** A blackbird phrase: a few fluted, sliding notes, sometimes with a faint squeaky end. */
@@ -507,7 +507,7 @@ class Engine {
     if (owl > AUDIBLE) {
       for (const o of kind.owls) {
         if (!due("owl", o)) continue;
-        const pause = uniform(3.2, 4.6), hoot = (wait, length, pitch, more) => call("owl", o, { wait, length, pitch: pitch * o.pitch, attack: 0.09, release: 0.16, loud: 1.5, ...more });
+        const height = o.pitch * 2 ** (this.params.hoot / 12), pause = uniform(3.2, 4.6), hoot = (wait, length, pitch, more) => call("owl", o, { wait, length, pitch: pitch * height, attack: 0.09, release: 0.16, loud: 1.5, ...more });
         hoot(0.002, uniform(0.8, 0.95), 915, { glide: -3.4, arch: 1.1 });
         hoot(0.9 + pause, 0.13, 750, { glide: -1.5, arch: 0.8, loud: 0.8, attack: 0.03, release: 0.06 });
         hoot(1.65 + pause, uniform(1.15, 1.4), 850, { glide: -2.2, arch: 1, throb: [0.75, uniform(7, 10)] });
