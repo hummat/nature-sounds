@@ -199,6 +199,7 @@ class Note {
     Object.assign(this, { wait: 0, glide: 0, arch: 0, trill: [0, 1], throb: [0, 1], attack: 0.02, release: 0.04, overtone: 0.04, rough: [0.08, 120] }, options);
     this.phase = 0;
     this.beat = 0;
+    this.low = 0;
     this.age = 0;
   }
   /** Add one block to `block`; returns false once the note is over. */
@@ -218,6 +219,10 @@ class Note {
       }
       const edge = smoothstep(Math.min(1, t / this.attack)) * smoothstep(Math.min(1, (this.length - t) / this.release));
       this.phase += step;
+      if (this.scrape && t < 0.01) { // friction as the wings catch
+        this.low += 0.45 * (gauss() - this.low);
+        block[i] += this.loud * this.scrape * this.low * Math.min(1, t / 0.0006) * Math.exp(-t / 0.0018);
+      }
       // more air than voice at both ends
       const air = 1 + this.rough[0] * (2 - edge) * this.breath.next();
       block[i] += this.level * edge * air * (Math.sin(this.phase) + this.overtone * (Math.sin(2 * this.phase) + 0.35 * Math.sin(3 * this.phase)));
@@ -279,8 +284,8 @@ class Howl {
     }
     if (this.wait > block.length / rate) { this.wait -= block.length / rate; return true; }
     const [slow, fast, ...levels] = this.waver.map((w) => w.next()), from = this.now;
-    this.now = levels.map((x, n) => this.partials[n] * 10 ** (((n ? 6 : 3) * clamp(x, -2, 1.5)) / 20));
-    const now = from.map(() => 0), sway = 0.3 * slow + 0.12 * fast, before = this.sway ?? sway;
+    this.now = levels.map((x, n) => this.partials[n] * 10 ** (((n ? 5 : 2.5) * clamp(x, -2, 1.5)) / 20));
+    const now = from.map(() => 0), sway = 0.25 * slow + 0.08 * fast, before = this.sway ?? sway;
     this.sway = sway;
     let step = 0;
     for (let i = 0; i < block.length; i++) {
@@ -299,33 +304,45 @@ class Howl {
       let v = 0;
       for (let n = 0; n < now.length; n++) v += now[n] * Math.sin((n + 1) * p);
       // the voice only settles after a moment and falls apart at the end
-      const unsteady = 0.04 + 0.35 * Math.exp(-t / 0.12) + 0.35 * smoothstep(clamp((u - 0.8) / 0.2, 0, 1)) + (this.crack ? 0.5 * Math.exp(-(((t - this.crack) / 0.05) ** 2)) : 0);
+      const unsteady = 0.02 + 0.2 * Math.exp(-t / 0.12) + 0.2 * smoothstep(clamp((u - 0.8) / 0.2, 0, 1)) + (this.crack ? 0.25 * Math.exp(-(((t - this.crack) / 0.05) ** 2)) : 0);
       block[i] += v * (1 + unsteady * this.breath.next());
     }
     return true;
   }
 }
 
-/** Faint, dull echo from trees all around: eight delay lines that feed each other, so that no pitch rings on. */
+/** Echo of a forest: hundreds of faint reflections at random times, dense at first; unlike delay loops it can't ring. */
 class Woods {
-  constructor(rate, seconds = 0.9) {
-    this.lines = [0.0411, 0.0533, 0.0677, 0.0797, 0.0931, 0.1087, 0.1279, 0.1493].map((delay) => ({
-      data: new Float32Array(Math.round(delay * rate)), at: 0, low: 0, keep: 10 ** ((-3 * delay) / seconds),
-    }));
-    this.damp = 1 - Math.exp((-2 * Math.PI * 1800) / rate);
+  constructor(rate, seconds = 0.6, count = 160) {
+    const size = 2 ** Math.ceil(Math.log2(seconds * rate + 2 * HOP));
+    Object.assign(this, { data: new Float32Array(size), mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
+    this.ears = [0, 1].map(() => {
+      const echoes = Array.from({ length: count }, () => {
+        const t = 0.012 + (seconds - 0.02) * Math.random() ** 1.6;
+        return { delay: Math.round(t * rate), loud: 10 ** ((-2.2 * t) / seconds) * (Math.random() < 0.5 ? -1 : 1) };
+      });
+      const energy = Math.sqrt(echoes.reduce((sum, e) => sum + e.loud ** 2, 0));
+      return echoes.map((e) => ({ ...e, loud: e.loud / energy }));
+    });
   }
-  /** Echo `input` into both channels. */
+  /** Echo `input` into both channels, as loud as the input itself. */
   play(input, left, right) {
-    const { lines, damp } = this;
-    for (let i = 0; i < input.length; i++) {
-      let sum = 0;
-      for (const line of lines) sum += line.low += damp * (line.data[line.at] * line.keep - line.low);
-      for (let n = 0; n < 8; n++) {
-        const line = lines[n];
-        line.data[line.at] = input[i] + line.low - 0.25 * sum;
-        if (++line.at === line.data.length) line.at = 0;
-        const out = n & 2 ? -line.low : line.low;
-        if (n & 1) right[i] += out; else left[i] += out;
+    const { data, mask, at } = this, size = input.length;
+    let loudest = 0;
+    for (let i = 0; i < size; i++) {
+      this.low += this.damp * (input[i] - this.low);
+      data[(at + i) & mask] = this.low;
+      loudest = Math.max(loudest, Math.abs(this.low));
+    }
+    this.at = (at + size) & mask;
+    this.quiet = loudest > 1e-6 ? 0 : this.quiet + 1;
+    if (this.quiet > this.tail) return; // the last echo is over
+    for (let ear = 0; ear < 2; ear++) {
+      const out = ear ? right : left;
+      for (const { delay, loud } of this.ears[ear]) {
+        const from = (at - delay + data.length) & mask;
+        if (from + size <= data.length) for (let i = 0; i < size; i++) out[i] += loud * data[from + i];
+        else for (let i = 0; i < size; i++) out[i] += loud * data[(from + i) & mask];
       }
     }
   }
@@ -453,21 +470,21 @@ class Engine {
     const animals = this.kinds.animals;
     // `far` from 0 (close) to 1 (distant) makes an animal quieter, duller and more echoing
     // one species, so all crickets sing at nearly the same pitch; different ones would form chords
-    const chirp = logUniform([3500, 3900]);
-    animals.crickets = [-0.9, -0.55, -0.25, 0.1, 0.4, 0.7, 0.95, -0.7, 0.25, 0.8].map((pan, i) => ({
-      pan, far: [0.75, 1, 0.5, 0.95, 0.7, 1.1, 0.85, 1.5, 1.7, 1.6][i], pitch: chirp * uniform(0.97, 1.03), pulses: 3 + Math.floor(2.4 * Math.random()),
-      beat: logUniform([0.042, 0.058]), every: logUniform([0.5, 1.2]), wait: uniform(0, 3), singing: uniform(10, 40),
+    const chirp = logUniform([3700, 4200]);
+    animals.crickets = [[0.3, 0.35], [-0.6, 0.8], [0.85, 1.2], [-0.95, 1.4], [-0.2, 1.6], [0.6, 1.8]].map(([pan, far]) => ({
+      pan, far, pitch: chirp * uniform(0.975, 1.025), pulses: 3 + Math.floor(2 * Math.random()),
+      beat: uniform(0.04, 0.05), every: uniform(0.45, 0.8), wait: uniform(0, 3), singing: uniform(10, 40),
     }));
     animals.blackbirds = [[-0.45, 0.4], [0.75, 0.9]].map(([pan, far], i) => ({
       pan, far, songs: Array.from({ length: 12 }, () => this.motif()), last: -1, wait: 1 + 4 * i, singing: uniform(60, 180),
     }));
-    animals.woodpeckers = [{ pan: -0.5, far: 0.5, pitch: logUniform([620, 860]), wait: 1.5 }, { pan: 0.7, far: 0.95, pitch: logUniform([560, 900]), wait: uniform(8, 25) }];
+    animals.woodpeckers = [{ pan: -0.5, far: 0.5, pitch: logUniform([820, 1000]), wait: 1.5 }, { pan: 0.7, far: 0.95, pitch: logUniform([780, 1050]), wait: uniform(8, 25) }];
     animals.frogs = [[-0.85, 0.8], [-0.45, 0.35], [-0.1, 0.9], [0.25, 0.55], [0.55, 1], [0.9, 0.7]].map(([pan, far]) => ({
       pan, far, pitch: logUniform([680, 880]), mouth: [uniform(1.7, 2.4), uniform(0.3, 0.7), uniform(2.9, 3.7), uniform(0.05, 0.15)], beat: uniform(70, 105), every: uniform(0.17, 0.23), wait: uniform(0, 5), singing: uniform(15, 60),
     }));
     animals.pack = { wait: 2 };
     animals.wolves = [-0.6, 0.1, 0.5, -0.2].map((pan, i) => ({ pan, far: [0.75, 1, 0.9, 1][i], pitch: [390, 460, 330, 540][i] * uniform(0.94, 1.06),
-      voice: [1, uniform(0.35, 0.75), uniform(0.25, 0.6), uniform(0.06, 0.2), uniform(0.04, 0.12), uniform(0.02, 0.06)] }));
+      voice: [1, uniform(0.22, 0.34), uniform(0.16, 0.28), uniform(0.03, 0.06)] }));
     animals.owls = [{ pan: 0.4, far: 0.75, pitch: uniform(0.96, 1.04), wait: 2 }, { pan: -0.8, far: 1, pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
   }
 
@@ -489,7 +506,7 @@ class Engine {
     if (Math.random() < 0.4) {
       for (let n = 3 + Math.floor(4 * Math.random()); n > 0; n--) {
         const length = uniform(0.03, 0.09);
-        notes.push({ at, length, pitch: logUniform([2900, 4300]), glide: uniform(-7, 5), arch: uniform(-3, 3), loud: uniform(0.1, 0.2), trill: [0, 1], rough: [0.5, 350] });
+        notes.push({ at, length, pitch: logUniform([2900, 4300]), glide: uniform(-4, 3), arch: uniform(-1.5, 1.5), loud: uniform(0.08, 0.16), trill: [0, 1], rough: [0.25, 250] });
         at += length + uniform(0.01, 0.06);
       }
     }
@@ -502,7 +519,7 @@ class Engine {
     const call = (layer, animal, note, Voice = Note) => {
       const { far } = animal;
       const loud = 10 ** ((-14 * far) / 20) * (note.pitch / 1500) ** (brightness / 2) * note.loud;
-      kind.voices.push({ layer, pan: animal.pan, wet: note.wet ?? 0.05 + 0.3 * far, note: new Voice({ overtone: 0.05 * (1 - far), ...note, loud }) });
+      kind.voices.push({ layer, pan: animal.pan, wet: note.wet ?? 0.12 + 0.45 * far, note: new Voice({ overtone: 0.05 * (1 - far), ...note, loud }) });
     };
     /** Count down to the next call; between bouts the animal stays silent for `rest` seconds. */
     const due = (layer, animal, song, rest) => {
@@ -517,15 +534,15 @@ class Engine {
     if (crickets > AUDIBLE) {
       for (const c of kind.crickets) {
         if (!due("crickets", c, [15, 90], [4, 45])) continue;
-        const pitch = c.pitch * 2 ** (uniform(-0.1, 0.1) / 12), effort = uniform(0.6, 1), pulses = c.pulses - (Math.random() < 0.15 ? 1 : 0);
+        const pitch = c.pitch * 2 ** (uniform(-0.1, 0.1) / 12), effort = uniform(0.8, 1), pulses = c.pulses - (Math.random() < 0.15 ? 1 : 0);
         for (let p = 0; p < pulses; p++) {
           const length = c.beat * uniform(0.42, 0.55) * (p ? 1 : 0.8);
           call("crickets", c, {
-            wait: 0.002 + p * c.beat * uniform(0.97, 1.03), length, pitch: pitch * uniform(0.997, 1.003), glide: uniform(-1.3, -0.7),
-            loud: 1.8 * effort * (p ? uniform(0.65, 1) : uniform(0.35, 0.65)), attack: 0.12 * length, release: 0.75 * length, overtone: 0.05, rough: [0.2, 180], wet: 0.04,
+            wait: 0.002 + p * c.beat * uniform(0.97, 1.03), length, pitch: pitch * uniform(0.997, 1.003), glide: uniform(-1.6, -1),
+            loud: 1.8 * effort * (p ? uniform(0.85, 1) : uniform(0.45, 0.65)), attack: 0.2 * length, release: 0.7 * length, overtone: 0.05, rough: [0.1, 120], scrape: 0.35 * Math.max(0, 1 - c.far), wet: 0.1,
           });
         }
-        c.wait = c.pulses * c.beat + c.every * uniform(0.85, 1.2) * (Math.random() < 0.06 ? uniform(2, 5) : 1);
+        c.wait = c.pulses * c.beat + c.every * uniform(0.95, 1.06) * (Math.random() < 0.06 ? uniform(2, 5) : 1);
       }
     }
     if (blackbirds > AUDIBLE) {
@@ -542,8 +559,8 @@ class Engine {
         for (const n of notes.slice(0, until)) {
           const own = n.length * uniform(0.9, 1.1);
           call("blackbirds", bird, {
-            rough: [uniform(0.04, 0.16), 130], ...n, wait: 0.002 + n.at + late, length: own, pitch: n.pitch * shift * uniform(0.985, 1.015), loud: 0.9 * n.loud * uniform(0.75, 1),
-            attack: Math.min(uniform(0.004, 0.03), 0.3 * own), release: Math.min(0.07, 0.5 * own), overtone: uniform(0.03, 0.12),
+            rough: [uniform(0.02, 0.06), 90], ...n, wait: 0.002 + n.at + late, length: own, pitch: n.pitch * shift * uniform(0.985, 1.015), loud: 0.9 * n.loud * uniform(0.75, 1),
+            attack: Math.min(uniform(0.015, 0.035), 0.35 * own), release: Math.min(0.08, 0.55 * own),
           });
           late += own - n.length + uniform(-0.008, 0.015);
         }
@@ -574,7 +591,7 @@ class Engine {
     if (woodpecker > AUDIBLE) {
       for (const w of kind.woodpeckers) {
         if (!due("woodpecker", w)) continue;
-        if (Math.random() < 0.15) { w.pitch = logUniform([560, 900]); w.pan = uniform(-0.9, 0.9); } // on to another tree
+        if (Math.random() < 0.15) { w.pitch = logUniform([780, 1050]); w.pan = uniform(-0.9, 0.9); } // on to another tree
         // the strikes come faster and faster, swell quickly and fade away
         const count = 10 + Math.floor(5 * Math.random()), speed = uniform(0.92, 1.08), strikes = [];
         for (let n = 0, at = 0; n < count; n++) {
@@ -584,8 +601,8 @@ class Engine {
         }
         const { pitch } = w;
         call("woodpecker", w, { wait: 0.002, strikes, pitch, 
-          modes: [[pitch, 1, 0.006], [1.27 * pitch, 0.6, 0.005], [1.63 * pitch, 0.4, 0.004], [0.5 * pitch, 0.35, 0.011], [2.6 * pitch, 0.3, 0.0025]],
-          loose: 0.03, attack: 0.0007, click: 1.6 * (1.2 - w.far), loud: 1.7 }, Knocks);
+          modes: [[pitch, 1, 0.007], [1.07 * pitch, 0.5, 0.009], [1.38 * pitch, 0.5, 0.005], [1.9 * pitch, 0.25, 0.003], [0.55 * pitch, 0.15, 0.008]],
+          loose: 0.03, attack: 0.0007, click: 0.7 * (1.2 - w.far), wet: 0.6, loud: 1.6 }, Knocks);
         w.wait = 1 + logUniform([5, 30]);
       }
     }
@@ -597,7 +614,7 @@ class Engine {
         const w = kind.wolves[(first + (n % count)) % 4], length = logUniform(Math.random() < 0.12 ? [5.5, 7] : [2, 5.5]), crack = Math.random() < 0.45 ? uniform(0.35, 1) : 0;
         call("wolves", w, {
           wait: at, length, pitch: w.pitch * uniform(0.93, 1.07), rise: uniform(3, 7), climb: uniform(0.07, 0.22), sag: uniform(1.5, 4.5), drop: uniform(1, 5),
-          crack, jump: uniform(3, 6), attack: uniform(0.12, 0.35), partials: w.voice.map((v, n) => v * 10 ** ((-3 * n * w.far) / 20)), loud: 1.5 * uniform(0.7, 1),
+          crack, jump: uniform(3, 6), attack: uniform(0.12, 0.35), partials: w.voice.map((v, n) => (n ? v * (1.1 - 0.5 * w.far) : v)), loud: 1.7 * uniform(0.7, 1),
         }, Howl);
         last = at + length;
         at += count === 1 ? length + uniform(2, 5) : uniform(2.5, 7);
