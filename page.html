@@ -23,6 +23,9 @@
   .row { display: grid; grid-template-columns: 7rem 1fr 44px; align-items: center; min-height: 44px; }
   .row input[type=checkbox] { justify-self: center; }
   input[type=checkbox] { width: 20px; height: 20px; margin: 0; vertical-align: middle; accent-color: var(--accent); }
+  section h2 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0; }
+  section h2 .link { width: 44px; }
+  section.off .row { opacity: .4; }
   .link { min-width: 0; padding: .5rem 0; background: none; color: var(--accent); font-weight: 400; text-decoration: underline; }
   input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
   a { color: var(--accent); }
@@ -54,21 +57,32 @@
   <div class="row"><label for="every">New mix every</label><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"><output id="pause" for="every"></output></div>
   <p class="caption">Random mixes change the ticked settings. Moving a slider unticks it. <button id="all" type="button" class="link">Tick all</button></p>
   <form id="controls">
-    <h2>Wind</h2>
+    <section>
+    <h2>Wind <button type="button" class="link" aria-pressed="true" aria-label="Wind on or off">On</button></h2>
     <div class="row"><label for="original">Original</label><input type="range" id="original" name="original" min="0" max="1" step="0.01" value="0.8"><input type="checkbox" value="original" aria-label="Include Original in random mixes" checked></div>
     <div class="row"><label for="open">Open</label><input type="range" id="open" name="open" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="open" aria-label="Include Open in random mixes" checked></div>
     <div class="row"><label for="mountain">Mountains</label><input type="range" id="mountain" name="mountain" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="mountain" aria-label="Include Mountains in random mixes" checked></div>
     <div class="row"><label for="forest">Forest</label><input type="range" id="forest" name="forest" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="forest" aria-label="Include Forest in random mixes" checked></div>
-    <h2>Waves</h2>
+    </section>
+    <section>
+    <h2>Waves <button type="button" class="link" aria-pressed="true" aria-label="Waves on or off">On</button></h2>
     <div class="row"><label for="swell">Soft swell</label><input type="range" id="swell" name="swell" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="swell" aria-label="Include Soft swell in random mixes" checked></div>
     <div class="row"><label for="breakers">Breakers</label><input type="range" id="breakers" name="breakers" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="breakers" aria-label="Include Breakers in random mixes" checked></div>
     <div class="row"><label for="spacing">Spacing</label><input type="range" id="spacing" name="spacing" min="4" max="15" step="0.1" value="6.5"><input type="checkbox" value="spacing" aria-label="Include Spacing in random mixes" checked></div>
-    <h2>Rain</h2>
+    </section>
+    <section>
+    <h2>Rain <button type="button" class="link" aria-pressed="true" aria-label="Rain on or off">On</button></h2>
     <div class="row"><label for="distant">Distant rain</label><input type="range" id="distant" name="distant" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="distant" aria-label="Include Distant rain in random mixes" checked></div>
     <div class="row"><label for="drops">Soft drops</label><input type="range" id="drops" name="drops" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="drops" aria-label="Include Soft drops in random mixes" checked></div>
     <div class="row"><label for="plinks">Plinks</label><input type="range" id="plinks" name="plinks" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="plinks" aria-label="Include Plinks in random mixes" checked></div>
     <div class="row"><label for="heavy">Heavy drops</label><input type="range" id="heavy" name="heavy" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="heavy" aria-label="Include Heavy drops in random mixes" checked></div>
-    <h2>Animals</h2>
+    <div class="row"><label for="leaves">On leaves</label><input type="range" id="leaves" name="leaves" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="leaves" aria-label="Include On leaves in random mixes" checked></div>
+    <div class="row"><label for="tent">On a tent</label><input type="range" id="tent" name="tent" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="tent" aria-label="Include On a tent in random mixes" checked></div>
+    <div class="row"><label for="roof">On a roof</label><input type="range" id="roof" name="roof" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="roof" aria-label="Include On a roof in random mixes" checked></div>
+    <div class="row"><label for="metal">On metal</label><input type="range" id="metal" name="metal" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="metal" aria-label="Include On metal in random mixes" checked></div>
+    </section>
+    <section>
+    <h2>Animals <button type="button" class="link" aria-pressed="true" aria-label="Animals on or off">On</button></h2>
     <div class="row"><label for="crickets">Crickets</label><input type="range" id="crickets" name="crickets" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="crickets" aria-label="Include Crickets in random mixes" checked></div>
     <div class="row"><label for="blackbirds">Blackbirds</label><input type="range" id="blackbirds" name="blackbirds" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="blackbirds" aria-label="Include Blackbirds in random mixes" checked></div>
     <div class="row"><label for="woodpecker">Woodpecker</label><input type="range" id="woodpecker" name="woodpecker" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="woodpecker" aria-label="Include Woodpecker in random mixes" checked></div>
@@ -76,6 +90,7 @@
     <div class="row"><label for="owl">Tawny owl</label><input type="range" id="owl" name="owl" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="owl" aria-label="Include Tawny owl in random mixes" checked></div>
     <div class="row"><label for="hoot">Owl pitch</label><input type="range" id="hoot" name="hoot" min="-12" max="3" step="0.1" value="-6"><input type="checkbox" value="hoot" aria-label="Include Owl pitch in random mixes" checked></div>
     <div class="row"><label for="wolves">Wolves</label><input type="range" id="wolves" name="wolves" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="wolves" aria-label="Include Wolves in random mixes" checked></div>
+    </section>
     <h2>Character</h2>
     <div class="row"><label for="strength">Strength</label><input type="range" id="strength" name="strength" min="0" max="0.8" step="0.01" value="0.25"><input type="checkbox" value="strength" aria-label="Include Strength in random mixes" checked></div>
     <div class="row"><label for="swing">Ebb and swell</label><input type="range" id="swing" name="swing" min="0" max="2" step="0.01" value="1.4"><input type="checkbox" value="swing" aria-label="Include Ebb and swell in random mixes" checked></div>
@@ -110,10 +125,18 @@ let audio, node, gain, playing = false, stopAt = 0, levels = [], path;
 
 const ticks = [...controls.querySelectorAll("input[type=checkbox]")];
 
+/** Is the category of this setting switched off? */
+const off = (name) => $(name).closest("section")?.classList.contains("off");
+function turn(section, on) {
+  section.classList.toggle("off", !on);
+  const button = section.querySelector("button");
+  button.textContent = on ? "On" : "Off";
+  button.ariaPressed = on;
+}
 /** What the mixer needs to know, see Mixer.update. */
 function settings() {
-  const values = Object.fromEntries(ticks.map(({ value: name }) => [name, Number($(name).value)]));
-  return { values, free: ticks.filter((t) => t.checked).map((t) => t.value), auto: $("auto").value, style: $("style").value, every: 30 * 60 ** $("every").value };
+  const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && $(name).max === "1" ? 0 : Number($(name).value)]));
+  return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: $("auto").value, style: $("style").value, every: 30 * 60 ** $("every").value };
 }
 function apply(more) {
   const mix = settings(), { every } = mix;
@@ -135,7 +158,7 @@ async function start() {
     node.connect(gain).connect(audio.destination);
     node.port.onmessage = ({ data }) => {
       if (data.values) {
-        for (const { checked, value: name } of ticks) if (checked) $(name).value = data.values[name];
+        for (const { checked, value: name } of ticks) if (checked && !off(name)) $(name).value = data.values[name];
         path = data.path;
         return;
       }
@@ -196,12 +219,14 @@ $("random").addEventListener("click", async () => {
   if (!playing) await start();
   apply({ shuffle: true, fade });
 });
+for (const section of controls.querySelectorAll("section")) section.querySelector("button").addEventListener("click", () => { turn(section, section.classList.contains("off")); apply(); });
 $("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
 for (const id of ["style", "auto", "every"]) $(id).addEventListener("input", () => { path = undefined; apply(); });
 $("timer").addEventListener("change", setTimer);
 controls.addEventListener("input", ({ target }) => {
   const tick = ticks.find((t) => t.value === target.name);
   if (tick) tick.checked = false;
+  if (tick && off(tick.value)) turn(target.closest("section"), true); // moving a slider of a silent category switches it on
   apply();
 });
 controls.addEventListener("submit", (e) => e.preventDefault());
