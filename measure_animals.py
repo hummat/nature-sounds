@@ -22,6 +22,8 @@ REFS = {
     "cricket": ((2500, 9000), 0.012, [("Otterbahn", 253447), ("fran_marenco", 853972), ("TRP", 568820)]),
     "blackbird": ((1000, 8000), 0.06, [("Kinoton", 393517), ("richwise", 811988), ("reinsamba", 98741), ("Sacha.Julien", 725332)]),
     "owl": ((400, 1400), 0.15, [("sean.townsend", 202917), ("Patrick_Corra", 745208)]),
+    "frog": ((200, 5000), 0.03, [("Benboncan", 62256)]),
+    "wolf": ((180, 1400), 0.3, [("Sacha.Julien", 762242), ("betchkal", 500646)]),
 }
 
 

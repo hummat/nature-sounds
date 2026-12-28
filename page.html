@@ -17,8 +17,13 @@
   .bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
   button { font: inherit; font-weight: 600; min-width: 7rem; padding: .75rem 1.25rem; border: 0; border-radius: 4px; background: var(--accent); color: #1b170d; cursor: pointer; }
   button.plain { background: none; color: var(--text); border: 1px solid var(--line); }
+  .row select { grid-column: 2 / 4; width: 100%; min-width: 0; margin: .25rem 0; }
+  output { white-space: nowrap; font-size: .85rem; text-align: right; }
   select { font: inherit; padding: .65rem .6rem; color: var(--text); background: #1a2017; border: 1px solid var(--line); border-radius: 4px; }
-  .row { display: grid; grid-template-columns: 7rem 1fr; align-items: center; min-height: 44px; }
+  .row { display: grid; grid-template-columns: 7rem 1fr 44px; align-items: center; min-height: 44px; }
+  .row input[type=checkbox] { justify-self: center; }
+  input[type=checkbox] { width: 20px; height: 20px; margin: 0; vertical-align: middle; accent-color: var(--accent); }
+  .link { min-width: 0; padding: .5rem 0; background: none; color: var(--accent); font-weight: 400; text-decoration: underline; }
   input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
   a { color: var(--accent); }
   .home { float: right; font-size: .9rem; }
@@ -43,36 +48,43 @@
       </select>
     </label>
   </div>
+  <h2>Random mix</h2>
+  <div class="row"><label for="style">Rules</label><select id="style"><option value="realistic">Realistic: sounds fit place, time and weather</option><option value="any">Fully random: any sounds together</option></select></div>
+  <div class="row"><label for="auto">Changes</label><select id="auto"><option value="off">Only when I press the button</option><option value="mixes">A new mix now and again</option><option value="drift">Continuously</option></select></div>
+  <div class="row"><label for="every">New mix every</label><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"><output id="pause" for="every"></output></div>
+  <p class="caption">Random mixes change the ticked settings. Moving a slider unticks it. <button id="all" type="button" class="link">Tick all</button></p>
   <form id="controls">
     <h2>Wind</h2>
-    <label class="row">Original <input type="range" name="original" min="0" max="1" step="0.01" value="0.8"></label>
-    <label class="row">Open <input type="range" name="open" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Mountains <input type="range" name="mountain" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Forest <input type="range" name="forest" min="0" max="1" step="0.01" value="0"></label>
+    <div class="row"><label for="original">Original</label><input type="range" id="original" name="original" min="0" max="1" step="0.01" value="0.8"><input type="checkbox" value="original" aria-label="Original takes part in random mixes" checked></div>
+    <div class="row"><label for="open">Open</label><input type="range" id="open" name="open" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="open" aria-label="Open takes part in random mixes" checked></div>
+    <div class="row"><label for="mountain">Mountains</label><input type="range" id="mountain" name="mountain" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="mountain" aria-label="Mountains takes part in random mixes" checked></div>
+    <div class="row"><label for="forest">Forest</label><input type="range" id="forest" name="forest" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="forest" aria-label="Forest takes part in random mixes" checked></div>
     <h2>Waves</h2>
-    <label class="row">Soft swell <input type="range" name="swell" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Breakers <input type="range" name="breakers" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Spacing <input type="range" name="spacing" min="4" max="15" step="0.1" value="6.5"></label>
+    <div class="row"><label for="swell">Soft swell</label><input type="range" id="swell" name="swell" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="swell" aria-label="Soft swell takes part in random mixes" checked></div>
+    <div class="row"><label for="breakers">Breakers</label><input type="range" id="breakers" name="breakers" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="breakers" aria-label="Breakers takes part in random mixes" checked></div>
+    <div class="row"><label for="spacing">Spacing</label><input type="range" id="spacing" name="spacing" min="4" max="15" step="0.1" value="6.5"><input type="checkbox" value="spacing" aria-label="Spacing takes part in random mixes" checked></div>
     <h2>Rain</h2>
-    <label class="row">Distant rain <input type="range" name="distant" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Soft drops <input type="range" name="drops" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Plinks <input type="range" name="plinks" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Heavy drops <input type="range" name="heavy" min="0" max="1" step="0.01" value="0"></label>
+    <div class="row"><label for="distant">Distant rain</label><input type="range" id="distant" name="distant" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="distant" aria-label="Distant rain takes part in random mixes" checked></div>
+    <div class="row"><label for="drops">Soft drops</label><input type="range" id="drops" name="drops" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="drops" aria-label="Soft drops takes part in random mixes" checked></div>
+    <div class="row"><label for="plinks">Plinks</label><input type="range" id="plinks" name="plinks" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="plinks" aria-label="Plinks takes part in random mixes" checked></div>
+    <div class="row"><label for="heavy">Heavy drops</label><input type="range" id="heavy" name="heavy" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="heavy" aria-label="Heavy drops takes part in random mixes" checked></div>
     <h2>Animals</h2>
-    <label class="row">Crickets <input type="range" name="crickets" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Blackbirds <input type="range" name="blackbirds" min="0" max="1" step="0.01" value="0"></label>
-    <label class="row">Tawny owl <input type="range" name="owl" min="0" max="1" step="0.01" value="0"></label>
+    <div class="row"><label for="crickets">Crickets</label><input type="range" id="crickets" name="crickets" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="crickets" aria-label="Crickets takes part in random mixes" checked></div>
+    <div class="row"><label for="blackbirds">Blackbirds</label><input type="range" id="blackbirds" name="blackbirds" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="blackbirds" aria-label="Blackbirds takes part in random mixes" checked></div>
+    <div class="row"><label for="frogs">Frogs</label><input type="range" id="frogs" name="frogs" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="frogs" aria-label="Frogs takes part in random mixes" checked></div>
+    <div class="row"><label for="owl">Tawny owl</label><input type="range" id="owl" name="owl" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="owl" aria-label="Tawny owl takes part in random mixes" checked></div>
+    <div class="row"><label for="wolves">Wolves</label><input type="range" id="wolves" name="wolves" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="wolves" aria-label="Wolves takes part in random mixes" checked></div>
     <h2>Character</h2>
-    <label class="row">Strength <input type="range" name="strength" min="0" max="0.8" step="0.01" value="0.25"></label>
-    <label class="row">Ebb and swell <input type="range" name="swing" min="0" max="2" step="0.01" value="1.4"></label>
-    <label class="row">Pace <input type="range" name="pace" min="-1.5" max="1.5" step="0.01" value="0"></label>
-    <label class="row">Brightness <input type="range" name="brightness" min="-1" max="1" step="0.01" value="-0.25"></label>
-    <label class="row">Stereo width <input type="range" name="width" min="0" max="1" step="0.01" value="1"></label>
+    <div class="row"><label for="strength">Strength</label><input type="range" id="strength" name="strength" min="0" max="0.8" step="0.01" value="0.25"><input type="checkbox" value="strength" aria-label="Strength takes part in random mixes" checked></div>
+    <div class="row"><label for="swing">Ebb and swell</label><input type="range" id="swing" name="swing" min="0" max="2" step="0.01" value="1.4"><input type="checkbox" value="swing" aria-label="Ebb and swell takes part in random mixes" checked></div>
+    <div class="row"><label for="pace">Pace</label><input type="range" id="pace" name="pace" min="-1.5" max="1.5" step="0.01" value="0"><input type="checkbox" value="pace" aria-label="Pace takes part in random mixes" checked></div>
+    <div class="row"><label for="brightness">Brightness</label><input type="range" id="brightness" name="brightness" min="-1" max="1" step="0.01" value="-0.25"><input type="checkbox" value="brightness" aria-label="Brightness takes part in random mixes" checked></div>
+    <div class="row"><label for="width">Stereo width</label><input type="range" id="width" name="width" min="0" max="1" step="0.01" value="1"><input type="checkbox" value="width" aria-label="Stereo width takes part in random mixes" checked></div>
     <h2>Output</h2>
-    <label class="row">Volume <input type="range" name="volume" min="0" max="1" step="0.01" value="0.7"></label>
+    <div class="row"><label for="volume">Volume</label><input type="range" id="volume" name="volume" min="0" max="1" step="0.01" value="0.7"></div>
   </form>
   <h2>Recording</h2>
-  <p class="caption">Save the current mix as an audio file. It plays without a connection.</p>
+  <p class="caption">Save the current mix as an audio file, including its changes if they are on. It plays without a connection.</p>
   <div class="bar">
     <button id="record" type="button">Record</button>
     <label>Length
@@ -92,68 +104,21 @@ const WEB = location.protocol.startsWith("http"); // a page opened from disk can
 const $ = (id) => document.getElementById(id);
 const controls = $("controls"), canvas = $("history");
 const FADE = 60; // seconds
-let audio, node, gain, playing = false, stopAt = 0, levels = [];
+let audio, node, gain, playing = false, stopAt = 0, levels = [], path;
 
+const ticks = [...controls.querySelectorAll("input[type=checkbox]")];
+
+/** What the mixer needs to know, see Mixer.update. */
 function settings() {
-  const v = Object.fromEntries([...new FormData(controls)].map(([k, x]) => [k, Number(x)]));
-  v.pace = 2 ** v.pace;
-  return v;
+  const values = Object.fromEntries(ticks.map(({ value: name }) => [name, Number($(name).value)]));
+  return { values, free: ticks.filter((t) => t.checked).map((t) => t.value), auto: $("auto").value, style: $("style").value, every: 30 * 60 ** $("every").value };
 }
-function apply() {
+function apply(more) {
+  const mix = settings(), { every } = mix;
+  $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
   if (!node) return; // still starting; start() applies the settings itself
-  const v = settings();
-  node.port.postMessage(v);
-  if (playing) ramp(v.volume ** 2, 0.3);
-}
-/** Between `lo` and `hi`, mostly near the middle. */
-const near = (lo, hi) => lo + ((hi - lo) * (Math.random() + Math.random())) / 2;
-const chance = (p) => Math.random() < p;
-/** Pick a key of `weights`, in proportion to its weight. */
-function pick(weights) {
-  let at = Math.random() * Object.values(weights).reduce((sum, w) => sum + w, 0);
-  return Object.keys(weights).find((key) => (at -= weights[key]) < 0) ?? Object.keys(weights)[0];
-}
-/** One leading sound, perhaps quieter company and fitting animals; dark and changing rather than bright and steady. */
-function randomMix() {
-  const mix = {};
-  const add = {
-    wind(level) {
-      const weights = { original: 4, open: 2, mountain: 1.5, forest: 2 }, first = pick(weights);
-      mix[first] = level;
-      delete weights[first];
-      if (chance(0.35)) mix[pick(weights)] = level * near(0.25, 0.6);
-    },
-    waves(level) {
-      const first = pick({ swell: 1, breakers: 1 });
-      mix[first] = level;
-      if (chance(0.6)) mix[first === "swell" ? "breakers" : "swell"] = level * near(0.15, 0.7);
-    },
-    rain(level) {
-      mix.drops = level;
-      mix.distant = level * near(0.1, 0.8);
-      if (chance(0.35)) mix.plinks = level * near(0.15, 0.5);
-      if (chance(0.35)) mix.heavy = level * near(0.2, 0.6);
-    },
-  };
-  const weights = { wind: 4, waves: 3, rain: 3 }, lead = pick(weights);
-  add[lead](near(0.55, 0.9));
-  delete weights[lead];
-  if (chance(0.55)) {
-    const second = pick(weights);
-    add[second](near(0.15, 0.5));
-    delete weights[second];
-    if (chance(0.15)) add[Object.keys(weights)[0]](near(0.1, 0.3));
-  }
-  if (chance(mix.drops ? 0.15 : lead === "waves" ? 0.25 : 0.6)) {
-    if (chance(0.45)) mix.blackbirds = near(0.2, 0.6);
-    else {
-      if (chance(0.75)) mix.crickets = near(0.1, 0.4);
-      if (!mix.crickets || chance(0.5)) mix.owl = near(0.2, 0.55);
-    }
-  }
-  Object.assign(mix, { strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), brightness: near(-0.65, 0.1), width: near(0.8, 1) });
-  for (const slider of controls.querySelectorAll("input")) if (slider.name !== "volume") slider.value = mix[slider.name] ?? 0;
-  apply();
+  node.port.postMessage({ ...mix, ...more });
+  if (playing) ramp($("volume").value ** 2, 0.3);
 }
 function ramp(value, seconds) {
   gain.gain.cancelScheduledValues(audio.currentTime);
@@ -166,7 +131,16 @@ async function start() {
     node = new AudioWorkletNode(audio, "nature", { numberOfInputs: 0, outputChannelCount: [2] });
     gain = new GainNode(audio, { gain: 0 });
     node.connect(gain).connect(audio.destination);
-    node.port.onmessage = ({ data }) => { levels.push(data); if (levels.length > 480) levels.shift(); draw(); };
+    node.port.onmessage = ({ data }) => {
+      if (data.values) {
+        for (const { checked, value: name } of ticks) if (checked) $(name).value = data.values[name];
+        path = data.path;
+        return;
+      }
+      levels.push(data.levels);
+      if (levels.length > 480) levels.shift();
+      draw();
+    };
   }
   await audio.resume();
   $("take").pause();
@@ -198,7 +172,7 @@ setInterval(() => {
   if (!playing || !stopAt) return;
   const left = stopAt - audio.currentTime;
   if (left <= 0) stop();
-  else { if (left < FADE) ramp(settings().volume ** 2 * (left / FADE) ** 2, 1.5); show(); }
+  else { if (left < FADE) ramp($("volume").value ** 2 * (left / FADE) ** 2, 1.5); show(); }
 }, 1000);
 
 function draw() {
@@ -215,9 +189,19 @@ function draw() {
   });
 }
 $("play").addEventListener("click", () => (playing ? stop() : start()));
-$("random").addEventListener("click", () => { randomMix(); if (!playing) start(); });
+$("random").addEventListener("click", async () => {
+  const fade = playing ? 2 : 0.01;
+  if (!playing) await start();
+  apply({ shuffle: true, fade });
+});
+$("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
+for (const id of ["style", "auto", "every"]) $(id).addEventListener("input", () => { path = undefined; apply(); });
 $("timer").addEventListener("change", setTimer);
-controls.addEventListener("input", apply);
+controls.addEventListener("input", ({ target }) => {
+  const tick = ticks.find((t) => t.value === target.name);
+  if (tick) tick.checked = false;
+  apply();
+});
 controls.addEventListener("submit", (e) => e.preventDefault());
 
 const STORE = "nature-recording"; // the last recording survives a reload on the web version
@@ -260,8 +244,9 @@ $("record").addEventListener("click", () => {
     endRecording("Ready");
     $("progress").textContent = await keep(data.blob, minutes);
   };
-  worker.postMessage({ params: settings(), minutes });
+  worker.postMessage({ mix: { ...settings(), path }, minutes });
 });
+apply();
 $("take").addEventListener("play", () => { if (playing) stop(); });
 $("repeat").addEventListener("change", (e) => { $("take").loop = e.target.checked; });
 if (WEB) {

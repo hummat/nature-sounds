@@ -4,18 +4,18 @@ if (typeof WorkerGlobalScope !== "undefined") {
 
   self.onmessage = ({ data }) => record(data).catch((error) => self.postMessage({ error: String(error) }));
 
-  async function record({ params, minutes }) {
+  async function record({ mix, minutes }) {
     const config = { codec: "opus", sampleRate: RATE, numberOfChannels: 2, bitrate: 128000 };
     const opus = typeof AudioEncoder !== "undefined" && (await AudioEncoder.isConfigSupported(config)).supported;
     const total = minutes * 60 * RATE, sink = opus ? new OpusFile(config) : new WavFile(total);
-    const engine = new Engine(MODEL, RATE);
-    Object.assign(engine.params, params);
+    const mixer = new Mixer(new Engine(MODEL, RATE));
+    mixer.update(mix);
     let percent = 0;
     for (let at = 0; at < total;) {
       // one second at a time, as left samples followed by right samples
       const size = Math.min(RATE, total - at), planes = new Float32Array(2 * size);
       for (let i = 0; i < size; i += HOP) {
-        const block = engine.next(), count = Math.min(HOP, size - i);
+        const block = mixer.next(), count = Math.min(HOP, size - i);
         for (let ch = 0; ch < 2; ch++) planes.set(block[ch].subarray(0, count), ch * size + i);
       }
       if (at < FADE * RATE || at + size > total - FADE * RATE) {

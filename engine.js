@@ -133,7 +133,7 @@ function bubbles(rate, low, high) {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy"], animals: ["crickets", "blackbirds", "owl"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy"], animals: ["crickets", "blackbirds", "frogs", "owl", "wolves"] };
 const AUDIBLE = 0.003;
 
 /** One gliding whistle. Times in seconds, `glide` and `arch` in semitones, `trill` as [depth in semitones, per second]. */
@@ -160,6 +160,54 @@ class Note {
       this.phase += step;
       block[i] += this.level * edge * (Math.sin(this.phase) + this.overtone * Math.sin(2 * this.phase));
       this.age++;
+    }
+    return true;
+  }
+}
+
+/** A frog's purr: `beat` soft pulses per second that each ring briefly at a few low pitches. */
+class Croak {
+  constructor(options) {
+    Object.assign(this, options, { age: 0, since: 0, until: 0, hit: 0 });
+  }
+  play(block, rate) {
+    for (let i = 0; i < block.length; i++) {
+      if (this.wait > 0) { this.wait -= 1 / rate; continue; }
+      const t = this.age++ / rate;
+      if (t >= this.length) return false;
+      this.since += 1 / rate;
+      if (this.since >= this.until) {
+        this.since = 0;
+        this.until = uniform(0.93, 1.07) / this.beat;
+        this.hit = this.loud * uniform(0.75, 1) * smoothstep(Math.min(1, 0.15 + t / (0.45 * this.length))) * smoothstep(Math.min(1, (this.length - t) / 0.15));
+        this.turn = 2 * Math.PI * this.pitch * uniform(0.98, 1.02);
+      }
+      const s = this.since, a = this.turn * s;
+      block[i] += this.hit * (1 - Math.exp(-s / 0.004)) * Math.exp(-s / 0.009) * (Math.sin(a) + 0.6 * Math.sin(1.27 * a) + 0.35 * Math.sin(1.63 * a) + 0.2 * Math.sin(0.74 * a));
+    }
+    return true;
+  }
+}
+
+/** A long howl: climbs by `rise` semitones, holds with a slow waver and sinks by `fall` at the end. */
+class Howl {
+  constructor(options) {
+    Object.assign(this, options, { age: 0, phase: 0, waver: uniform(0, 6), drift: uniform(0.12, 0.3) });
+  }
+  play(block, rate) {
+    let step = 0;
+    for (let i = 0; i < block.length; i++) {
+      if (this.wait > 0) { this.wait -= 1 / rate; continue; }
+      const t = this.age++ / rate, left = this.length - t;
+      if (left <= 0) return false;
+      if (step === 0 || (i & 15) === 0) {
+        const bend = -this.rise * Math.exp(-t / this.climb) - this.fall * smoothstep(clamp(1 - left / (0.35 * this.length), 0, 1))
+          + 0.5 * Math.sin(2 * Math.PI * this.drift * t + this.waver) + 0.08 * Math.sin(2 * Math.PI * 4.7 * t);
+        step = (2 * Math.PI * this.pitch * 2 ** (bend / 12)) / rate;
+        this.level = this.loud * (0.85 + 0.15 * Math.sin(2 * Math.PI * 1.7 * this.drift * t)) * smoothstep(Math.min(1, t / 0.7)) * smoothstep(Math.min(1, left / 1.4));
+      }
+      const p = (this.phase += step);
+      block[i] += this.level * (Math.sin(p) + this.edge * (0.45 * Math.sin(2 * p) + 0.22 * Math.sin(3 * p) + 0.08 * Math.sin(4 * p)));
     }
     return true;
   }
@@ -201,6 +249,7 @@ class Engine {
     this.params = {
       ...silent(),
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, brightness: -0.25, width: 1,
+      lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
     this.volume = silent(); // follows the levels in `params` smoothly
     this.centres = Array.from({ length: BANDS }, (_, b) => 50 * 300 ** ((b + 0.5) / BANDS));
@@ -302,6 +351,11 @@ class Engine {
     animals.blackbirds = [[-0.45, 0.4], [0.75, 0.9]].map(([pan, far], i) => ({
       pan, far, songs: Array.from({ length: 12 }, () => this.motif()), last: -1, wait: 1 + 4 * i, singing: uniform(60, 180),
     }));
+    animals.frogs = [[-0.8, 0.7], [-0.45, 0.3], [-0.1, 0.85], [0.2, 0.5], [0.55, 0.95], [0.85, 0.6]].map(([pan, far]) => ({
+      pan, far, pitch: logUniform([410, 530]), beat: uniform(18, 24), length: uniform(0.8, 1.8), wait: uniform(0, 5), singing: uniform(15, 60),
+    }));
+    animals.pack = { wait: 2 };
+    animals.wolves = [-0.6, 0.1, 0.5, -0.2].map((pan, i) => ({ pan, far: [0.8, 1, 0.9, 1][i], pitch: logUniform([340, 520]) }));
     animals.owls = [{ pan: 0.4, far: 0.75, pitch: uniform(0.94, 1.04), wait: 2 }, { pan: -0.8, far: 1, pitch: uniform(0.94, 1.04), wait: uniform(15, 40) }];
   }
 
@@ -332,15 +386,15 @@ class Engine {
 
   /** Every animal rests, sings for a while and moves on; `pace` stretches the pauses, never the calls. */
   animals(kind, dt) {
-    const { crickets, blackbirds, owl } = this.volume, { brightness } = this.params;
-    const call = (layer, animal, note) => {
+    const { crickets, blackbirds, frogs, owl, wolves } = this.volume, { brightness, lively } = this.params;
+    const call = (layer, animal, note, Voice = Note) => {
       const { far } = animal;
       const loud = 10 ** ((-14 * far) / 20) * (note.pitch / 1500) ** (brightness / 2) * note.loud;
-      kind.voices.push({ layer, pan: animal.pan, wet: 0.12 + 0.5 * far, note: new Note({ ...note, loud, overtone: 0.05 * (1 - far) }) });
+      kind.voices.push({ layer, pan: animal.pan, wet: 0.12 + 0.5 * far, note: new Voice({ ...note, loud, overtone: 0.05 * (1 - far) }) });
     };
     /** Count down to the next call; between bouts the animal stays silent for `rest` seconds. */
-    const due = (animal, song, rest) => {
-      animal.wait -= dt;
+    const due = (layer, animal, song, rest) => {
+      animal.wait -= dt * lively[layer];
       if (animal.singing !== undefined && (animal.singing -= dt) <= 0) {
         animal.singing = logUniform(song);
         animal.wait = logUniform(rest);
@@ -350,7 +404,7 @@ class Engine {
     };
     if (crickets > AUDIBLE) {
       for (const c of kind.crickets) {
-        if (!due(c, [15, 90], [4, 45])) continue;
+        if (!due("crickets", c, [15, 90], [4, 45])) continue;
         const pitch = c.pitch * 2 ** (uniform(-0.1, 0.1) / 12);
         for (let p = 0; p < c.pulses; p++) {
           call("crickets", c, {
@@ -363,7 +417,7 @@ class Engine {
     }
     if (blackbirds > AUDIBLE) {
       for (const bird of kind.blackbirds) {
-        if (!due(bird, [60, 240], [15, 90])) continue;
+        if (!due("blackbirds", bird, [60, 240], [15, 90])) continue;
         if (bird.moved) { bird.moved = false; bird.pan = uniform(-0.9, 0.9); bird.far = uniform(0.3, 1); }
         let pick = Math.floor(Math.random() * (bird.songs.length - 1));
         if (pick >= bird.last) pick++; // never the same phrase twice in a row
@@ -377,9 +431,32 @@ class Engine {
         bird.wait = length + logUniform([3, 8]);
       }
     }
+    if (frogs > AUDIBLE) {
+      for (const f of kind.frogs) {
+        if (!due("frogs", f, [20, 90], [6, 40])) continue;
+        const length = f.length * uniform(0.75, 1.25);
+        call("frogs", f, { wait: 0.002, length, pitch: f.pitch * uniform(0.98, 1.02), beat: f.beat * uniform(0.96, 1.04), loud: 1.6 }, Croak);
+        f.wait = length + logUniform([0.5, 2.2]);
+      }
+    }
+    if (wolves > AUDIBLE && due("wolves", kind.pack)) {
+      // one starts, others join in one after the other; no two at the same pitch
+      const count = Math.random() < 0.4 ? 1 : 2 + Math.floor(3 * Math.random()), first = Math.floor(4 * Math.random());
+      let at = 0.002, last = 0;
+      for (let n = 0; n < count + (Math.random() < 0.6 ? 1 : 0); n++) {
+        const w = kind.wolves[(first + (n % count)) % 4], length = uniform(4.5, 9);
+        call("wolves", w, {
+          wait: at, length, pitch: w.pitch * uniform(0.94, 1.06), rise: uniform(2, 7), climb: uniform(0.12, 0.45), fall: uniform(1, 4),
+          edge: 1 - 0.6 * w.far, loud: 1.5 * uniform(0.7, 1),
+        }, Howl);
+        last = at + length;
+        at += count === 1 ? length + uniform(1.5, 4) : uniform(1.5, 5);
+      }
+      kind.pack.wait = last + logUniform([25, 120]);
+    }
     if (owl > AUDIBLE) {
       for (const o of kind.owls) {
-        if (!due(o)) continue;
+        if (!due("owl", o)) continue;
         const pause = uniform(3.2, 4.6), hoot = (wait, length, pitch, more) => call("owl", o, { wait, length, pitch: pitch * o.pitch, attack: 0.09, release: 0.16, loud: 1.5, ...more });
         hoot(0.002, uniform(0.8, 0.95), 915, { glide: -3.4, arch: 1.1 });
         hoot(0.9 + pause, 0.13, 750, { glide: -1.5, arch: 0.8, loud: 0.8, attack: 0.03, release: 0.06 });
