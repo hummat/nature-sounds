@@ -46,7 +46,7 @@ function weather(last) {
     sea: last ? 0.5 * (last.wind + wind) : clamp(wind + near(-0.2, 0.2), 0, 1), // waves build up and calm down later than the wind
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
     warm: last ? 0.7 * last.warm + 0.3 * Math.random() : near(0.1, 1),
-    blackbirds: visits(0.85), crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
+    blackbirds: visits(0.85), woodpecker: visits(0.6), crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
     swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -67,6 +67,7 @@ function scene(w) {
     distant: 0.6 * rain, drops: 0.75 * pours, heavy: 0.6 * above(rain, 0.45, 1),
     plinks: 0.35 * pours * (1 - rain) + 0.25 * above(wet, 0.1, 0.6) * (1 - pours) * (forest + pond), // trees keep dripping
     blackbirds: 0.5 * w.blackbirds * Math.max(dawn, dusk, 0.5 * day) * calm * dry(0.5) * (forest + pond + 0.4 * mountain),
+    woodpecker: 0.45 * w.woodpecker * Math.max(0.8 * day, around(8, 2.5)) * calm * dry(0.3) * (forest + 0.5 * mountain + 0.4 * pond),
     crickets: 0.32 * w.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
     frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
     owl: 0.45 * w.owl * night * calm * dry(0.25) * (forest + 0.3 * pond),

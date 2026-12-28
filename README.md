@@ -2,7 +2,7 @@
 
 A web app that generates endless wind, waves, rain and animal sounds in your browser: [hummat.github.io/nature-sounds](https://hummat.github.io/nature-sounds/)
 
-Wind, waves and rain are random noise, shaped into gusts, breaking waves and single drops. Crickets, blackbirds, frogs, the owl and wolves are built from simple tones. Field recordings served as reference for the frequencies, how they change over time and how often a wave breaks or a bird sings. The page contains the resulting numbers, but none of the audio, and it never loops.
+Wind, waves and rain are random noise, shaped into gusts, breaking waves and single drops. Crickets, blackbirds, woodpeckers, frogs, owls and wolves are built from simple tones. Field recordings served as reference for the frequencies, how they change over time and how often a wave breaks or a bird sings. The page contains the resulting numbers, but none of the audio, and it never loops.
 
 Mix the sounds with the sliders, or let the app pick a random mix, once or again and again. Mixes can switch at intervals or change continuously, and only the ticked settings take part.
 
@@ -40,6 +40,7 @@ All recordings are from [Freesound](https://freesound.org):
 - **Rain:** [169031](https://freesound.org/people/tim.kahn/sounds/169031/) by tim.kahn, [416227](https://freesound.org/people/rasunter255/sounds/416227/) by rasunter255, [825592](https://freesound.org/people/akelley6/sounds/825592/) by akelley6
 - **Crickets:** [253447](https://freesound.org/people/Otterbahn/sounds/253447/) by Otterbahn, [853972](https://freesound.org/people/fran_marenco/sounds/853972/) by fran_marenco, [568820](https://freesound.org/people/TRP/sounds/568820/) by TRP
 - **Blackbirds:** [393517](https://freesound.org/people/Kinoton/sounds/393517/) by Kinoton, [811988](https://freesound.org/people/richwise/sounds/811988/) by richwise, [98741](https://freesound.org/people/reinsamba/sounds/98741/) by reinsamba, [725332](https://freesound.org/people/Sacha.Julien/sounds/725332/) by Sacha.Julien
-- **Frogs:** [62256](https://freesound.org/people/Benboncan/sounds/62256/) by Benboncan
+- **Woodpeckers:** [556136](https://freesound.org/people/Walking.With.Microphones/sounds/556136/) by Walking.With.Microphones, [428146](https://freesound.org/people/naturenotesuk/sounds/428146/) by naturenotesuk
+- **Frogs:** [738078](https://freesound.org/people/JanRou/sounds/738078/) by JanRou, [17970](https://freesound.org/people/reinsamba/sounds/17970/) by reinsamba
 - **Tawny owl:** [202917](https://freesound.org/people/sean.townsend/sounds/202917/) by sean.townsend, [745208](https://freesound.org/people/Patrick_Corra/sounds/745208/) by Patrick_Corra
 - **Wolves:** [500646](https://freesound.org/people/betchkal/sounds/500646/) by betchkal, [762242](https://freesound.org/people/Sacha.Julien/sounds/762242/) by Sacha.Julien
