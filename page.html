@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nature sounds</title>
+<meta name="description" content="Endless wind, waves, rain and animals, generated live in your browser.">
+<style>
+  :root { color-scheme: dark; --ground: #11150f; --line: #343d30; --text: #d6d9c9; --quiet: #98a08c; --accent: #c9a968; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--ground); color: var(--text); font: 16px/1.4 system-ui, sans-serif; }
+  main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+  h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 1rem; }
+  h2 { font-size: .9rem; font-weight: 600; color: var(--quiet); margin: 1.75rem 0 .25rem; }
+  canvas { display: block; width: 100%; height: 96px; border-block: 1px solid var(--line); }
+  .caption { color: var(--quiet); font-size: .85rem; margin: .4rem 0 1.25rem; }
+  .bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; min-width: 7rem; padding: .75rem 1.25rem; border: 0; border-radius: 4px; background: var(--accent); color: #1b170d; cursor: pointer; }
+  button.plain { background: none; color: var(--text); border: 1px solid var(--line); }
+  select { font: inherit; padding: .65rem .6rem; color: var(--text); background: #1a2017; border: 1px solid var(--line); border-radius: 4px; }
+  .row { display: grid; grid-template-columns: 7rem 1fr; align-items: center; min-height: 44px; }
+  input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
+  a { color: var(--accent); }
+  .home { float: right; font-size: .9rem; }
+  audio { display: block; width: 100%; margin: .75rem 0; }
+  [hidden] { display: none; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="home" href="https://hummat.com">hummat.com</a>
+  <h1>Nature sounds</h1>
+  <canvas id="history" aria-hidden="true"></canvas>
+  <p class="caption" id="status" role="status">Stopped</p>
+  <div class="bar">
+    <button id="play" type="button">Play</button>
+    <button id="random" type="button" class="plain">Random mix</button>
+    <label>Fade out after
+      <select id="timer">
+        <option value="0">never</option><option value="15">15 min</option><option value="30">30 min</option>
+        <option value="60">1 hour</option><option value="120">2 hours</option><option value="480">8 hours</option>
+      </select>
+    </label>
+  </div>
+  <form id="controls">
+    <h2>Wind</h2>
+    <label class="row">Original <input type="range" name="original" min="0" max="1" step="0.01" value="0.8"></label>
+    <label class="row">Open <input type="range" name="open" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Mountains <input type="range" name="mountain" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Forest <input type="range" name="forest" min="0" max="1" step="0.01" value="0"></label>
+    <h2>Waves</h2>
+    <label class="row">Soft swell <input type="range" name="swell" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Breakers <input type="range" name="breakers" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Spacing <input type="range" name="spacing" min="4" max="15" step="0.1" value="6.5"></label>
+    <h2>Rain</h2>
+    <label class="row">Distant rain <input type="range" name="distant" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Soft drops <input type="range" name="drops" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Plinks <input type="range" name="plinks" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Heavy drops <input type="range" name="heavy" min="0" max="1" step="0.01" value="0"></label>
+    <h2>Animals</h2>
+    <label class="row">Crickets <input type="range" name="crickets" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Blackbirds <input type="range" name="blackbirds" min="0" max="1" step="0.01" value="0"></label>
+    <label class="row">Tawny owl <input type="range" name="owl" min="0" max="1" step="0.01" value="0"></label>
+    <h2>Character</h2>
+    <label class="row">Strength <input type="range" name="strength" min="0" max="0.8" step="0.01" value="0.25"></label>
+    <label class="row">Ebb and swell <input type="range" name="swing" min="0" max="2" step="0.01" value="1.4"></label>
+    <label class="row">Pace <input type="range" name="pace" min="-1.5" max="1.5" step="0.01" value="0"></label>
+    <label class="row">Brightness <input type="range" name="brightness" min="-1" max="1" step="0.01" value="-0.25"></label>
+    <label class="row">Stereo width <input type="range" name="width" min="0" max="1" step="0.01" value="1"></label>
+    <h2>Output</h2>
+    <label class="row">Volume <input type="range" name="volume" min="0" max="1" step="0.01" value="0.7"></label>
+  </form>
+  <h2>Recording</h2>
+  <p class="caption">Save the current mix as an audio file. It plays without a connection.</p>
+  <div class="bar">
+    <button id="record" type="button">Record</button>
+    <label>Length
+      <select id="minutes"><option value="10">10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select>
+    </label>
+  </div>
+  <p class="caption" id="progress" role="status"></p>
+  <div id="recording" hidden>
+    <audio id="take" controls loop></audio>
+    <div class="bar"><a id="save">Download</a><label><input type="checkbox" id="repeat" checked> Repeat</label></div>
+  </div>
+</main>
+<script>
+const SOUND = /*SOUND*/"";
+const soundUrl = URL.createObjectURL(new Blob([SOUND], { type: "text/javascript" }));
+const WEB = location.protocol.startsWith("http"); // a page opened from disk can't store recordings
+const $ = (id) => document.getElementById(id);
+const controls = $("controls"), canvas = $("history");
+const FADE = 60; // seconds
+let audio, node, gain, playing = false, stopAt = 0, levels = [];
+
+function settings() {
+  const v = Object.fromEntries([...new FormData(controls)].map(([k, x]) => [k, Number(x)]));
+  v.pace = 2 ** v.pace;
+  return v;
+}
+function apply() {
+  if (!node) return; // still starting; start() applies the settings itself
+  const v = settings();
+  node.port.postMessage(v);
+  if (playing) ramp(v.volume ** 2, 0.3);
+}
+/** Between `lo` and `hi`, mostly near the middle. */
+const near = (lo, hi) => lo + ((hi - lo) * (Math.random() + Math.random())) / 2;
+const chance = (p) => Math.random() < p;
+/** Pick a key of `weights`, in proportion to its weight. */
+function pick(weights) {
+  let at = Math.random() * Object.values(weights).reduce((sum, w) => sum + w, 0);
+  return Object.keys(weights).find((key) => (at -= weights[key]) < 0) ?? Object.keys(weights)[0];
+}
+/** One leading sound, perhaps quieter company and fitting animals; dark and changing rather than bright and steady. */
+function randomMix() {
+  const mix = {};
+  const add = {
+    wind(level) {
+      const weights = { original: 4, open: 2, mountain: 1.5, forest: 2 }, first = pick(weights);
+      mix[first] = level;
+      delete weights[first];
+      if (chance(0.35)) mix[pick(weights)] = level * near(0.25, 0.6);
+    },
+    waves(level) {
+      const first = pick({ swell: 1, breakers: 1 });
+      mix[first] = level;
+      if (chance(0.6)) mix[first === "swell" ? "breakers" : "swell"] = level * near(0.15, 0.7);
+    },
+    rain(level) {
+      mix.drops = level;
+      mix.distant = level * near(0.1, 0.8);
+      if (chance(0.35)) mix.plinks = level * near(0.15, 0.5);
+      if (chance(0.35)) mix.heavy = level * near(0.2, 0.6);
+    },
+  };
+  const weights = { wind: 4, waves: 3, rain: 3 }, lead = pick(weights);
+  add[lead](near(0.55, 0.9));
+  delete weights[lead];
+  if (chance(0.55)) {
+    const second = pick(weights);
+    add[second](near(0.15, 0.5));
+    delete weights[second];
+    if (chance(0.15)) add[Object.keys(weights)[0]](near(0.1, 0.3));
+  }
+  if (chance(mix.drops ? 0.15 : lead === "waves" ? 0.25 : 0.6)) {
+    if (chance(0.45)) mix.blackbirds = near(0.2, 0.6);
+    else {
+      if (chance(0.75)) mix.crickets = near(0.1, 0.4);
+      if (!mix.crickets || chance(0.5)) mix.owl = near(0.2, 0.55);
+    }
+  }
+  Object.assign(mix, { strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), brightness: near(-0.65, 0.1), width: near(0.8, 1) });
+  for (const slider of controls.querySelectorAll("input")) if (slider.name !== "volume") slider.value = mix[slider.name] ?? 0;
+  apply();
+}
+function ramp(value, seconds) {
+  gain.gain.cancelScheduledValues(audio.currentTime);
+  gain.gain.setTargetAtTime(value, audio.currentTime, seconds / 3);
+}
+async function start() {
+  if (!audio) {
+    audio = new AudioContext({ sampleRate: 44100, latencyHint: "playback" });
+    await audio.audioWorklet.addModule(soundUrl);
+    node = new AudioWorkletNode(audio, "nature", { numberOfInputs: 0, outputChannelCount: [2] });
+    gain = new GainNode(audio, { gain: 0 });
+    node.connect(gain).connect(audio.destination);
+    node.port.onmessage = ({ data }) => { levels.push(data); if (levels.length > 480) levels.shift(); draw(); };
+  }
+  await audio.resume();
+  $("take").pause();
+  playing = true;
+  apply();
+  setTimer();
+  show();
+}
+async function stop() {
+  playing = false;
+  stopAt = 0;
+  show();
+  ramp(0, 0.6);
+  await new Promise((done) => setTimeout(done, 700));
+  if (!playing) await audio.suspend();
+}
+function setTimer() {
+  const minutes = Number($("timer").value);
+  stopAt = playing && minutes ? audio.currentTime + minutes * 60 : 0;
+  apply();
+  show();
+}
+function show() {
+  $("play").textContent = playing ? "Stop" : "Play";
+  const left = Math.ceil((stopAt - (audio?.currentTime ?? 0)) / 60);
+  $("status").textContent = !playing ? "Stopped" : stopAt ? `Playing, silent in ${left} min` : "Playing until you stop it";
+}
+setInterval(() => {
+  if (!playing || !stopAt) return;
+  const left = stopAt - audio.currentTime;
+  if (left <= 0) stop();
+  else { if (left < FADE) ramp(settings().volume ** 2 * (left / FADE) ** 2, 1.5); show(); }
+}, 1000);
+
+function draw() {
+  const scale = devicePixelRatio, w = canvas.clientWidth * scale, h = canvas.clientHeight * scale;
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const g = canvas.getContext("2d");
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = "#c9a968";
+  const step = w / 480, mid = h / 2;
+  levels.forEach(([l, r], i) => { // left above the centre line, right below
+    const x = w - (levels.length - i) * step;
+    g.fillRect(x, mid - l * mid, step + 0.5, (l + r) * mid);
+  });
+}
+$("play").addEventListener("click", () => (playing ? stop() : start()));
+$("random").addEventListener("click", () => { randomMix(); if (!playing) start(); });
+$("timer").addEventListener("change", setTimer);
+controls.addEventListener("input", apply);
+controls.addEventListener("submit", (e) => e.preventDefault());
+
+const STORE = "nature-recording"; // the last recording survives a reload on the web version
+let worker;
+function showRecording(blob, minutes) {
+  const url = URL.createObjectURL(blob);
+  URL.revokeObjectURL($("take").src);
+  $("take").src = url;
+  Object.assign($("save"), { href: url, download: `nature-${minutes}min.${blob.type.includes("ogg") ? "ogg" : "wav"}` });
+  $("save").textContent = `Download ${minutes} min (${Math.round(blob.size / 1e6)} MB)`;
+  $("recording").hidden = false;
+}
+function endRecording(message) {
+  worker.terminate();
+  worker = undefined;
+  $("record").textContent = "Record";
+  $("progress").textContent = message;
+}
+async function keep(blob, minutes) {
+  if (!WEB) return "Ready. Download it to keep it.";
+  try {
+    const store = await caches.open(STORE);
+    await store.put("recording", new Response(blob, { headers: { "content-type": blob.type, "x-minutes": minutes } }));
+    return "Ready, and kept in this browser for offline use.";
+  } catch {
+    return "Ready, but too big to keep in this browser. Download it to keep it.";
+  }
+}
+$("record").addEventListener("click", () => {
+  if (worker) return endRecording("Cancelled");
+  const minutes = Number($("minutes").value);
+  worker = new Worker(soundUrl);
+  $("record").textContent = "Cancel";
+  $("progress").textContent = "Recording, 0%";
+  worker.onerror = (e) => endRecording(`Recording failed: ${e.message}`);
+  worker.onmessage = async ({ data }) => {
+    if (data.error) return endRecording(`Recording failed: ${data.error}`);
+    if (!data.blob) return ($("progress").textContent = `Recording, ${data.percent}%`);
+    showRecording(data.blob, minutes);
+    endRecording("Ready");
+    $("progress").textContent = await keep(data.blob, minutes);
+  };
+  worker.postMessage({ params: settings(), minutes });
+});
+$("take").addEventListener("play", () => { if (playing) stop(); });
+$("repeat").addEventListener("change", (e) => { $("take").loop = e.target.checked; });
+if (WEB) {
+  navigator.serviceWorker?.register("sw.js");
+  caches.open(STORE).then((store) => store.match("recording")).then(async (saved) => {
+    if (saved) showRecording(await saved.blob(), saved.headers.get("x-minutes"));
+  });
+}
+</script>
+</body>
+</html>
