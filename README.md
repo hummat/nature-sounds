@@ -2,7 +2,7 @@
 
 **[Listen here](https://hummat.github.io/nature-sounds/)**: endless wind, waves, rain and animals, generated live in your browser.
 
-![Frequencies of the generated sound over time, with four waves, crickets, blackbirds and an owl](thumbnail.webp)
+![A long row of conifers mirrored in a still lake, shaped like a sound wave](thumbnail.webp)
 
 ## Why?
 
