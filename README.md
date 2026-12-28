@@ -43,7 +43,8 @@ Then open `site/index.html`. A push to `main` publishes the same folder.
 | `engine.js` | the sound itself |
 | `mixer.js` | random mixes, weather rules and changes over time |
 | `model.json` | measured frequencies and timing of wind, waves and rain |
-| `page.html` | controls and player |
+| `player.js` | computes the sound ahead of time in the background, so that slow phones don't stutter |
+| `page.html` | controls |
 | `recorder.js` | saves a mix as Ogg Opus (or WAV if your browser can't encode Opus) |
 | `sw.js` | offline use |
 | `analyse.py` | recreates `model.json` from a folder of recordings named `<freesound id>.mp3` |

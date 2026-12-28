@@ -2,7 +2,7 @@
 if (typeof WorkerGlobalScope !== "undefined") {
   const RATE = 48000, FADE = 3; // Opus always runs at 48 kHz; seconds of fade at both ends
 
-  self.onmessage = ({ data }) => record(data).catch((error) => self.postMessage({ error: String(error) }));
+  self.onmessage = ({ data }) => data.port ? live(data) : record(data).catch((error) => self.postMessage({ error: String(error) }));
 
   async function record({ mix, minutes }) {
     const config = { codec: "opus", sampleRate: RATE, numberOfChannels: 2, bitrate: 128000 };

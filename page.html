@@ -121,9 +121,30 @@ const WEB = location.protocol.startsWith("http"); // a page opened from disk can
 const $ = (id) => document.getElementById(id);
 const controls = $("controls"), canvas = $("history");
 const FADE = 60; // seconds
-let audio, node, gain, playing = false, stopAt = 0, levels = [], path;
+let audio, node, engine, gain, playing = false, stopAt = 0, levels = [], path, reserve = 0.4;
 
 const ticks = [...controls.querySelectorAll("input[type=checkbox]")];
+
+/**
+ * Phones put a page to sleep once the screen is off, unless it plays a media file. So an endless one runs along, which
+ * also puts a play button on the lock screen: 20 Hz at -57 dB, impossible to hear. Firefox ignores anything below about -75 dB.
+ */
+const awake = new Audio();
+awake.loop = true;
+function hush() {
+  const rate = 8000, frames = 20 * rate, bytes = new DataView(new ArrayBuffer(44 + 2 * frames));
+  const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); bytes.setUint32(4, 36 + 2 * frames, true); text(8, "WAVEfmt "); bytes.setUint32(16, 16, true);
+  bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true); bytes.setUint32(24, rate, true); bytes.setUint32(28, 2 * rate, true);
+  bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, "data"); bytes.setUint32(40, 2 * frames, true);
+  for (let i = 0; i < frames; i++) bytes.setInt16(44 + 2 * i, 48 * Math.sin((2 * Math.PI * 20 * i) / rate), true);
+  return new Blob([bytes], { type: "audio/wav" });
+}
+if (navigator.mediaSession) {
+  navigator.mediaSession.metadata = new MediaMetadata({ title: "Nature sounds", artist: "hummat.com" });
+  navigator.mediaSession.setActionHandler("play", () => { if (!playing) start(); });
+  for (const action of ["pause", "stop"]) navigator.mediaSession.setActionHandler(action, () => { if (playing) stop(); });
+}
 
 /** Is the category of this setting switched off? */
 const off = (name) => $(name).closest("section")?.classList.contains("off");
@@ -141,15 +162,17 @@ function settings() {
 function apply(more) {
   const mix = settings(), { every } = mix;
   $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
-  if (!node) return; // still starting; start() applies the settings itself
-  node.port.postMessage({ ...mix, ...more });
+  if (!engine) return; // still starting; start() applies the settings itself
+  engine.postMessage({ ...mix, ...more });
   if (playing) ramp($("volume").value ** 2, 0.3);
 }
 function ramp(value, seconds) {
   gain.gain.cancelScheduledValues(audio.currentTime);
   gain.gain.setTargetAtTime(value, audio.currentTime, seconds / 3);
 }
-async function start() {
+async function start(more) {
+  awake.src ||= URL.createObjectURL(hush());
+  awake.play().catch(() => {}); // the sound itself doesn't depend on it
   if (!audio) {
     audio = new AudioContext({ sampleRate: 44100, latencyHint: "playback" });
     await audio.audioWorklet.addModule(soundUrl);
@@ -157,26 +180,33 @@ async function start() {
     gain = new GainNode(audio, { gain: 0 });
     node.connect(gain).connect(audio.destination);
     node.port.onmessage = ({ data }) => {
-      if (data.values) {
-        for (const { checked, value: name } of ticks) if (checked && !off(name)) $(name).value = data.values[name];
-        path = data.path;
-        return;
-      }
+      if (data.dry && !document.hidden) reserve = data.dry; // this device needs more
+      if (!data.levels) return;
       levels.push(data.levels);
       if (levels.length > 480) levels.shift();
-      draw();
+      if (!document.hidden) draw();
     };
+    const { port1, port2 } = new MessageChannel();
+    engine = new Worker(soundUrl);
+    engine.onmessage = ({ data }) => {
+      for (const { checked, value: name } of ticks) if (checked && !off(name)) $(name).value = data.values[name];
+      path = data.path;
+    };
+    engine.postMessage({ port: port1, rate: audio.sampleRate }, [port1]);
+    node.port.postMessage({ worker: port2 }, [port2]);
   }
-  await audio.resume();
   $("take").pause();
+  if (audio.state === "suspended") node.port.postMessage({ flush: true }); // still holds the sound from before
   playing = true;
-  apply();
+  apply(more);
+  await audio.resume();
   setTimer();
   show();
 }
 async function stop() {
   playing = false;
   stopAt = 0;
+  awake.pause();
   show();
   ramp(0, 0.6);
   await new Promise((done) => setTimeout(done, 700));
@@ -213,12 +243,10 @@ function draw() {
     g.fillRect(x, mid - l * mid, step + 0.5, (l + r) * mid);
   });
 }
+// with the screen off the phone slows down and nobody moves a slider, so compute further ahead
+document.addEventListener("visibilitychange", () => node?.port.postMessage({ reserve: document.hidden ? 6 : reserve }));
 $("play").addEventListener("click", () => (playing ? stop() : start()));
-$("random").addEventListener("click", async () => {
-  const fade = playing ? 2 : 0.01;
-  if (!playing) await start();
-  apply({ shuffle: true, fade });
-});
+$("random").addEventListener("click", () => (playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 })));
 for (const section of controls.querySelectorAll("section")) section.querySelector("button").addEventListener("click", () => { turn(section, section.classList.contains("off")); apply(); });
 $("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
 for (const id of ["style", "auto", "every"]) $(id).addEventListener("input", () => { path = undefined; apply(); });
