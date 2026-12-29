@@ -1,4 +1,4 @@
-// Endless wind, waves and rain synthesised from random noise.
+// Endless wind, waves, rain, thunder and animals, synthesised from random numbers.
 //
 // Every 512 samples the engine sums the left/right power of all active sources per frequency bin, draws
 // random numbers with exactly that stereo covariance and transforms them to audio. `model` holds the
@@ -180,9 +180,102 @@ function bubbles(rate, low, high) {
   });
 }
 
+/** Random crooked line from `a` to `b` (points in km), made by shifting the middle of ever shorter pieces. */
+function crooked(a, b, rough = 0.16) {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  if (length < 0.04) return [a];
+  const middle = a.map((v, i) => (v + b[i]) / 2 + rough * length * 0.6 * gauss());
+  return [...crooked(a, middle, rough), ...crooked(middle, b, rough)];
+}
+
+/**
+ * One flash and its thunder. Every piece of the lightning channel bangs at the same moment, but the sound of the far ones
+ * takes longer and loses its high tones on the way: that alone turns a crack into a long rumble. Lengths in km.
+ */
+class Strike {
+  constructor({ rate, distance, power, pan, width }) {
+    const inCloud = Math.random() < 0.25 + 0.02 * distance; // never reaches the ground: a glow and a soft roll
+    const top = [uniform(-1, 1) * (0.3 + 0.6 * power), distance + uniform(-0.4, 0.4), uniform(2.2, 3.6)];
+    const lines = []; // [points, loudness]
+    if (!inCloud) {
+      const trunk = crooked(top, [0, distance, 0]);
+      lines.push([trunk, 1]);
+      for (let n = Math.round(uniform(1, 3) + 5 * power); n > 0; n--) {
+        const from = trunk[Math.floor(uniform(0.1, 0.75) * trunk.length)], long = uniform(0.3, 1.3) * (0.5 + 0.7 * power), side = uniform(0.4, 1.1) * (Math.random() < 0.5 ? -1 : 1);
+        lines.push([crooked(from, [from[0] + side * long, from[1] + uniform(-0.4, 0.4) * long, Math.max(0.15, from[2] - 0.75 * long)]), 0.35]);
+      }
+    }
+    for (let n = inCloud ? 3 : 2; n > 0; n--) {
+      const long = uniform(1, 3) * (0.5 + power), turn = uniform(0, 2 * Math.PI);
+      lines.push([crooked(top, [top[0] + long * Math.cos(turn), Math.max(0.3, top[1] + long * Math.sin(turn)), top[2] + uniform(-0.3, 0.6)]), 0.45]);
+    }
+    const strokes = [[0, 1]]; // the same channel often lights up again
+    while (strokes.length < 4 && Math.random() < 0.35 + 0.25 * power) strokes.push([strokes.at(-1)[0] + uniform(0.04, 0.13), uniform(0.3, 0.8)]);
+    this.flash = { distance, power, pan, inCloud, strokes, lines: lines.map(([points, loud]) => ({ loud, points: points.map(([x, , z]) => [x, z]) })) };
+
+    this.blocks = []; // what arrives in each block: sample, left, right, distance travelled
+    const arrive = (km, pan, loud, late) => {
+      const at = Math.round((km / 0.343 + late) * rate), block = Math.floor(at / HOP);
+      const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4, both = loud * gauss(), own = 0.8 * width * loud;
+      (this.blocks[block] ??= []).push(at % HOP, Math.SQRT2 * Math.cos(angle) * (both + own * gauss()), Math.SQRT2 * Math.sin(angle) * (both + own * gauss()), km + 0.25 * 0.343 * late);
+    };
+    for (const [points, loud] of lines) {
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i], long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        const near = Math.hypot(...a), far = Math.hypot(...b), across = Math.sqrt(Math.max(0, 1 - ((far - near) / long) ** 2)); // loudest broadside
+        for (let part = 0; part < 4; part++) {
+          const km = near + (far - near) * Math.random(), bang = (loud * (0.25 + across)) / km, side = pan + (0.7 * a[0]) / km;
+          for (const [late, again] of strokes) arrive(km, side, bang * again, late);
+          // hills, woods and clouds send it back later and softer
+          for (let n = 0; n < 2; n++) arrive(km, uniform(-0.9, 0.9), 0.2 * bang, 0.08 - uniform(1, 2.2) * (1 + distance / 10) * Math.log(1 - 0.99 * Math.random()));
+        }
+      }
+    }
+    const energy = Float64Array.from({ length: this.blocks.length }, (_, n) => (this.blocks[n] ?? []).reduce((sum, v, i) => sum + (i % 4 === 1 || i % 4 === 2 ? v * v : 0), 0));
+    const loudest = energy.reduce((most, _, n) => Math.max(most, energy[n] + (energy[n + 1] ?? 0) + (energy[n + 2] ?? 0)), 0);
+    // far thunder is quieter, but by less than in reality, or one would never hear it next to the rain
+    this.loud = (inCloud ? 0.7 : 1) * (0.4 + 0.6 * power) * (1 + distance / 1.5) ** -0.65 * Math.sqrt((3 * 2 * HOP) / loudest);
+    Object.assign(this, { rate, at: 0, km: distance, ears: [new Float64Array(5), new Float64Array(5)] });
+  }
+  /** Add one block to `left` and `right`; returns false once it's over. */
+  play(left, right) {
+    const { rate, ears, loud } = this, arrivals = this.blocks[this.at];
+    this.blocks[this.at++] = undefined;
+    if (arrivals) {
+      let sum = 0, all = 1e-12;
+      for (let i = 0; i < arrivals.length; i += 4) {
+        const energy = arrivals[i + 1] ** 2 + arrivals[i + 2] ** 2;
+        sum += energy * arrivals[i + 3];
+        all += energy;
+      }
+      this.km += 0.4 * (sum / all - this.km);
+      this.started = true;
+    }
+    if (!this.started) return true;
+    const { km } = this, pole = (f) => 1 - Math.exp((-2 * Math.PI * f) / rate);
+    const first = pole(420 / (1 + km / 3.5)), second = pole(1500 / (1 + km / 2) ** 1.2), third = pole(3200 / (1 + km / 2) ** 1.3), low = pole(45);
+    const gain = loud * Math.sqrt((2 - first) / first) * 1.25;
+    for (let ear = 0; ear < 2; ear++) {
+      const out = ear ? right : left, s = ears[ear], block = (this.block ??= new Float32Array(HOP));
+      block.fill(0);
+      if (arrivals) for (let i = 0; i < arrivals.length; i += 4) block[arrivals[i]] += arrivals[i + 1 + ear];
+      for (let i = 0; i < HOP; i++) {
+        s[0] += first * (gain * block[i] - s[0]);
+        s[1] += second * (s[0] - s[1]);
+        s[2] += third * (s[1] - s[2]);
+        s[3] += low * (s[2] - s[3]);
+        out[i] += s[2] - s[3];
+      }
+    }
+    return this.at < this.blocks.length + 40;
+  }
+}
+
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], animals: ["crickets", "blackbirds", "woodpecker", "frogs", "owl", "wolves"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["crickets", "blackbirds", "woodpecker", "frogs", "owl", "wolves"] };
 const AUDIBLE = 0.003;
+/** Sound profiles hold the power of a layer at this many pitches, evenly spaced by ear between 35 and 12000 Hz. */
+const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
 
 /** Air, friction or a rough throat: random loudness changes, too fast to follow, up to `width` Hz. */
 class Breath {
@@ -399,6 +492,7 @@ class Engine {
     this.params = {
       ...silent(),
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
+      lightning: 0, strikes: 2, distance: 4, power: 0.5, // strikes per minute, distance in km; lightning is only seen, never heard
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
     this.volume = silent(); // follows the levels in `params` smoothly
@@ -430,6 +524,17 @@ class Engine {
     this.knotPitch = Float64Array.from(knots, (k) => Math.log(this.binFreq[k]));
     this.knotPower = new Float64Array(knots.length);
     this.knotShared = new Float64Array(knots.length);
+    // sound profiles, only worked out while someone looks at them
+    this.watched = false;
+    this.profile = Object.fromEntries(Object.keys(this.volume).map((layer) => [layer, new Float32Array(POINTS)]));
+    this.tap = undefined; // the profile that the noise being added belongs to
+    this.tracks = {}; // the last N samples of layers made without noise shaping
+    this.points = Array.from({ length: POINTS }, (_, p) => {
+      const pitch = pointPitch(p), low = (pointPitch(p - 0.5) * N) / sampleRate, high = (pointPitch(p + 0.5) * N) / sampleRate, bin = Math.max(1, Math.floor((pitch * N) / sampleRate));
+      const knot = clamp(knots.findIndex((k) => k > (pitch * N) / sampleRate), 1, knots.length - 1);
+      return { pitch, low, high, bin, part: Math.max(0, (pitch * N) / sampleRate - bin), knot, share: clamp(((pitch * N) / sampleRate - knots[knot - 1]) / (knots[knot] - knots[knot - 1]), 0, 1), bins: high - low };
+    });
+    this.flashes = []; // lightning since the last look
     this.window = Float32Array.from({ length: N }, (_, i) => Math.sin((Math.PI * i) / N));
     this.cos = Float64Array.from({ length: HALF }, (_, i) => Math.cos((2 * Math.PI * i) / N));
     this.sin = Float64Array.from({ length: HALF }, (_, i) => Math.sin((2 * Math.PI * i) / N));
@@ -444,6 +549,7 @@ class Engine {
     this.kinds = {};
     for (const [name, stats] of Object.entries(model)) this.kinds[name] = this.prepare(stats);
     this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], woods: new Woods(sampleRate), block: new Float32Array(HOP), send: new Float32Array(HOP) };
+    this.kinds.storm = { tint: [], tone: new Float64Array(BANDS), strikes: [], wait: uniform(0.03, 0.1), cell: new Smooth(200, this.dt), left: new Float32Array(HOP), right: new Float32Array(HOP) };
     this.setupScene();
     this.setupAnimals();
   }
@@ -691,6 +797,7 @@ class Engine {
         right[i] += kind.block[i] * r;
         kind.send[i] += kind.block[i] * wet;
       }
+      if (this.watched) this.track(v.layer, kind.block, this.volume[v.layer]);
       return alive;
     });
     kind.woods.play(kind.send, left, right);
@@ -722,9 +829,47 @@ class Engine {
     this.lay(left * left, right * right, this.binRoll, false);
   }
 
+  /** Remember what a layer without noise shaping adds, for its profile. */
+  track(layer, block, gain) {
+    const track = (this.tracks[layer] ??= new Float32Array(N));
+    for (let i = 0; i < HOP; i++) track[N - HOP + i] += gain * block[i];
+  }
+
+  /** The average profile of every layer since the last call, one after the other in the order of LAYERS. */
+  look(blocks) {
+    const out = new Float32Array(Object.keys(this.profile).length * POINTS), waiting = Object.keys(this.tracks);
+    const { re, im, window } = this;
+    while (waiting.length) { // two layers fit into one transform
+      const pair = waiting.splice(0, 2), [a, b] = pair.map((layer) => this.tracks[layer]);
+      for (let i = 0; i < N; i++) { re[i] = a[i] * window[i]; im[i] = b ? b[i] * window[i] : 0; }
+      this.transform();
+      pair.forEach((layer, second) => {
+        const sums = (this.sums ??= new Float64Array(HALF + 1)), target = this.profile[layer];
+        for (let k = 1; k < HALF; k++) {
+          const x = second ? im[k] + im[N - k] : re[k] + re[N - k], y = second ? re[N - k] - re[k] : im[k] - im[N - k];
+          sums[k + 1] = sums[k] + (x * x + y * y) / (N * N);
+        }
+        const until = (bin) => { const k = Math.min(HALF - 1, Math.floor(bin + 0.5)); return sums[k] + (sums[k + 1] - sums[k]) * (bin + 0.5 - k); };
+        this.points.forEach(({ low, high }, p) => { target[p] = blocks * Math.max(0, until(high) - until(low)); });
+        if (sums[HALF] < 1e-12) delete this.tracks[layer]; // silent again
+      });
+    }
+    Object.values(this.profile).forEach((profile, n) => {
+      for (let p = 0; p < POINTS; p++) out[n * POINTS + p] = (0.13 ** 2 * profile[p]) / blocks;
+      profile.fill(0);
+    });
+    return out;
+  }
+
   /** Add noise with the power `knotPower` (times `tone` of each bin), of which `knotShared` is the same in both ears. */
   lay(left, right, tone, echo) {
-    const { knots, knotPower, knotShared, ll, rr, lr } = this;
+    const { knots, knotPower, knotShared, ll, rr, lr, tap } = this;
+    if (tap) {
+      for (let p = 0; p < POINTS; p++) {
+        const { knot, share, bins, bin, part } = this.points[p];
+        tap[p] += 0.5 * (left + right) * bins * (tone[bin] * (1 - part) + tone[bin + 1] * part) * (knotPower[knot - 1] * (1 - share) + knotPower[knot] * share);
+      }
+    }
     for (let n = 1; n < knots.length; n++) {
       const from = knots[n - 1], to = knots[n], shared = knotShared[n - 1];
       let value = knotPower[n - 1];
@@ -791,6 +936,7 @@ class Engine {
       this.rr[k] += p;
       this.lr[k] += p * (1 - this.params.width);
     }
+    if (this.tap) this.points.forEach(({ bin, bins }, p) => { this.tap[p] += bins * this.echo[bin] * this.binWall[bin]; });
   }
 
   /** Leaves start moving above a certain speed, keep moving a little after a gust and brush in swishes. */
@@ -804,17 +950,49 @@ class Engine {
     }
   }
 
+  /** Noise added from now on belongs to `layer`. */
+  tapInto(layer) { this.tap = this.watched ? this.profile[layer] : undefined; }
+
+  /** Flashes at random times; the thunder of each arrives as late as its distance demands. */
+  storm(kind) {
+    const { strikes, distance, power, width, lightning } = this.params;
+    const cell = kind.cell.next();
+    kind.wait -= (this.dt * strikes) / 60; // counted in flashes, so a new rate applies at once
+    if (kind.wait <= 0 && (this.volume.thunder > AUDIBLE || lightning > 0)) {
+      kind.wait = clamp(-Math.log(1 - Math.random()), 0.05, 2.5);
+      const strike = new Strike({
+        rate: this.rate, width, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power: clamp(power * uniform(0.5, 1.4), 0.05, 1),
+        pan: clamp(0.35 * cell + uniform(-0.45, 0.45), -0.9, 0.9),
+      });
+      kind.strikes.push(strike);
+      this.flashes.push({ ...strike.flash, light: lightning });
+    }
+    kind.left.fill(0);
+    kind.right.fill(0);
+    kind.strikes = kind.strikes.filter((s) => s.play(kind.left, kind.right));
+    const gain = 5 * this.volume.thunder * 2 ** (0.3 * this.params.brightness), [left, right] = this.tail;
+    for (let i = 0; i < HOP; i++) { // soft ceiling, so a near one doesn't push everything else down
+      left[i] += kind.left[i] = 5 * Math.tanh((gain * kind.left[i]) / 5);
+      right[i] += kind.right[i] = 5 * Math.tanh((gain * kind.right[i]) / 5);
+    }
+    if (this.watched) { this.track("thunder", kind.left, 0.7); this.track("thunder", kind.right, 0.7); }
+  }
+
   wind(kind, dt) {
     const { original, open, mountain, forest } = this.volume;
     kind.at = (kind.at + 1) % kind.past.length;
     kind.past[kind.at] = kind.tide.next(dt);
     const direction = clamp(kind.direction.next(), -1.5, 1.5);
+    this.tapInto("mountain");
     if (mountain > AUDIBLE) this.mountainWind(kind, 0.012 * mountain ** 2, direction, dt);
+    this.tapInto("forest");
     if (forest > AUDIBLE) this.forestWind(kind, 0.005 * forest ** 2, direction, dt);
     // mountains and forest carry a little open wind of their own
     const air = 0.006 * open ** 2 + 0.001 * (mountain ** 2 + forest ** 2);
+    this.tapInto(open > AUDIBLE ? "open" : mountain > forest ? "mountain" : "forest");
     if (air > 0.006 * AUDIBLE ** 2) this.openWind(kind, air, direction, dt);
     if (original <= AUDIBLE) return;
+    this.tapInto("original");
     const gainDb = 20 * Math.log10(original);
     for (const s of kind.sources) {
       const delay = Math.round((4 + 2.5 * direction * s.pan) / this.dt);
@@ -832,6 +1010,7 @@ class Engine {
     // pace stretches the calm and strong periods; single waves keep their real speed
     const tide = this.level(kind.tide.next(dt * this.params.pace));
     const far = kind.far, bed = 0.25 + 0.35 * tide;
+    this.tapInto(swell > breakers ? "swell" : "breakers");
     this.add(kind, bed, bed, gainDb + far.gain, far.tilt, 0.3 * far.sway.next(), far.flutter.next(this.basis));
     const group = kind.groups.next();
     kind.beat = kind.period.next();
@@ -855,6 +1034,7 @@ class Engine {
       const loud = gainDb + 4 + 8 * (w.height - 0.75), h = w.height;
       // low build-up that tips over into the crash
       const hit = smoothstep(clamp(after / w.crash, 0, 1));
+      this.tapInto(w.soft ? "swell" : "breakers");
       if (!w.soft) {
         this.breaker(kind, w, hit, after, loud, pan, flutter);
         continue;
@@ -886,24 +1066,27 @@ class Engine {
   rain(kind, dt) {
     // never stops completely
     const i = 0.05 + 0.95 * this.level(0.8 * kind.tide.next(dt) + 0.2 * kind.local.next(dt));
-    const { distant, drops, plinks, heavy } = this.volume;
+    const { distant } = this.volume;
     const bright = clamp((1 + this.params.brightness) / 2, 0, 1);
+    this.tapInto("distant");
     if (distant > AUDIBLE) {
       const low = Math.log(300), top = Math.log(2600 * (0.7 + 0.6 * i)), power = 0.01 * distant ** 2 * i ** 3;
       for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, top, 0.9), power * Math.exp(0.25 * shimmer.next()), pan);
     }
     // more rain means more and louder drops; `size` is the loudness of a single drop
-    const fall = (level, bank, rate, size, variety) => {
-      if (level > AUDIBLE) this.scatter(bank, rate, level * size * (0.4 + 0.6 * i) * Math.sqrt(rate), 0, 0.95, variety);
+    const fall = (layer, bank, rate, size, variety) => {
+      this.tapInto(layer);
+      if (this.volume[layer] > AUDIBLE) this.scatter(bank, rate, this.volume[layer] * size * (0.4 + 0.6 * i) * Math.sqrt(rate), 0, 0.95, variety);
     };
     const rate = 12 + 140 * i;
-    fall(drops, kind.dark, rate * (1 - bright), 0.036, 0.6);
-    fall(drops, kind.bright, rate * bright, 0.036, 0.6);
-    fall(plinks, kind.plinks, 2 + 6 * i, 0.11, 0.4);
-    fall(heavy, kind.heavy, 3 + 9 * i, 0.11, 0.4);
+    fall("drops", kind.dark, rate * (1 - bright), 0.036, 0.6);
+    fall("drops", kind.bright, rate * bright, 0.036, 0.6);
+    fall("plinks", kind.plinks, 2 + 6 * i, 0.11, 0.4);
+    fall("heavy", kind.heavy, 3 + 9 * i, 0.11, 0.4);
     for (const [layer, { low, high, share, each, variety, dark, bright: light }] of Object.entries(kind.surfaces)) {
       const level = this.volume[layer];
       if (level <= AUDIBLE) continue;
+      this.tapInto(layer);
       const drum = each[0] + (each[1] - each[0]) * i, loudness = level * 0.23 * (0.4 + 0.6 * i);
       for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, high, 0.9), share * loudness ** 2 * i * Math.exp(0.25 * shimmer.next()), pan);
       this.scatter(dark, drum * (1 - bright), loudness * Math.sqrt(1 - bright), 0, 0.95, variety);
@@ -911,16 +1094,36 @@ class Engine {
     }
   }
 
+  /** How the energy of the grains in `bank` is spread over the pitches of a profile, on average. */
+  shape(bank) {
+    const shape = new Float32Array(POINTS);
+    for (const grain of bank.slice(0, 12)) {
+      this.points.forEach(({ pitch }, p) => {
+        let x = 0, y = 0;
+        for (let i = 0; i < grain.length; i += 2) { // the drops hold nothing above a quarter of the sample rate
+          const turns = (i * pitch) / this.rate;
+          x += grain[i] * sine(turns + 0.25);
+          y += grain[i] * sine(turns);
+        }
+        shape[p] += (x * x + y * y) * pitch;
+      });
+    }
+    const sum = shape.reduce((a, b) => a + b, 0);
+    return shape.map((v) => v / sum);
+  }
+
   /** Scatter `rate` random grains per second around `pan`; `loudness` is their combined RMS level. */
   scatter(bank, rate, loudness, pan, spread, variety = 0.4) {
     if (rate < 0.5) return;
-    const each = loudness * Math.sqrt(this.rate / rate) * 0.85, [left, right] = this.tail;
+    const each = loudness * Math.sqrt(this.rate / rate) * 0.85, [left, right] = this.tail, { tap } = this;
+    if (tap) bank.shape ??= this.shape(bank);
     for (let n = Math.floor(rate * this.dt + Math.random()); n > 0; n--) {
       const grain = bank[Math.floor(Math.random() * bank.length)];
       const amp = each * Math.exp(variety * clamp(gauss(), -2, 2));
       const angle = ((clamp((pan + uniform(-spread, spread)) * this.params.width, -1, 1) + 1) * Math.PI) / 4;
       const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
       const start = Math.floor(Math.random() * HOP);
+      if (tap) for (let p = 0; p < POINTS; p++) tap[p] += ((amp * amp) / HOP) * bank.shape[p];
       for (let i = 0; i < grain.length; i++) {
         left[start + i] += grain[i] * l;
         right[start + i] += grain[i] * r;
@@ -932,6 +1135,7 @@ class Engine {
   next() {
     const { ll, rr, lr, re, im, tail, out } = this;
     ll.fill(0); rr.fill(0); lr.fill(0);
+    for (const track of Object.values(this.tracks)) { track.copyWithin(0, HOP); track.fill(0, N - HOP); }
     const dt = this.dt * this.params.pace;
     for (const [name, layers] of Object.entries(LAYERS)) {
       const kind = this.kinds[name];
@@ -941,7 +1145,7 @@ class Engine {
         const amount = clamp(drift.next(), -2, 2) * kind.spread[c];
         for (let b = 0; b < BANDS; b++) kind.tone[b] += amount * this.basis[b][c];
       });
-      if (layers.some((layer) => this.volume[layer] > AUDIBLE)) this[name](kind, name === "waves" ? this.dt : dt);
+      if (layers.some((layer) => this.volume[layer] > AUDIBLE) || (name === "storm" && (this.params.lightning > 0 || kind.strikes.length))) this[name](kind, name === "waves" ? this.dt : dt);
     }
     re.fill(0); im.fill(0);
     for (let k = 1; k < HALF; k++) {

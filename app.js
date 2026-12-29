@@ -1,0 +1,359 @@
+// a page opened from disk may not load blobs into the audio thread, only data addresses
+const WEB = location.protocol.startsWith("http"); // from disk, recordings cannot be stored either
+const soundUrl = WEB ? URL.createObjectURL(new Blob([SOUND], { type: "text/javascript" })) : `data:text/javascript;charset=utf-8,${encodeURIComponent(SOUND)}`;
+const $ = (id) => document.getElementById(id);
+const FADE = 60; // seconds
+
+/** All sliders by category: name, label, start value, then the range and the shown value if it isn't a level from 0 to 1. */
+const km = (x) => { const d = 2 ** x, wait = d / 0.343; return `${d < 2 ? d.toFixed(1) : Math.round(d)} km, ${wait < 10 ? wait.toFixed(1) : Math.round(wait)} s`; };
+const SECTIONS = {
+  wind: ["Wind", [["original", "Original", 0.8], ["open", "Open"], ["mountain", "Mountains"], ["forest", "Forest"]]],
+  waves: ["Waves", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`]]],
+  rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "Plinks"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"]]],
+  storm: ["Storm", [
+    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5],
+    ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
+  ]],
+  animals: ["Animals", [["crickets", "Crickets"], ["blackbirds", "Blackbirds"], ["woodpecker", "Woodpecker"], ["frogs", "Frogs"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["wolves", "Wolves"]]],
+  overall: ["Overall", [["volume", "Volume", 0.7], ["strength", "Wind and surf strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
+};
+const LAYERS = Object.keys(PROFILES), shownValue = {}, live = {}; // live: the small profile above the slider of each sound
+const controls = $("controls");
+for (const [group, [title, rows]] of Object.entries(SECTIONS)) {
+  const section = document.createElement("section");
+  section.id = `group-${group}`;
+  section.style.setProperty("--hue", `var(--${group})`);
+  section.innerHTML = `<h2>${title}${group === "overall" ? "" : `<button type="button" class="link" aria-pressed="true" aria-label="${title} on or off">On</button>`}</h2>` + rows.map(([name, label, value = 0, min = 0, max = 1, step = 0.01, text]) =>
+    `<div class="row"><label for="${name}">${label}</label><output for="${name}">${text ? " " : ""}</output>${name === "volume" ? "" : `<label class="pick" title="Include in random mixes"><input type="checkbox" value="${name}" aria-label="Include ${label} in random mixes" checked></label>`}
+    <div class="track${LAYERS.includes(name) ? "" : " plain"}">${LAYERS.includes(name) ? "<canvas></canvas>" : ""}<input type="range" id="${name}" name="${name}" min="${min}" max="${max}" step="${step}" value="${value}"></div></div>`).join("");
+  controls.append(section);
+  for (const [name, , , , , , text] of rows) if (text) shownValue[name] = text;
+}
+const ticks = [...controls.querySelectorAll("input[type=checkbox]")], sliders = [...document.querySelectorAll("input[type=range]")];
+for (const name of LAYERS) live[name] = $(name).previousElementSibling;
+const groupOf = (name) => $(name).closest("section").id.slice(6);
+
+/** Move a slider without a hand on it. */
+function set(name, value) {
+  $(name).value = value;
+  paint($(name));
+}
+function paint(slider) {
+  slider.style.setProperty("--at", `${(100 * (slider.value - slider.min)) / (slider.max - slider.min)}%`);
+  const text = shownValue[slider.id];
+  if (!text) return;
+  slider.closest(".row").querySelector("output").textContent = text(Number(slider.value));
+  slider.ariaValueText = text(Number(slider.value));
+}
+
+let audio, node, engine, gain, analyser, playing = false, stopAt = 0, path, reserve = 0.4;
+
+/**
+ * Phones put a page to sleep once the screen is off, unless it plays a media file. So an endless one runs along, which
+ * also puts a play button on the lock screen: 20 Hz at -57 dB, impossible to hear. Firefox ignores anything below about -75 dB.
+ */
+const awake = new Audio();
+awake.loop = true;
+function hush() {
+  const rate = 8000, frames = 20 * rate, bytes = new DataView(new ArrayBuffer(44 + 2 * frames));
+  const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); bytes.setUint32(4, 36 + 2 * frames, true); text(8, "WAVEfmt "); bytes.setUint32(16, 16, true);
+  bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true); bytes.setUint32(24, rate, true); bytes.setUint32(28, 2 * rate, true);
+  bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, "data"); bytes.setUint32(40, 2 * frames, true);
+  for (let i = 0; i < frames; i++) bytes.setInt16(44 + 2 * i, 48 * Math.sin((2 * Math.PI * 20 * i) / rate), true);
+  return new Blob([bytes], { type: "audio/wav" });
+}
+if (navigator.mediaSession) {
+  navigator.mediaSession.metadata = new MediaMetadata({ title: "Nature sounds", artist: "hummat.com" });
+  navigator.mediaSession.setActionHandler("play", () => { if (!playing) start(); });
+  for (const action of ["pause", "stop"]) navigator.mediaSession.setActionHandler(action, () => { if (playing) stop(); });
+}
+
+/** Is the category of this setting switched off? */
+const off = (name) => $(name).closest("section").classList.contains("off");
+function turn(section, on) {
+  section.classList.toggle("off", !on);
+  const button = section.querySelector("h2 button");
+  button.textContent = on ? "On" : "Off";
+  button.ariaPressed = on;
+}
+/** What the mixer needs to know, see Mixer.update. */
+function settings() {
+  const level = (name) => LAYERS.includes(name) || name === "lightning";
+  const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && level(name) ? 0 : Number($(name).value)]));
+  return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: $("auto").value, style: $("style").value, every: 30 * 60 ** $("every").value };
+}
+function apply(more) {
+  const mix = settings(), { every } = mix;
+  $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
+  look(mix.values);
+  if (!engine) return; // still starting; start() applies the settings itself
+  engine.postMessage({ ...mix, ...more });
+  if (playing) ramp($("volume").value ** 2, 0.3);
+}
+function ramp(value, seconds) {
+  gain.gain.cancelScheduledValues(audio.currentTime);
+  gain.gain.setTargetAtTime(value, audio.currentTime, seconds / 3);
+}
+async function start(more) {
+  awake.src ||= URL.createObjectURL(hush());
+  awake.play().catch(() => {}); // the sound itself doesn't depend on it
+  if (!audio) {
+    audio = new AudioContext({ sampleRate: 44100, latencyHint: "playback" });
+    await audio.audioWorklet.addModule(soundUrl);
+    node = new AudioWorkletNode(audio, "nature", { numberOfInputs: 0, outputChannelCount: [2] });
+    gain = new GainNode(audio, { gain: 0 });
+    analyser = new AnalyserNode(audio, { fftSize: 4096, smoothingTimeConstant: 0 });
+    node.connect(analyser).connect(gain).connect(audio.destination);
+    node.port.onmessage = ({ data }) => {
+      if (data.dry && !document.hidden) reserve = data.dry; // this device needs more
+      if (data.flash) view.flash(data.flash);
+      if (data.played) heard(data.played.subarray(data.from));
+    };
+    const { port1, port2 } = new MessageChannel();
+    engine = new Worker(soundUrl);
+    engine.onmessage = ({ data }) => {
+      for (const { checked, value: name } of ticks) if (checked && !off(name)) set(name, data.values[name]);
+      look(settings().values);
+      path = data.path;
+    };
+    engine.postMessage({ port: port1, rate: audio.sampleRate }, [port1]);
+    node.port.postMessage({ worker: port2 }, [port2]);
+    watch();
+  }
+  $("take").pause();
+  if (audio.state === "suspended") node.port.postMessage({ flush: true }); // still holds the sound from before
+  playing = true;
+  apply(more);
+  await audio.resume();
+  setTimer();
+  show();
+}
+async function stop() {
+  playing = false;
+  stopAt = 0;
+  awake.pause();
+  show();
+  ramp(0, 0.6);
+  await new Promise((done) => setTimeout(done, 700));
+  if (!playing) await audio.suspend();
+}
+function setTimer() {
+  const minutes = Number($("timer").value);
+  stopAt = playing && minutes ? audio.currentTime + minutes * 60 : 0;
+  apply();
+  show();
+}
+function show() {
+  $("play").classList.toggle("playing", playing);
+  $("play").querySelector("span").textContent = playing ? "Stop" : "Play";
+  view.playing = playing;
+  if (!playing) { view.rest(); small(); }
+  const left = Math.ceil((stopAt - (audio?.currentTime ?? 0)) / 60);
+  $("status").textContent = !playing ? "Stopped" : stopAt ? `Playing, silent in ${left} min` : "Playing until you stop it";
+}
+setInterval(() => {
+  if (!playing || !stopAt) return;
+  const left = stopAt - audio.currentTime;
+  if (left <= 0) stop();
+  else { if (left < FADE) ramp($("volume").value ** 2 * (left / FADE) ** 2, 1.5); show(); }
+}, 1000);
+
+// ---- presets ----
+const presets = Object.entries(PRESETS).map(([name, values]) => {
+  const button = document.createElement("button"), picture = document.createElement("canvas"), text = document.createElement("span");
+  button.type = "button";
+  button.ariaPressed = false;
+  text.textContent = name;
+  button.append(picture, text);
+  button.addEventListener("click", () => {
+    $("auto").value = "off"; // or the preset wouldn't last
+    path = undefined;
+    for (const section of controls.querySelectorAll("section:not(#group-overall)")) turn(section, true);
+    const mix = { ...Object.fromEntries([...LAYERS, "lightning"].map((layer) => [layer, 0])), ...BASE, ...values };
+    for (const [key, value] of Object.entries(mix)) set(key, value);
+    if (playing) apply({ preset: true, fade: 2 });
+    else start({ preset: true, fade: 0.01 });
+    mark(button);
+  });
+  $("presets").append(button);
+  return { button, picture, values };
+});
+const mark = (chosen) => { for (const { button } of presets) button.ariaPressed = button === chosen; };
+
+// ---- landscape ----
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+const labels = Object.fromEntries(Object.values(SECTIONS).flatMap(([, rows]) => rows.map(([name, label]) => [name, label])));
+const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" }[name] ?? labels[name], color: [0, 0, 0] })), PROFILES);
+
+function look(values) {
+  view.levels(values);
+  view.strength = 0.3 + values.strength;
+  if (!playing) small();
+}
+let turnOf = 0;
+function heard(powers) {
+  if (!playing) return;
+  view.profile(powers);
+  if (++turnOf % 2) small();
+}
+/** Draw a ridge in the shape of `heights` along the bottom of `canvas`. */
+function ridge(canvas, heights, fill, line) {
+  const scale = Math.min(2, devicePixelRatio), w = Math.round(canvas.clientWidth * scale), h = Math.round(canvas.clientHeight * scale), g = canvas.getContext("2d");
+  if (!w) return;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  g.beginPath();
+  heights.forEach((v, p) => g.lineTo((p / (POINTS - 1)) * w, h - Math.min(1, v) * (h - 2 * scale)));
+  if (line) { g.globalAlpha = line[1]; g.strokeStyle = line[0]; g.lineWidth = 1.25 * scale; g.stroke(); }
+  g.lineTo(w, h);
+  g.lineTo(0, h);
+  if (fill) { g.globalAlpha = fill[1]; g.fillStyle = fill[0]; g.fill(); }
+  g.globalAlpha = 1;
+}
+/** The little profile above every slider: pale outline what the sound is like, filled what is heard now. */
+function small() {
+  const area = { top: $("bar").getBoundingClientRect().bottom, bottom: innerHeight };
+  for (const layer of view.layers) {
+    const canvas = live[layer.name], box = canvas.getBoundingClientRect(), color = colors[layer.group];
+    if (box.bottom < area.top || box.top > area.bottom) continue;
+    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    ridge(canvas, layer.shape, null, [color, layer.level > 0.004 ? 0.4 : 0.55]);
+    if (layer.level > 0.004) ridge(canvas, playing ? layer.now : layer.goal, [color, 0.75], null);
+  }
+}
+let colors = {};
+function pictures() {
+  for (const { picture, values } of presets) {
+    const g = picture.getContext("2d"), sounds = view.layers.filter((l) => values[l.name]);
+    picture.width = 0; // clears it
+    sounds.forEach((layer, n) => {
+      const heights = Array.from(layer.typical, (power) => 0.12 + 0.26 * (1 - (n + 1) / sounds.length) + 0.75 * height(power * values[layer.name] ** 2));
+      ridge(picture, heights, [colors[layer.group], 0.5 + (0.45 * (n + 1)) / sounds.length], null);
+    });
+  }
+}
+function dress(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector("meta[name=theme-color]").content = css("--ground");
+  $("theme").ariaLabel = theme === "day" ? "Switch to night" : "Switch to day";
+  $("theme").title = $("theme").ariaLabel;
+  colors = Object.fromEntries(Object.keys(SECTIONS).map((group) => [group, css(`--${group}`)]));
+  for (const layer of view.layers) layer.color = rgb(colors[layer.group]);
+  view.ground = rgb(css("--ground"));
+  view.target = theme === "day" ? 0 : 1;
+  pictures();
+  small();
+}
+$("theme").addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "day" ? "night" : "day";
+  dress(theme);
+  try { localStorage.setItem("theme", theme); } catch { /* blocked: it just isn't remembered */ }
+});
+
+const coarse = matchMedia("(pointer: coarse)").matches;
+let last = 0;
+/** Draw often enough to look smooth, but no more: this may run for hours. */
+function frame(now) {
+  if (document.hidden) return;
+  requestAnimationFrame(frame);
+  const settled = Math.abs(view.night - view.target) < 0.01;
+  if (now - last < (!settled ? 14 : playing ? (coarse ? 30 : 14) : 45)) return;
+  last = now;
+  const edge = $("bar").getBoundingClientRect().top, open = Math.min(1, Math.max(0, (edge - innerHeight * 0.4) / (innerHeight * 0.45)));
+  view.bottom = edge;
+  view.shore = 0.84 - 0.22 * open; // scrolled down, the lake makes room for the ridges
+  $("scene").style.height = `${Math.max(0, edge)}px`;
+  document.querySelector(".hero").style.opacity = Math.max(0, 1 - scrollY / (innerHeight * 0.28));
+  // ridges stay below the title, as long as it's there
+  const { bottom, right } = document.querySelector(".title p").getBoundingClientRect(), free = 1 - Math.max(0, bottom) / (edge * view.shore);
+  view.title = { bottom, right };
+  view.room = innerWidth < 700 ? Math.min(0.5, Math.max(0.24, free - 0.2)) : Math.min(0.5, Math.max(0.36, free - 0.14));
+  if (playing) view.listen(analyser);
+  view.draw(now);
+}
+
+/** Profiles are only computed while the page is seen. */
+function watch() {
+  const seen = !document.hidden;
+  engine?.postMessage({ watch: seen });
+  // with the screen off the phone slows down and nobody moves a slider, so compute further ahead
+  node?.port.postMessage({ reserve: seen ? reserve : 6, watch: seen });
+  if (seen) { last = 0; requestAnimationFrame(frame); }
+}
+document.addEventListener("visibilitychange", watch);
+addEventListener("resize", () => { pictures(); small(); });
+addEventListener("scroll", () => { if (!playing) small(); }, { passive: true });
+
+// ---- controls ----
+$("play").addEventListener("click", () => (playing ? stop() : start()));
+$("random").addEventListener("click", () => { mark(); return playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 }); });
+for (const button of controls.querySelectorAll("h2 button")) button.addEventListener("click", () => { const section = button.closest("section"); turn(section, section.classList.contains("off")); apply(); });
+$("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
+for (const id of ["style", "auto", "every"]) $(id).addEventListener("input", () => { path = undefined; if ($("auto").value !== "off") mark(); apply(); });
+$("timer").addEventListener("change", setTimer);
+for (const slider of sliders) { paint(slider); slider.addEventListener("input", () => paint(slider)); }
+controls.addEventListener("input", ({ target }) => {
+  const tick = ticks.find((t) => t.value === target.name);
+  if (tick) tick.checked = false;
+  if (tick && off(tick.value)) turn(target.closest("section"), true); // moving a slider of a silent category switches it on
+  if (tick) mark();
+  apply();
+});
+controls.addEventListener("submit", (e) => e.preventDefault());
+
+const STORE = "nature-recording"; // the last recording survives a reload on the web version
+let worker;
+function showRecording(blob, minutes) {
+  const url = URL.createObjectURL(blob);
+  URL.revokeObjectURL($("take").src);
+  $("take").src = url;
+  Object.assign($("save"), { href: url, download: `nature-${minutes}min.${blob.type.includes("ogg") ? "ogg" : "wav"}` });
+  $("save").textContent = `Download ${minutes} min (${Math.round(blob.size / 1e6)} MB)`;
+  $("recording").hidden = false;
+}
+function endRecording(message) {
+  worker.terminate();
+  worker = undefined;
+  $("record").textContent = "Record";
+  $("progress").textContent = message;
+}
+async function keep(blob, minutes) {
+  if (!WEB) return "Ready. Download it to keep it.";
+  try {
+    const store = await caches.open(STORE);
+    await store.put("recording", new Response(blob, { headers: { "content-type": blob.type, "x-minutes": minutes } }));
+    return "Ready, and kept in this browser for offline use.";
+  } catch {
+    return "Ready, but too big to keep in this browser. Download it to keep it.";
+  }
+}
+$("record").addEventListener("click", () => {
+  if (worker) return endRecording("Cancelled");
+  const minutes = Number($("minutes").value);
+  worker = new Worker(soundUrl);
+  $("record").textContent = "Cancel";
+  $("progress").textContent = "Recording, 0%";
+  worker.onerror = (e) => endRecording(`Recording failed: ${e.message}`);
+  worker.onmessage = async ({ data }) => {
+    if (data.error) return endRecording(`Recording failed: ${data.error}`);
+    if (!data.blob) return ($("progress").textContent = `Recording, ${data.percent}%`);
+    showRecording(data.blob, minutes);
+    endRecording("Ready");
+    $("progress").textContent = await keep(data.blob, minutes);
+  };
+  worker.postMessage({ mix: { ...settings(), path }, minutes });
+});
+$("take").addEventListener("play", () => { if (playing) stop(); });
+$("repeat").addEventListener("change", (e) => { $("take").loop = e.target.checked; });
+if (WEB) {
+  navigator.serviceWorker?.register("sw.js");
+  caches.open(STORE).then((store) => store.match("recording")).then(async (saved) => {
+    if (saved) showRecording(await saved.blob(), saved.headers.get("x-minutes"));
+  });
+}
+view.night = document.documentElement.dataset.theme === "day" ? 0 : 1;
+apply();
+dress(document.documentElement.dataset.theme);
+watch();
+document.fonts.ready.then(pictures);

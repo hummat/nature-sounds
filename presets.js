@@ -1,0 +1,20 @@
+// Mixes to start from. Whatever a preset leaves out is silent or keeps the value in BASE.
+// `pace`, `strikes` (flashes per minute) and `distance` (km) are powers of two.
+const BASE = {
+  strength: 0.25, swing: 1.4, pace: 0, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1,
+  strikes: 1, distance: 2, power: 0.5,
+};
+const PRESETS = {
+  "Evening lake": { original: 0.45, swell: 0.15, frogs: 0.4, crickets: 0.22, strength: 0.15, spacing: 8 },
+  "Calm bay": { swell: 0.6, original: 0.25, strength: 0.15, spacing: 7.5, brightness: -0.35 },
+  "Atlantic surf": { breakers: 0.75, swell: 0.3, open: 0.4, strength: 0.42, spacing: 9.5, swing: 1.5 },
+  "Forest morning": { forest: 0.45, original: 0.25, blackbirds: 0.5, woodpecker: 0.55, plinks: 0.08, strength: 0.15 },
+  "After the rain": { leaves: 0.22, plinks: 0.22, blackbirds: 0.35, original: 0.3, strength: 0.12 },
+  "In the tent": { tent: 0.65, distant: 0.3, leaves: 0.25, forest: 0.25, strength: 0.25, brightness: -0.35 },
+  "Under the roof": { roof: 0.65, distant: 0.35, plinks: 0.1, original: 0.3, thunder: 0.45, lightning: 0.5, distance: 3.2, strikes: -0.5, power: 0.4, brightness: -0.35 },
+  "Distant thunder": { thunder: 0.7, lightning: 0.8, distance: 3.1, strikes: 1.2, power: 0.6, original: 0.4, crickets: 0.15, strength: 0.18 },
+  "Summer storm": { thunder: 0.8, lightning: 1, distance: 0.6, strikes: 1.8, power: 0.85, drops: 0.5, heavy: 0.35, leaves: 0.35, distant: 0.4, forest: 0.35, strength: 0.48, swing: 1.7 },
+  "Gale in the pines": { forest: 0.5, open: 0.15, strength: 0.5, swing: 1.8, brightness: -0.35 },
+  "Mountain pass": { mountain: 0.55, open: 0.18, strength: 0.38, swing: 1.6 },
+  "Wolf country": { mountain: 0.5, forest: 0.4, wolves: 0.55, owl: 0.4, strength: 0.22 },
+};

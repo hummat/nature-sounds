@@ -2,314 +2,78 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nature sounds</title>
-<meta name="description" content="Endless wind, waves, rain and animals, generated live in your browser.">
-<style>
-  :root { color-scheme: dark; --ground: #11150f; --line: #343d30; --text: #d6d9c9; --quiet: #98a08c; --accent: #c9a968; }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: var(--ground); color: var(--text); font: 16px/1.4 system-ui, sans-serif; }
-  main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
-  h1 { font-size: 1.1rem; font-weight: 600; margin: 0 0 1rem; }
-  h2 { font-size: .9rem; font-weight: 600; color: var(--quiet); margin: 1.75rem 0 .25rem; }
-  canvas { display: block; width: 100%; height: 96px; border-block: 1px solid var(--line); }
-  .caption { color: var(--quiet); font-size: .85rem; margin: .4rem 0 1.25rem; }
-  .bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
-  button { font: inherit; font-weight: 600; min-width: 7rem; padding: .75rem 1.25rem; border: 0; border-radius: 4px; background: var(--accent); color: #1b170d; cursor: pointer; }
-  button.plain { background: none; color: var(--text); border: 1px solid var(--line); }
-  .row select { grid-column: 2 / 4; width: 100%; min-width: 0; margin: .25rem 0; }
-  output { white-space: nowrap; font-size: .85rem; text-align: right; }
-  select { font: inherit; padding: .65rem .6rem; color: var(--text); background: #1a2017; border: 1px solid var(--line); border-radius: 4px; }
-  .row { display: grid; grid-template-columns: 7rem 1fr 44px; align-items: center; min-height: 44px; }
-  .row input[type=checkbox] { justify-self: center; }
-  input[type=checkbox] { width: 20px; height: 20px; margin: 0; vertical-align: middle; accent-color: var(--accent); }
-  section h2 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0; }
-  section h2 .link { width: 44px; }
-  section.off .row { opacity: .4; }
-  .link { min-width: 0; padding: .5rem 0; background: none; color: var(--accent); font-weight: 400; text-decoration: underline; }
-  input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
-  a { color: var(--accent); }
-  .home { float: right; font-size: .9rem; }
-  audio { display: block; width: 100%; margin: .75rem 0; }
-  [hidden] { display: none; }
-  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-</style>
+<meta name="description" content="Endless wind, waves, rain, thunder and animals, generated live in your browser.">
+<meta property="og:image" content="https://hummat.github.io/nature-sounds/thumbnail.webp">
+<meta name="theme-color" content="#0d1a20">
+<script>
+  document.documentElement.dataset.theme = (() => { try { return localStorage.getItem("theme"); } catch { return null; } })() ?? (matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night");
+</script>
+<style>/*STYLE*/</style>
 </head>
 <body>
+<div id="scene" aria-hidden="true"><canvas id="view"></canvas><div id="tags"></div></div>
 <main>
-  <a class="home" href="https://hummat.com">hummat.com</a>
-  <h1>Nature sounds</h1>
-  <canvas id="history" aria-hidden="true"></canvas>
-  <p class="caption" id="status" role="status">Stopped</p>
-  <div class="bar">
-    <button id="play" type="button">Play</button>
-    <button id="random" type="button" class="plain">Random mix</button>
-    <label>Fade out after
+  <div class="hero">
+    <header>
+      <nav aria-label="Project">
+        <a href="https://hummat.com"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>hummat.com</a>
+        <a href="https://github.com/hummat/nature-sounds"><svg class="solid" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>Source code</a>
+      </nav>
+      <button id="theme" type="button" class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.3m0 14.4v2.3M2.5 12h2.3m14.4 0h2.3M5.3 5.3l1.6 1.6m10.2 10.2 1.6 1.6m0-13.4-1.6 1.6M6.9 17.1l-1.6 1.6"/></g><path class="moon" d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1Z"/></svg></button>
+    </header>
+    <div class="title">
+      <h1>Nature sounds</h1>
+      <p>Endless wind, waves, rain, storms and animals, made from scratch while you listen.</p>
+    </div>
+    <div class="presets" id="presets" role="group" aria-label="Presets"></div>
+  </div>
+  <div class="bar" id="bar">
+    <button id="play" type="button" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4.5v15l12.5-7.5Z"/><path class="halt" d="M6.5 6.5h11v11h-11Z"/></svg><span>Play</span></button>
+    <button id="random" type="button">Random mix</button>
+    <label class="timer"><span>Fade out</span>
       <select id="timer">
-        <option value="0">never</option><option value="15">15 min</option><option value="30">30 min</option>
-        <option value="60">1 hour</option><option value="120">2 hours</option><option value="480">8 hours</option>
+        <option value="0">never</option><option value="15">after 15 min</option><option value="30">after 30 min</option>
+        <option value="60">after 1 hour</option><option value="120">after 2 hours</option><option value="480">after 8 hours</option>
       </select>
     </label>
+    <p id="status" role="status">Stopped</p>
   </div>
-  <h2>Random mix</h2>
-  <div class="row"><label for="style">Rules</label><select id="style"><option value="realistic">Realistic: sounds fit place, time and weather</option><option value="any">Fully random: any sounds together</option></select></div>
-  <div class="row"><label for="auto">Changes</label><select id="auto"><option value="off">Only when I press the button</option><option value="mixes">A new mix now and again</option><option value="drift">Continuously</option></select></div>
-  <div class="row"><label for="every">New mix every</label><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"><output id="pause" for="every"></output></div>
-  <p class="caption">Random mixes change the ticked settings. Moving a slider unticks it. <button id="all" type="button" class="link">Tick all</button></p>
-  <form id="controls">
-    <section>
-    <h2>Wind <button type="button" class="link" aria-pressed="true" aria-label="Wind on or off">On</button></h2>
-    <div class="row"><label for="original">Original</label><input type="range" id="original" name="original" min="0" max="1" step="0.01" value="0.8"><input type="checkbox" value="original" aria-label="Include Original in random mixes" checked></div>
-    <div class="row"><label for="open">Open</label><input type="range" id="open" name="open" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="open" aria-label="Include Open in random mixes" checked></div>
-    <div class="row"><label for="mountain">Mountains</label><input type="range" id="mountain" name="mountain" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="mountain" aria-label="Include Mountains in random mixes" checked></div>
-    <div class="row"><label for="forest">Forest</label><input type="range" id="forest" name="forest" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="forest" aria-label="Include Forest in random mixes" checked></div>
-    </section>
-    <section>
-    <h2>Waves <button type="button" class="link" aria-pressed="true" aria-label="Waves on or off">On</button></h2>
-    <div class="row"><label for="swell">Soft swell</label><input type="range" id="swell" name="swell" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="swell" aria-label="Include Soft swell in random mixes" checked></div>
-    <div class="row"><label for="breakers">Breakers</label><input type="range" id="breakers" name="breakers" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="breakers" aria-label="Include Breakers in random mixes" checked></div>
-    <div class="row"><label for="spacing">Spacing</label><input type="range" id="spacing" name="spacing" min="4" max="15" step="0.1" value="6.5"><input type="checkbox" value="spacing" aria-label="Include Spacing in random mixes" checked></div>
-    </section>
-    <section>
-    <h2>Rain <button type="button" class="link" aria-pressed="true" aria-label="Rain on or off">On</button></h2>
-    <div class="row"><label for="distant">Distant rain</label><input type="range" id="distant" name="distant" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="distant" aria-label="Include Distant rain in random mixes" checked></div>
-    <div class="row"><label for="drops">Soft drops</label><input type="range" id="drops" name="drops" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="drops" aria-label="Include Soft drops in random mixes" checked></div>
-    <div class="row"><label for="plinks">Plinks</label><input type="range" id="plinks" name="plinks" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="plinks" aria-label="Include Plinks in random mixes" checked></div>
-    <div class="row"><label for="heavy">Heavy drops</label><input type="range" id="heavy" name="heavy" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="heavy" aria-label="Include Heavy drops in random mixes" checked></div>
-    <div class="row"><label for="leaves">On leaves</label><input type="range" id="leaves" name="leaves" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="leaves" aria-label="Include On leaves in random mixes" checked></div>
-    <div class="row"><label for="tent">On a tent</label><input type="range" id="tent" name="tent" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="tent" aria-label="Include On a tent in random mixes" checked></div>
-    <div class="row"><label for="roof">On a roof</label><input type="range" id="roof" name="roof" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="roof" aria-label="Include On a roof in random mixes" checked></div>
-    <div class="row"><label for="metal">On metal</label><input type="range" id="metal" name="metal" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="metal" aria-label="Include On metal in random mixes" checked></div>
-    </section>
-    <section>
-    <h2>Animals <button type="button" class="link" aria-pressed="true" aria-label="Animals on or off">On</button></h2>
-    <div class="row"><label for="crickets">Crickets</label><input type="range" id="crickets" name="crickets" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="crickets" aria-label="Include Crickets in random mixes" checked></div>
-    <div class="row"><label for="blackbirds">Blackbirds</label><input type="range" id="blackbirds" name="blackbirds" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="blackbirds" aria-label="Include Blackbirds in random mixes" checked></div>
-    <div class="row"><label for="woodpecker">Woodpecker</label><input type="range" id="woodpecker" name="woodpecker" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="woodpecker" aria-label="Include Woodpecker in random mixes" checked></div>
-    <div class="row"><label for="frogs">Frogs</label><input type="range" id="frogs" name="frogs" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="frogs" aria-label="Include Frogs in random mixes" checked></div>
-    <div class="row"><label for="owl">Tawny owl</label><input type="range" id="owl" name="owl" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="owl" aria-label="Include Tawny owl in random mixes" checked></div>
-    <div class="row"><label for="hoot">Owl pitch</label><input type="range" id="hoot" name="hoot" min="-12" max="3" step="0.1" value="-6"><input type="checkbox" value="hoot" aria-label="Include Owl pitch in random mixes" checked></div>
-    <div class="row"><label for="wolves">Wolves</label><input type="range" id="wolves" name="wolves" min="0" max="1" step="0.01" value="0"><input type="checkbox" value="wolves" aria-label="Include Wolves in random mixes" checked></div>
-    </section>
-    <h2>Character</h2>
-    <div class="row"><label for="strength">Strength</label><input type="range" id="strength" name="strength" min="0" max="0.8" step="0.01" value="0.25"><input type="checkbox" value="strength" aria-label="Include Strength in random mixes" checked></div>
-    <div class="row"><label for="swing">Ebb and swell</label><input type="range" id="swing" name="swing" min="0" max="2" step="0.01" value="1.4"><input type="checkbox" value="swing" aria-label="Include Ebb and swell in random mixes" checked></div>
-    <div class="row"><label for="pace">Pace</label><input type="range" id="pace" name="pace" min="-1.5" max="1.5" step="0.01" value="0"><input type="checkbox" value="pace" aria-label="Include Pace in random mixes" checked></div>
-    <div class="row"><label for="brightness">Brightness</label><input type="range" id="brightness" name="brightness" min="-1" max="1" step="0.01" value="-0.25"><input type="checkbox" value="brightness" aria-label="Include Brightness in random mixes" checked></div>
-    <div class="row"><label for="width">Stereo width</label><input type="range" id="width" name="width" min="0" max="1" step="0.01" value="1"><input type="checkbox" value="width" aria-label="Include Stereo width in random mixes" checked></div>
-    <h2>Output</h2>
-    <div class="row"><label for="volume">Volume</label><input type="range" id="volume" name="volume" min="0" max="1" step="0.01" value="0.7"></div>
-  </form>
-  <h2>Recording</h2>
-  <p class="caption">Save the current mix as an audio file, including its changes if they are on. It plays without a connection.</p>
-  <div class="bar">
-    <button id="record" type="button">Record</button>
-    <label>Length
-      <select id="minutes"><option value="10">10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select>
-    </label>
-  </div>
-  <p class="caption" id="progress" role="status"></p>
-  <div id="recording" hidden>
-    <audio id="take" controls loop></audio>
-    <div class="bar"><a id="save">Download</a><label><input type="checkbox" id="repeat" checked> Repeat</label></div>
+  <div class="desk">
+    <p class="guide">Every ridge in the landscape is one sound: low tones on the left, high tones on the right. Together they shape the trees on the shore, and the lake holds the last half minute.</p>
+    <form id="controls"></form>
+    <div class="more">
+      <section aria-labelledby="change">
+        <h2 id="change">Random mixes</h2>
+        <p>They only change the ticked settings. Moving a slider unticks it. <button id="all" type="button" class="link">Tick all</button></p>
+        <label for="style">Rules</label>
+        <select id="style"><option value="realistic">Realistic: fits place, time and weather</option><option value="any">Fully random: any sounds together</option></select>
+        <label for="auto">Changes</label>
+        <select id="auto"><option value="off">Only when I press the button</option><option value="mixes">A new mix now and again</option><option value="drift">Continuously</option></select>
+        <div class="row"><label for="every">New mix every</label><output id="pause" for="every"></output><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"></div>
+      </section>
+      <section aria-labelledby="keep">
+        <h2 id="keep">Recording</h2>
+        <p>Save the current mix as an audio file, including its changes if they are on. It plays without a connection.</p>
+        <label for="minutes">Length</label>
+        <select id="minutes"><option value="10">10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select>
+        <button id="record" type="button">Record</button>
+        <p id="progress" role="status"></p>
+        <div id="recording" hidden>
+          <audio id="take" controls loop></audio>
+          <a id="save">Download</a><label class="tick"><input type="checkbox" id="repeat" checked> Repeat</label>
+        </div>
+      </section>
+      <section aria-labelledby="about">
+        <h2 id="about">Where it comes from</h2>
+        <p>Nothing here is a recording. I took real sounds apart into their frequencies and rhythms, and your device builds new ones from random numbers. That's why nothing repeats, and why it also works offline.</p>
+        <p><a href="https://github.com/hummat/nature-sounds#how-does-it-work">How it works, with the code, on GitHub</a></p>
+        <p><a href="https://hummat.com">More projects and posts on my blog</a></p>
+      </section>
+    </div>
   </div>
 </main>
-<script>
-const SOUND = /*SOUND*/"";
-const soundUrl = URL.createObjectURL(new Blob([SOUND], { type: "text/javascript" }));
-const WEB = location.protocol.startsWith("http"); // a page opened from disk can't store recordings
-const $ = (id) => document.getElementById(id);
-const controls = $("controls"), canvas = $("history");
-const FADE = 60; // seconds
-let audio, node, engine, gain, playing = false, stopAt = 0, levels = [], path, reserve = 0.4;
-
-const ticks = [...controls.querySelectorAll("input[type=checkbox]")];
-
-/**
- * Phones put a page to sleep once the screen is off, unless it plays a media file. So an endless one runs along, which
- * also puts a play button on the lock screen: 20 Hz at -57 dB, impossible to hear. Firefox ignores anything below about -75 dB.
- */
-const awake = new Audio();
-awake.loop = true;
-function hush() {
-  const rate = 8000, frames = 20 * rate, bytes = new DataView(new ArrayBuffer(44 + 2 * frames));
-  const text = (at, s) => [...s].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
-  text(0, "RIFF"); bytes.setUint32(4, 36 + 2 * frames, true); text(8, "WAVEfmt "); bytes.setUint32(16, 16, true);
-  bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true); bytes.setUint32(24, rate, true); bytes.setUint32(28, 2 * rate, true);
-  bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); text(36, "data"); bytes.setUint32(40, 2 * frames, true);
-  for (let i = 0; i < frames; i++) bytes.setInt16(44 + 2 * i, 48 * Math.sin((2 * Math.PI * 20 * i) / rate), true);
-  return new Blob([bytes], { type: "audio/wav" });
-}
-if (navigator.mediaSession) {
-  navigator.mediaSession.metadata = new MediaMetadata({ title: "Nature sounds", artist: "hummat.com" });
-  navigator.mediaSession.setActionHandler("play", () => { if (!playing) start(); });
-  for (const action of ["pause", "stop"]) navigator.mediaSession.setActionHandler(action, () => { if (playing) stop(); });
-}
-
-/** Is the category of this setting switched off? */
-const off = (name) => $(name).closest("section")?.classList.contains("off");
-function turn(section, on) {
-  section.classList.toggle("off", !on);
-  const button = section.querySelector("button");
-  button.textContent = on ? "On" : "Off";
-  button.ariaPressed = on;
-}
-/** What the mixer needs to know, see Mixer.update. */
-function settings() {
-  const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && $(name).max === "1" ? 0 : Number($(name).value)]));
-  return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: $("auto").value, style: $("style").value, every: 30 * 60 ** $("every").value };
-}
-function apply(more) {
-  const mix = settings(), { every } = mix;
-  $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
-  if (!engine) return; // still starting; start() applies the settings itself
-  engine.postMessage({ ...mix, ...more });
-  if (playing) ramp($("volume").value ** 2, 0.3);
-}
-function ramp(value, seconds) {
-  gain.gain.cancelScheduledValues(audio.currentTime);
-  gain.gain.setTargetAtTime(value, audio.currentTime, seconds / 3);
-}
-async function start(more) {
-  awake.src ||= URL.createObjectURL(hush());
-  awake.play().catch(() => {}); // the sound itself doesn't depend on it
-  if (!audio) {
-    audio = new AudioContext({ sampleRate: 44100, latencyHint: "playback" });
-    await audio.audioWorklet.addModule(soundUrl);
-    node = new AudioWorkletNode(audio, "nature", { numberOfInputs: 0, outputChannelCount: [2] });
-    gain = new GainNode(audio, { gain: 0 });
-    node.connect(gain).connect(audio.destination);
-    node.port.onmessage = ({ data }) => {
-      if (data.dry && !document.hidden) reserve = data.dry; // this device needs more
-      if (!data.levels) return;
-      levels.push(data.levels);
-      if (levels.length > 480) levels.shift();
-      if (!document.hidden) draw();
-    };
-    const { port1, port2 } = new MessageChannel();
-    engine = new Worker(soundUrl);
-    engine.onmessage = ({ data }) => {
-      for (const { checked, value: name } of ticks) if (checked && !off(name)) $(name).value = data.values[name];
-      path = data.path;
-    };
-    engine.postMessage({ port: port1, rate: audio.sampleRate }, [port1]);
-    node.port.postMessage({ worker: port2 }, [port2]);
-  }
-  $("take").pause();
-  if (audio.state === "suspended") node.port.postMessage({ flush: true }); // still holds the sound from before
-  playing = true;
-  apply(more);
-  await audio.resume();
-  setTimer();
-  show();
-}
-async function stop() {
-  playing = false;
-  stopAt = 0;
-  awake.pause();
-  show();
-  ramp(0, 0.6);
-  await new Promise((done) => setTimeout(done, 700));
-  if (!playing) await audio.suspend();
-}
-function setTimer() {
-  const minutes = Number($("timer").value);
-  stopAt = playing && minutes ? audio.currentTime + minutes * 60 : 0;
-  apply();
-  show();
-}
-function show() {
-  $("play").textContent = playing ? "Stop" : "Play";
-  const left = Math.ceil((stopAt - (audio?.currentTime ?? 0)) / 60);
-  $("status").textContent = !playing ? "Stopped" : stopAt ? `Playing, silent in ${left} min` : "Playing until you stop it";
-}
-setInterval(() => {
-  if (!playing || !stopAt) return;
-  const left = stopAt - audio.currentTime;
-  if (left <= 0) stop();
-  else { if (left < FADE) ramp($("volume").value ** 2 * (left / FADE) ** 2, 1.5); show(); }
-}, 1000);
-
-function draw() {
-  const scale = devicePixelRatio, w = canvas.clientWidth * scale, h = canvas.clientHeight * scale;
-  if (canvas.width !== w) canvas.width = w;
-  if (canvas.height !== h) canvas.height = h;
-  const g = canvas.getContext("2d");
-  g.clearRect(0, 0, w, h);
-  g.fillStyle = "#c9a968";
-  const step = w / 480, mid = h / 2;
-  levels.forEach(([l, r], i) => { // left above the centre line, right below
-    const x = w - (levels.length - i) * step;
-    g.fillRect(x, mid - l * mid, step + 0.5, (l + r) * mid);
-  });
-}
-// with the screen off the phone slows down and nobody moves a slider, so compute further ahead
-document.addEventListener("visibilitychange", () => node?.port.postMessage({ reserve: document.hidden ? 6 : reserve }));
-$("play").addEventListener("click", () => (playing ? stop() : start()));
-$("random").addEventListener("click", () => (playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 })));
-for (const section of controls.querySelectorAll("section")) section.querySelector("button").addEventListener("click", () => { turn(section, section.classList.contains("off")); apply(); });
-$("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
-for (const id of ["style", "auto", "every"]) $(id).addEventListener("input", () => { path = undefined; apply(); });
-$("timer").addEventListener("change", setTimer);
-controls.addEventListener("input", ({ target }) => {
-  const tick = ticks.find((t) => t.value === target.name);
-  if (tick) tick.checked = false;
-  if (tick && off(tick.value)) turn(target.closest("section"), true); // moving a slider of a silent category switches it on
-  apply();
-});
-controls.addEventListener("submit", (e) => e.preventDefault());
-
-const STORE = "nature-recording"; // the last recording survives a reload on the web version
-let worker;
-function showRecording(blob, minutes) {
-  const url = URL.createObjectURL(blob);
-  URL.revokeObjectURL($("take").src);
-  $("take").src = url;
-  Object.assign($("save"), { href: url, download: `nature-${minutes}min.${blob.type.includes("ogg") ? "ogg" : "wav"}` });
-  $("save").textContent = `Download ${minutes} min (${Math.round(blob.size / 1e6)} MB)`;
-  $("recording").hidden = false;
-}
-function endRecording(message) {
-  worker.terminate();
-  worker = undefined;
-  $("record").textContent = "Record";
-  $("progress").textContent = message;
-}
-async function keep(blob, minutes) {
-  if (!WEB) return "Ready. Download it to keep it.";
-  try {
-    const store = await caches.open(STORE);
-    await store.put("recording", new Response(blob, { headers: { "content-type": blob.type, "x-minutes": minutes } }));
-    return "Ready, and kept in this browser for offline use.";
-  } catch {
-    return "Ready, but too big to keep in this browser. Download it to keep it.";
-  }
-}
-$("record").addEventListener("click", () => {
-  if (worker) return endRecording("Cancelled");
-  const minutes = Number($("minutes").value);
-  worker = new Worker(soundUrl);
-  $("record").textContent = "Cancel";
-  $("progress").textContent = "Recording, 0%";
-  worker.onerror = (e) => endRecording(`Recording failed: ${e.message}`);
-  worker.onmessage = async ({ data }) => {
-    if (data.error) return endRecording(`Recording failed: ${data.error}`);
-    if (!data.blob) return ($("progress").textContent = `Recording, ${data.percent}%`);
-    showRecording(data.blob, minutes);
-    endRecording("Ready");
-    $("progress").textContent = await keep(data.blob, minutes);
-  };
-  worker.postMessage({ mix: { ...settings(), path }, minutes });
-});
-apply();
-$("take").addEventListener("play", () => { if (playing) stop(); });
-$("repeat").addEventListener("change", (e) => { $("take").loop = e.target.checked; });
-if (WEB) {
-  navigator.serviceWorker?.register("sw.js");
-  caches.open(STORE).then((store) => store.match("recording")).then(async (saved) => {
-    if (saved) showRecording(await saved.blob(), saved.headers.get("x-minutes"));
-  });
-}
-</script>
+<script>/*APP*/</script>
 </body>
 </html>
