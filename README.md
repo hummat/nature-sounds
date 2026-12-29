@@ -22,7 +22,7 @@ Everything you hear is calculated on your device from random numbers. What makes
 
 **The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute.
 
-**Random mixes** come in two flavours. "Fully random" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, and then follows a few rules: strong wind makes the waves break, blackbirds sing most at dawn, gulls stay at the coast, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
+**Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, and then follows a few rules: strong wind makes the waves break, blackbirds sing most at dawn, gulls stay at the coast, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
 
 ## Usage
 
