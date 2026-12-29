@@ -2,7 +2,7 @@
 
 **[Listen here](https://hummat.github.io/nature-sounds/)**: endless wind, waves, rain, thunder and animals, generated live in your browser.
 
-![Moonlit hills in different colours behind a row of conifers, mirrored in a lake; every hill is one of the sounds playing](thumbnail.webp)
+![Three phone screens: a lake at night and a forest by day, where every hill is one of the sounds playing, and the settings for random mixes](phone.webp)
 
 ## Why?
 
@@ -36,8 +36,6 @@ Everything you hear is calculated on your device from random numbers. What makes
 ### On your phone
 
 Choose "Add to home screen" in the browser menu, and the page becomes an app with its own icon and no browser bars. It also works offline after your first visit, installed or not.
-
-![Three phone screens: a lake at night, a forest by day, and the settings for random mixes](phone.webp)
 
 ## Build
 
