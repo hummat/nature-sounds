@@ -2,7 +2,7 @@
 
 **[Listen here](https://hummat.github.io/nature-sounds/)**: endless wind, waves, rain, thunder and animals, generated live in your browser.
 
-![A long row of conifers mirrored in a still lake, shaped like a sound wave](thumbnail.webp)
+![Moonlit hills in different colours behind a row of conifers, mirrored in a lake; every hill is one of the sounds playing](thumbnail.webp)
 
 ## Why?
 
