@@ -32,7 +32,12 @@ Everything you hear is calculated on your device from random numbers. What makes
 - Don't like an animal? Pull its slider to zero. The button next to a heading switches off the whole group.
 - Save up to an hour as an audio file.
 - Day and night follow your device. The button in the corner overrules it.
-- Install it as an app ("Add to home screen" on phones). It also works offline after your first visit.
+
+### On your phone
+
+Choose "Add to home screen" in the browser menu, and the page becomes an app with its own icon and no browser bars. It also works offline after your first visit, installed or not.
+
+![Three phone screens: a lake at night, a forest by day, and the settings for random mixes](phone.webp)
 
 ## Build
 
