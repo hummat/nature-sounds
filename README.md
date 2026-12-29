@@ -12,29 +12,27 @@ Recorded sounds can be taken apart into their frequencies and built up again wit
 
 ## How does it work?
 
-**Wind, waves and rain** are basically noise. What turns noise into wind is how loud each frequency is and how that changes over time, and both can be measured in real recordings (listed [below](#references)). The app draws new random numbers about 86 times per second, gives each frequency a loudness based on those measurements and turns the result into sound. Gusts, single waves and raindrops come at random times and strengths, so there is no loop. Rain can also fall on leaves, a tent, a roof or a sheet of metal, which all answer a drop differently: a tent thuds, metal rings for a moment.
+Everything you hear is calculated on your device from random numbers. What makes them sound like nature was measured in real recordings (listed [below](#references)). The app contains those measurements, but none of the recorded audio.
 
-**Animals** need a different approach, because shaped noise doesn't get you a blackbird. For them, the pitch, length and rhythm of real calls were measured, and the app builds new calls from simple tones and a bit of noise for breath and friction: gliding whistles for the birds (the cuckoo needs only two), knocks for the woodpecker, a fast rattle for the frogs. Gulls, ravens, wood pigeons, midwife toads and whales are too complicated for that. For those, the app follows the measured pitch and loudness curves of a few single calls, a little different every time. Some animals are lower than in reality (on purpose), since high sounds get annoying quickly.
+**Wind, waves and rain** are basically noise. You recognise wind by how loud each frequency is and how that changes over time, so the app shapes random noise the same way, about 86 times per second. Gusts, waves and raindrops come at random times and strengths. It also matters what the rain falls on: a tent thuds, sheet metal rings for a moment.
 
-**Thunder** is calculated from the lightning. The app draws a random, crooked bolt and lets every piece of it send out a short shock wave. Those from the nearest pieces arrive first. Many at once make a clap, and stragglers from further up make it roll. Hills and clouds then throw them back for another 20 seconds, ever duller. Tone and length are matched to recordings. Air swallows high tones, so a flash nearby cracks while a distant one only rumbles. You also see the lightning on the page, and the thunder follows after about three seconds per kilometre (with a countdown, in case you wonder whether anything is coming).
+**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Some animals are lower than in reality, since high sounds get annoying quickly.
 
-**The landscape** shows what you hear. Every ridge is one sound with low tones on the left and high tones on the right, the trees on the shore are the finished mix, and the lake holds the last half minute.
+**Thunder** starts with a random, crooked bolt of lightning. Every piece of it sends out a short shock wave, and the nearest ones reach you first. Many at once make the crack; stragglers and echoes make it roll for another 20 seconds. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
 
-**Random mixes** come in two flavours. "Fully random" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, then works out what you would hear: strong wind makes the waves break, blackbirds sing most at dawn and in light rain, gulls stay at the coast, and thunderstorms come up from far away, bring gusts and heavy rain and silence the animals until they have passed. These rules are simplified and partly guesswork, though. Whales only turn up in the fully random mixes, because nobody hears them above the water.
+**The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute.
 
-None of the recorded audio is in the app, only numbers measured from it. Everything runs on your device.
+**Random mixes** come in two flavours. "Fully random" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, and then follows a few rules: strong wind makes the waves break, blackbirds sing most at dawn, gulls stay at the coast, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
 
 ## Usage
 
-- Start with one of the presets, like "Evening lake" or "Summer storm".
-- Click on the landscape to start and stop.
-- Set the sliders yourself or press "Random mix". Only ticked settings change, and moving a slider unticks it.
-- Thunder and lightning have their own sliders, so you can have one without the other. Distance, strength and number of flashes decide what kind of storm it is.
-- Don't like an animal? Pull its slider to zero, and the random mixes leave it out as well.
-- Switch off wind, waves, rain, storm, birds or animals as a whole with the button next to the name.
-- Let the mix change on its own, either in steps or continuously, at the speed you like.
-- Save up to an hour as an audio file. If the mix is set to change, the recording changes too.
-- After your first visit, the page also works offline.
+- Pick a preset, like "Evening lake" or "Summer storm". A click on the landscape starts and stops the sound.
+- Press "Random mix" for something new. The button next to it leads to the rules: which sounds may be combined, whether the mix changes on its own, and what it may change.
+- Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
+- Don't like an animal? Pull its slider to zero. The button next to a heading switches off the whole group.
+- Save up to an hour as an audio file.
+- Day and night follow your device. The button in the corner overrules it.
+- Install it as an app ("Add to home screen" on phones). It also works offline after your first visit.
 
 ## Build
 
@@ -59,6 +57,7 @@ Then open `site/index.html`. A push to `main` publishes the same folder.
 | `font.woff2` | [National Park](https://github.com/google/fonts/tree/main/ofl/nationalpark), under the license in `font-license.txt` |
 | `recorder.js` | saves a mix as Ogg Opus (or WAV if your browser can't encode Opus) |
 | `sw.js` | offline use |
+| `manifest.webmanifest`, `icon.svg`, `icon-*.png` | name and icon of the installed app; the PNGs are drawn from `icon.svg` without its round corners |
 | `analyse.py` | recreates wind, waves and rain in `model.json` from a folder of recordings named `<freesound id>.mp3` |
 | `measure_calls.py` | downloads recordings of five animals and updates the measured calls in `model.json` |
 | `measure_animals.py` | downloads recordings of most other animals and prints pitch, length and rhythm of their calls |

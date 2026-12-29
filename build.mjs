@@ -11,5 +11,5 @@ const style = read("style.css").replace("/*FONT*/", `data:font/woff2;base64,${re
 const page = read("page.html").replace("/*STYLE*/", () => style).replace("/*APP*/", () => app.replaceAll("</script", "<\\/script"));
 mkdirSync(at("site/"), { recursive: true });
 writeFileSync(at("site/index.html"), page);
-for (const name of ["sw.js", "thumbnail.webp"]) copyFileSync(at(name), at(`site/${name}`));
+for (const name of ["sw.js", "thumbnail.webp", "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png"]) copyFileSync(at(name), at(`site/${name}`));
 console.log(`site/index.html ${(page.length / 1024).toFixed(0)} KB`);

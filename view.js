@@ -438,7 +438,9 @@ class View {
       layer.peak = top;
       const wide = layer.label.length * 7.5 + 28, x = Math.min(width - wide / 2 - 8, Math.max(wide / 2 + 8, (top / (POINTS - 1)) * width));
       let y = sky * (1 - layer.foot - this.room * layer.now[top] * layer.presence) - 16;
-      for (let turn = 0; turn < placed.length; turn++) for (const other of placed) if (Math.abs(other.x - x) < (other.wide + wide) / 2 && Math.abs(other.y - y) < 19) y = other.y - 19.5;
+      const under = y < this.title.bottom + 8 && x - wide / 2 < this.title.right; // the title covers the crest: the name moves down into the hill
+      if (under) y = this.title.bottom + 20;
+      for (let turn = 0; turn < placed.length; turn++) for (const other of placed) if (Math.abs(other.x - x) < (other.wide + wide) / 2 && Math.abs(other.y - y) < 19) y = other.y + (under ? 19.5 : -19.5);
       placed.push({ x, y, wide });
       layer.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
       layer.tag.style.opacity = layer.presence > 0.5 && y > 12 && !(y < this.title.bottom + 8 && x - wide / 2 < this.title.right) ? 1 : 0;

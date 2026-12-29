@@ -28,7 +28,7 @@ for (const [group, [title, rows]] of Object.entries(SECTIONS)) {
   section.id = `group-${group}`;
   section.style.setProperty("--hue", `var(--${group})`);
   section.innerHTML = `<h2>${title}${group === "overall" ? "" : `<button type="button" class="link" aria-pressed="true" aria-label="${title} on or off">On</button>`}</h2>` + rows.map(([name, label, value = 0, min = 0, max = 1, step = 0.01, text]) =>
-    `<div class="row"><label for="${name}">${label}</label><output for="${name}">${text ? " " : ""}</output>${name === "volume" ? "" : `<label class="pick" title="Include in random mixes"><input type="checkbox" value="${name}" aria-label="Include ${label} in random mixes" checked></label>`}
+    `<div class="row"><label for="${name}">${label}</label><output for="${name}">${text ? " " : ""}</output>${name === "volume" ? "" : `<label class="pick" title="Open: random mixes may change it. Closed: it stays as it is."><input type="checkbox" value="${name}" aria-label="Random mixes may change ${label}" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 11h13v9.5h-13z"/><path class="open" d="M8.5 11V7a3.5 3.5 0 0 1 6.8-1.2"/><path class="shut" d="M8.5 11V7a3.5 3.5 0 0 1 7 0v4"/></svg></label>`}
     <div class="track${LAYERS.includes(name) ? "" : " plain"}">${LAYERS.includes(name) ? "<canvas></canvas>" : ""}<input type="range" id="${name}" name="${name}" min="${min}" max="${max}" step="${step}" value="${value}"></div></div>`).join("");
   controls.append(section);
   for (const [name, , , , , , text] of rows) if (text) shownValue[name] = text;
@@ -36,6 +36,33 @@ for (const [group, [title, rows]] of Object.entries(SECTIONS)) {
 const ticks = [...controls.querySelectorAll("input[type=checkbox]")], sliders = [...document.querySelectorAll("input[type=range]")];
 for (const name of LAYERS) live[name] = $(name).previousElementSibling;
 const groupOf = (name) => $(name).closest("section").id.slice(6);
+const mixing = $("mix").elements; // the settings of random mixes
+const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
+  const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
+  chip.type = "button";
+  chip.textContent = title;
+  chip.style.setProperty("--hue", `var(--${group})`);
+  chip.addEventListener("click", () => {
+    const open = chip.ariaPressed !== "true";
+    for (const tick of own) tick.checked = open;
+    if (open && section.classList.contains("off")) turn(section, true);
+    apply();
+  });
+  $("groups").append(chip);
+  return { chip, section, own };
+});
+/** Show what random mixes may change: all, some or nothing of each category. */
+function showRules() {
+  for (const { chip, section, own } of chips) {
+    const open = section.classList.contains("off") ? 0 : own.filter((tick) => tick.checked).length;
+    chip.ariaPressed = open === own.length ? "true" : open ? "mixed" : "false";
+  }
+  const locked = ticks.filter((tick) => !tick.checked).length, alone = mixing.auto.value !== "off";
+  $("all").hidden = !locked;
+  $("all").textContent = `Unlock ${locked === 1 ? "it" : `all ${locked}`}`;
+  $("manual").hidden = alone;
+  $("often").hidden = !alone;
+}
 
 /** Move a slider without a hand on it. */
 function set(name, value) {
@@ -85,12 +112,13 @@ function turn(section, on) {
 function settings() {
   const level = (name) => LAYERS.includes(name) || name === "lightning";
   const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && level(name) ? 0 : Number($(name).value)]));
-  return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: $("auto").value, style: $("style").value, every: 30 * 60 ** $("every").value };
+  return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: mixing.auto.value, style: mixing.style.value, every: 30 * 60 ** $("every").value };
 }
 function apply(more) {
   const mix = settings(), { every } = mix;
   $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
   look(mix.values);
+  showRules();
   if (!engine) return; // still starting; start() applies the settings itself
   engine.postMessage({ ...mix, ...more });
   if (playing) ramp($("volume").value ** 2, 0.3);
@@ -100,6 +128,7 @@ function ramp(value, seconds) {
   gain.gain.setTargetAtTime(value, audio.currentTime, seconds / 3);
 }
 async function start(more) {
+  const mix = settings(); // `more` belongs to these, even if somebody moves on while the sound is still starting
   awake.src ||= URL.createObjectURL(hush());
   awake.play().catch(() => {}); // the sound itself doesn't depend on it
   if (!audio) {
@@ -128,7 +157,8 @@ async function start(more) {
   $("take").pause();
   if (audio.state === "suspended") node.port.postMessage({ flush: true }); // still holds the sound from before
   playing = true;
-  apply(more);
+  engine.postMessage({ ...mix, ...more });
+  apply();
   await audio.resume();
   setTimer();
   show();
@@ -171,7 +201,7 @@ const presets = Object.entries(PRESETS).map(([name, values]) => {
   text.textContent = name;
   button.append(picture, text);
   button.addEventListener("click", () => {
-    $("auto").value = "off"; // or the preset wouldn't last
+    mixing.auto.value = "off"; // or the preset wouldn't last
     path = undefined;
     for (const section of controls.querySelectorAll("section:not(#group-overall)")) turn(section, true);
     const mix = { ...Object.fromEntries([...LAYERS, "lightning"].map((layer) => [layer, 0])), ...BASE, ...values };
@@ -249,11 +279,14 @@ function dress(theme) {
   pictures();
   small();
 }
-$("theme").addEventListener("click", () => {
-  const theme = document.documentElement.dataset.theme === "day" ? "night" : "day";
+// Day and night follow the device, which may change them at sunset. The button overrules it until the device changes again.
+const light = matchMedia("(prefers-color-scheme: light)"), device = () => (light.matches ? "day" : "night");
+function choose(theme) {
   dress(theme);
-  try { localStorage.setItem("theme", theme); } catch { /* blocked: it just isn't remembered */ }
-});
+  try { theme === device() ? localStorage.removeItem("look") : localStorage.setItem("look", theme); } catch { /* blocked: it just isn't remembered */ }
+}
+$("theme").addEventListener("click", () => choose(document.documentElement.dataset.theme === "day" ? "night" : "day"));
+light.addEventListener("change", () => choose(device()));
 
 const coarse = matchMedia("(pointer: coarse)").matches;
 let last = 0;
@@ -297,7 +330,9 @@ for (const place of [$("scene"), document.querySelector(".hero")]) place.addEven
 $("random").addEventListener("click", () => { mark(); return playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 }); });
 for (const button of controls.querySelectorAll("h2 button")) button.addEventListener("click", () => { const section = button.closest("section"); turn(section, section.classList.contains("off")); apply(); });
 $("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
-for (const id of ["style", "auto", "every"]) $(id).addEventListener("input", () => { path = undefined; if ($("auto").value !== "off") mark(); apply(); });
+$("rules").addEventListener("click", () => $("mix").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+$("mix").addEventListener("input", () => { path = undefined; if (mixing.auto.value !== "off") mark(); apply(); });
+$("mix").addEventListener("submit", (e) => e.preventDefault());
 $("timer").addEventListener("change", setTimer);
 for (const slider of sliders) { paint(slider); slider.addEventListener("input", () => paint(slider)); }
 controls.addEventListener("input", ({ target }) => {
@@ -361,6 +396,6 @@ if (WEB) {
 }
 view.night = document.documentElement.dataset.theme === "day" ? 0 : 1;
 apply();
-dress(document.documentElement.dataset.theme);
+choose(document.documentElement.dataset.theme);
 watch();
 document.fonts.ready.then(pictures);

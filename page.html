@@ -7,8 +7,12 @@
 <meta name="description" content="Endless wind, waves, rain, thunder and animals, generated live in your browser.">
 <meta property="og:image" content="https://hummat.github.io/nature-sounds/thumbnail.webp">
 <meta name="theme-color" content="#0d1a20">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <script>
-  document.documentElement.dataset.theme = (() => { try { return localStorage.getItem("theme"); } catch { return null; } })() ?? (matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night");
+  document.documentElement.dataset.theme = (() => { try { return localStorage.getItem("look"); } catch { return null; } })() ?? (matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night");
 </script>
 <style>/*STYLE*/</style>
 </head>
@@ -31,7 +35,10 @@
   </div>
   <div class="bar" id="bar">
     <button id="play" type="button" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4.5v15l12.5-7.5Z"/><path class="halt" d="M6.5 6.5h11v11h-11Z"/></svg><span>Play</span></button>
-    <button id="random" type="button">Random mix</button>
+    <div class="split">
+      <button id="random" type="button">Random mix</button>
+      <button id="rules" type="button" aria-label="Settings for random mixes" title="Settings for random mixes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
+    </div>
     <label class="timer"><span>Fade out</span>
       <select id="timer">
         <option value="0">never</option><option value="15">after 15 min</option><option value="30">after 30 min</option>
@@ -41,18 +48,31 @@
     <p id="status" role="status">Stopped</p>
   </div>
   <div class="desk">
-    <p class="guide">Every ridge in the landscape is one sound: low tones on the left, high tones on the right. Together they shape the trees on the shore, and the lake holds the last half minute.</p>
+    <form id="mix" aria-labelledby="mixing">
+      <h2 id="mixing">Random mix</h2>
+      <fieldset>
+        <legend>Which sounds?</legend>
+        <div class="choice">
+          <label><input type="radio" name="style" value="realistic" checked><span>Realistic</span></label><label><input type="radio" name="style" value="any"><span>Anything</span></label>
+        </div>
+        <p>Realistic mixes fit one place, time of day and weather.</p>
+      </fieldset>
+      <fieldset>
+        <legend>When?</legend>
+        <div class="choice">
+          <label><input type="radio" name="auto" value="off" checked><span>On click</span></label><label><input type="radio" name="auto" value="mixes"><span>Now and again</span></label><label><input type="radio" name="auto" value="drift"><span>Continuously</span></label>
+        </div>
+        <p id="manual">Press "Random mix" for a new one.</p>
+        <div class="row" id="often" hidden><label for="every">New mix every</label><output id="pause" for="every"></output><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"></div>
+      </fieldset>
+      <fieldset>
+        <legend>What may change?</legend>
+        <div class="chips" id="groups"></div>
+        <p>A slider you move yourself is locked and stays as it is. <button id="all" type="button" class="link" hidden></button></p>
+      </fieldset>
+    </form>
     <form id="controls"></form>
     <div class="more">
-      <section aria-labelledby="change">
-        <h2 id="change">Random mixes</h2>
-        <p>They only change the ticked settings. Moving a slider unticks it. <button id="all" type="button" class="link">Tick all</button></p>
-        <label for="style">Rules</label>
-        <select id="style"><option value="realistic">Realistic: fits place, time and weather</option><option value="any">Fully random: any sounds together</option></select>
-        <label for="auto">Changes</label>
-        <select id="auto"><option value="off">Only when I press the button</option><option value="mixes">A new mix now and again</option><option value="drift">Continuously</option></select>
-        <div class="row"><label for="every">New mix every</label><output id="pause" for="every"></output><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"></div>
-      </section>
       <section aria-labelledby="keep">
         <h2 id="keep">Recording</h2>
         <p>Save the current mix as an audio file, including its changes if they are on. It plays without a connection.</p>
@@ -66,7 +86,8 @@
         </div>
       </section>
       <section aria-labelledby="about">
-        <h2 id="about">Where it comes from</h2>
+        <h2 id="about">What you see and hear</h2>
+        <p>Every hill in the landscape is one sound: low tones on the left, high tones on the right. Together they shape the trees on the shore, and the lake holds the last half minute.</p>
         <p>Nothing here is a recording. Your device builds every sound from random numbers, shaped by the frequencies and rhythms of real ones. That's why nothing repeats, and why it also works offline.</p>
         <p><a href="https://github.com/hummat/nature-sounds#how-does-it-work">How it works, with the code, on GitHub</a></p>
         <p><a href="https://hummat.com">More projects and posts on hummat.com</a></p>

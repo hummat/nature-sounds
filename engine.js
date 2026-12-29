@@ -1182,11 +1182,15 @@ class Engine {
     kind.heard = audible;
     if ((before || kind.wait <= 0) && (audible || lightning > 0)) {
       kind.wait = before ? uniform(0.1, 0.4) : clamp(-Math.log(1 - Math.random()), 0.1, 1.8);
-      const strike = new Strike({
+      const strike = kind.ready ?? new Strike({
         waves: kind.waves, rate: this.rate / 8, brightness: this.params.brightness, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power: clamp(power * uniform(0.5, 1.4), 0.05, 1),
         pan: clamp(0.35 * cell + uniform(-0.45, 0.45), -0.9, 0.9),
       });
-      if (!before && kind.strikes.some((s) => s.left > strike.wait)) { kind.wait = 0.04; return this.roll(kind, audible); } // two claps at once sound like surf: try again in a moment
+      if (!before && kind.strikes.some((s) => s.left > strike.wait)) { // two claps at once sound like surf: keep it for later
+        Object.assign(kind, { ready: strike, wait: 0.04 });
+        return this.roll(kind, audible);
+      }
+      kind.ready = undefined;
       kind.strikes.push(strike);
       if (before) strike.wait = Math.min(strike.wait, uniform(1, 2));
       else this.flashes.push({ ...strike.flash, light: lightning, heard: audible });
