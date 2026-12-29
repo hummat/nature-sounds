@@ -1,12 +1,12 @@
 @font-face { font-family: "National Park"; src: url(/*FONT*/) format("woff2"); font-weight: 200 800; font-display: block; }
 :root {
   --ground: #0d1a20; --field: #14252c; --line: #2a4049; --text: #e2e9e3; --quiet: #9fb3b1; --main: #f1dfb6; --on-main: #1b1a12; --veil: 8 18 23;
-  --storm: #b9aae0; --wind: #a5c79d; --rain: #8fb2e6; --waves: #6cc0c9; --animals: #ecb56a; --overall: #cdd6d0;
+  --storm: #b9aae0; --wind: #a5c79d; --rain: #8fb2e6; --waves: #6cc0c9; --birds: #ecb56a; --animals: #e59a8c; --overall: #cdd6d0;
   --low: 36svh; color-scheme: dark;
 }
 [data-theme=day] {
   --ground: #dbe6e4; --field: #ecf3f1; --line: #a9bdba; --text: #17282a; --quiet: #48605f; --main: #1d4742; --on-main: #f4f8f5; --veil: 226 236 234;
-  --storm: #6a55a3; --wind: #3f7347; --rain: #3a63a8; --waves: #12707c; --animals: #995708; --overall: #3c5250;
+  --storm: #6a55a3; --wind: #3f7347; --rain: #3a63a8; --waves: #12707c; --birds: #8a5a00; --animals: #a3452f; --overall: #3c5250;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -60,7 +60,7 @@ select { font: inherit; min-height: 44px; min-width: 0; padding: 0 .5rem; color:
 
 .desk { position: relative; z-index: 1; min-height: calc(100svh - var(--low) - 4.5rem); padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 4rem; background: var(--ground); transition: background-color 1.2s; }
 .guide { max-width: 62ch; color: var(--quiet); }
-#controls { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2rem clamp(1.25rem, 2vw, 2.25rem); margin-top: 1.25rem; }
+#controls { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2rem clamp(1.25rem, 2vw, 2.25rem); margin-top: 1.25rem; }
 #controls section { --hue: var(--overall); }
 #controls h2 { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 1.1875rem; font-weight: 700; color: var(--hue); }
 .link { min-height: 44px; padding: 0 .25rem; margin: -.7rem 0; border: 0; background: none; color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
@@ -93,7 +93,8 @@ input[type=range]::-moz-range-thumb { box-sizing: border-box; width: 1rem; heigh
 .tick { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin-left: 1.25rem; }
 audio { display: block; width: 100%; max-width: 24rem; margin: .5rem 0; }
 
-@media (max-width: 1180px) { #controls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1500px) { #controls { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { #controls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .more { grid-template-columns: minmax(0, 1fr); } #status { position: absolute; left: clamp(1rem, 3vw, 2.5rem); bottom: 100%; padding: .1rem 0; font-size: .875rem; display: none; } }
 @media (max-width: 700px) {
   :root { --low: 30svh; }

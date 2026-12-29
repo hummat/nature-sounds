@@ -29,7 +29,7 @@ function anyMix(free) {
   if (Object.keys(groups).length) add(near(0.55, 0.9));
   if (Object.keys(groups).length && chance(0.55)) add(near(0.2, 0.6));
   if (Object.keys(groups).length && chance(0.15)) add(near(0.1, 0.3));
-  for (const animal of LAYERS.animals) if (chance(0.11)) mix[animal] = near(0.15, 0.5);
+  for (const animal of LAYERS.animals) if (chance(0.065)) mix[animal] = near(0.15, 0.5);
   if (only.length) mix[only[Math.floor(Math.random() * only.length)]] = near(0.3, 0.6);
   const alone = only && !only.length;
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
@@ -68,6 +68,8 @@ function weather(last) {
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
     blackbirds: visits(0.8), cuckoo: visits(0.45), pigeon: visits(0.55), woodpecker: visits(0.55), loon: visits(0.55),
     crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
+    raven: visits(0.45), gulls: visits(0.75), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
+    whales: 0, // nobody hears them above the water
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -80,6 +82,7 @@ const PLACES = ["coast", "forest", "mountain", "pond"], SHELTERS = ["open", "ten
 const HOMES = {
   blackbirds: ["forest", 6], cuckoo: ["forest", 8], pigeon: ["forest", 9], woodpecker: ["forest", 8], loon: ["pond", 21],
   owl: ["forest", 24], crickets: ["pond", 23], frogs: ["pond", 22], wolves: ["mountain", 25],
+  raven: ["mountain", 10], gulls: ["coast", 10], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
 };
 
 /** What one would hear in weather `w`; `lively` is how often each animal calls compared to normal. */
@@ -100,6 +103,12 @@ function scene(w) {
     crickets: 0.32 * w.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
     frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
     wolves: 0.5 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
+    raven: 0.4 * w.raven * day * calm * dry(0.5) * (mountain + 0.4 * forest),
+    gulls: 0.35 * w.gulls * Math.max(0.8 * dawn, day) * (1 - 0.9 * storming * close) * (1 - above(wind, 0.7, 1)) * dry(0.6) * coast,
+    toads: 0.35 * w.toads * night * above(warm, 0.25, 0.55) * calm * dry(0.5) * (pond + 0.4 * forest),
+    cowbells: 0.35 * w.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
+    bees: 0.25 * w.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
+    whales: 0.5 * w.whales * coast,
   };
   // the wind only takes the lead when it is strong or nothing else is there
   const alone = 1 - above(Math.max(surf, pours, storming * close, ...Object.values(animals)), 0.05, 0.35), blow = 0.2 + 0.6 * wind + 0.25 * alone;
@@ -135,6 +144,7 @@ class Mixer {
     const { auto, style, values: before } = this, added = free?.some((name) => !this.free.has(name));
     Object.assign(this, data);
     if (preset) {
+      if (this.engine.kinds) this.engine.kinds.storm.heard = false; // it starts with some thunder
       Object.assign(this, { whole: true, scenic: false, from: { ...this.values }, clock: 0 });
       if (free) this.free = new Set(free);
       this.glide(fade);

@@ -173,9 +173,9 @@ function rolling(x, seed) {
 class View {
   /** `layers`: name, label and colour ([r, g, b] from 0 to 1) of each sound in the order of the profiles; `typical`: dB at full level. */
   constructor(canvas, labels, layers, typical) {
-    Object.assign(this, { canvas, labels, time: 0, night: 0, target: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
-    // far to near: storm, wind, rain, waves, animals
-    const order = ["storm", "wind", "rain", "waves", "animals"];
+    Object.assign(this, { canvas, labels, time: 0, night: 0, target: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], coming: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
+    // far to near
+    const order = ["storm", "wind", "rain", "waves", "birds", "animals"];
     this.layers = layers.map((layer, index) => ({ ...layer, index, level: 0, presence: 0, foot: 0, depth: 0, typical: typical[layer.name].map((db) => 10 ** (db / 10)), shape: typical[layer.name].map((db) => height(10 ** (db / 10) * 0.5)), goal: new Float32Array(POINTS), now: new Float32Array(POINTS) }))
       .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
     for (const layer of this.layers) {
@@ -282,7 +282,9 @@ class View {
   }
 
   /** Lightning: the very channel that the thunder is computed from. */
-  flash({ distance, power, pan, inCloud, strokes, lines, light }) {
+  flash({ distance, power, pan, inCloud, strokes, lines, light, delay, heard }) {
+    if (heard) this.coming.push(performance.now() + 1000 * delay);
+    if (!light) return;
     const close = 1 / (1 + distance / 3), x = 0.5 + 0.42 * pan;
     // three flickers per second at most, for the sake of people who can't stand more
     this.flashes.push({ x, close, inCloud, start: performance.now(), strokes: strokes.slice(0, 3), light: light * (0.55 + 0.45 * power) * (0.35 + 0.65 * close) });
@@ -348,6 +350,7 @@ class View {
     });
     const { gl, uniforms: u } = this;
     if (!gl || this.lost) return;
+    this.announce(now);
     if (now - (this.tagged ?? -1e9) > 900) { this.tagged = now; this.tag(standing); }
     const width = canvas.clientWidth, tall = canvas.clientHeight, most = (width < 700 ? 0.9e6 : 1.8e6) * this.quality;
     const scale = Math.min(devicePixelRatio, 2, Math.sqrt(most / (width * tall)));
@@ -415,6 +418,14 @@ class View {
   pace(gone) {
     this.slow = 0.95 * this.slow + 0.05 * gone;
     if (this.slow > 0.06 && this.quality > 0.2) { this.quality *= 0.7; this.slow = 0.033; }
+  }
+
+  /** After a flash, count down to its thunder. */
+  announce(now) {
+    this.coming = this.playing ? this.coming.filter((due) => due > now + 500) : [];
+    const layer = this.layers.find((l) => l.name === "thunder"), wait = Math.round((Math.min(...this.coming) - now) / 1000);
+    const text = this.coming.length ? `Thunder in ${wait} s` : "Thunder";
+    if (layer.label !== text) layer.tag.textContent = layer.label = text;
   }
 
   /** Put the names at the highest point of their ridge, without covering each other. */
