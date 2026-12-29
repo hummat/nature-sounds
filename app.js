@@ -14,7 +14,10 @@ const SECTIONS = {
     ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
-  animals: ["Animals", [["crickets", "Crickets"], ["blackbirds", "Blackbirds"], ["woodpecker", "Woodpecker"], ["frogs", "Frogs"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["wolves", "Wolves"]]],
+  animals: ["Animals", [
+    ["blackbirds", "Blackbirds"], ["cuckoo", "Cuckoo"], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"], ["loon", "Loon"],
+    ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["crickets", "Crickets"], ["frogs", "Frogs"], ["wolves", "Wolves"],
+  ]],
   overall: ["Overall", [["volume", "Volume", 0.7], ["strength", "Wind and surf strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
 };
 const LAYERS = Object.keys(PROFILES), shownValue = {}, live = {}; // live: the small profile above the slider of each sound
@@ -286,7 +289,10 @@ addEventListener("resize", () => { pictures(); small(); });
 addEventListener("scroll", () => { if (!playing) small(); }, { passive: true });
 
 // ---- controls ----
-$("play").addEventListener("click", () => (playing ? stop() : start()));
+const toggle = () => (playing ? stop() : start());
+$("play").addEventListener("click", toggle);
+// so does the landscape, unless the click hits a link or button on it or only ends the selection of some text
+for (const place of [$("scene"), document.querySelector(".hero")]) place.addEventListener("click", ({ target }) => { if (!target.closest("a, button") && getSelection().isCollapsed) toggle(); });
 $("random").addEventListener("click", () => { mark(); return playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 }); });
 for (const button of controls.querySelectorAll("h2 button")) button.addEventListener("click", () => { const section = button.closest("section"); turn(section, section.classList.contains("off")); apply(); });
 $("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });

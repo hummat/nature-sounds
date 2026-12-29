@@ -14,9 +14,9 @@ As it turns out, you can take recorded sounds apart into their frequencies and b
 
 **Wind, waves and rain** are basically noise. What turns noise into wind is how loud each frequency is and how that changes over time, and both can be measured in real recordings (listed [below](#references)). The app draws new random numbers about 86 times per second, gives each frequency a loudness based on those measurements and turns the result into sound. Gusts, single waves and raindrops come at random times and strengths, so there is no loop. Rain can also fall on leaves, a tent, a roof or a sheet of metal, which all answer a drop differently: a tent thuds, metal rings for a moment.
 
-**Animals** need a different approach, because shaped noise doesn't get you a blackbird. For them, the pitch, length and rhythm of real calls were measured, and the app builds new calls from simple tones and a bit of noise for breath and friction: gliding whistles for the birds, knocks for the woodpecker, a fast rattle for the frogs. Some are lower than in reality (on purpose), since high sounds get annoying quickly.
+**Animals** need a different approach, because shaped noise doesn't get you a blackbird. For them, the pitch, length and rhythm of real calls were measured, and the app builds new calls from simple tones and a bit of noise for breath and friction: gliding whistles for the birds (the cuckoo needs only two), knocks for the woodpecker, a fast rattle for the frogs. Some are lower than in reality (on purpose), since high sounds get annoying quickly.
 
-**Thunder** starts with the lightning. The app draws a random, crooked channel a few kilometres long and lets every piece of it bang at the same moment. The sound of the far pieces takes longer to reach you and loses its high tones on the way, so a flash nearby cracks while a distant one only rumbles (for up to half a minute). You also see the same channel light up on the page, and the thunder follows after about three seconds per kilometre.
+**Thunder** starts with the lightning. The app draws a random, crooked channel a few kilometres long and lets every piece of it bang at the same moment. The bangs only decide how loud the thunder is at any time (played one by one, they sounded like an overloaded microphone), the sound itself is noise again, plus a tone around 50 Hz that wanders up and down. The sound of the far pieces takes longer to reach you and loses its high tones on the way, so a flash nearby cracks while a distant one only rumbles (for up to half a minute). You also see the same channel light up on the page, and the thunder follows after about three seconds per kilometre.
 
 **The landscape** shows what you hear. Every ridge is one sound with low tones on the left and high tones on the right, the trees on the shore are the finished mix, and the lake holds the last half minute.
 
@@ -27,6 +27,7 @@ None of the recorded audio is in the app, only numbers measured from it. Everyth
 ## Usage
 
 - Start with one of the presets, like "Evening lake" or "Summer storm".
+- Click on the landscape to start and stop.
 - Set the sliders yourself or press "Random mix". Only ticked settings change, and moving a slider unticks it.
 - Thunder and lightning have their own sliders, so you can have one without the other. Distance, strength and number of flashes decide what kind of storm it is.
 - Switch off wind, waves, rain, storm or animals as a whole with the button next to the name.
@@ -79,5 +80,8 @@ All recordings are from [Freesound](https://freesound.org):
 - **Blackbirds:** [393517](https://freesound.org/people/Kinoton/sounds/393517/) by Kinoton, [811988](https://freesound.org/people/richwise/sounds/811988/) by richwise, [98741](https://freesound.org/people/reinsamba/sounds/98741/) by reinsamba, [725332](https://freesound.org/people/Sacha.Julien/sounds/725332/) by Sacha.Julien
 - **Woodpeckers:** [556136](https://freesound.org/people/Walking.With.Microphones/sounds/556136/) by Walking.With.Microphones, [428146](https://freesound.org/people/naturenotesuk/sounds/428146/) by naturenotesuk
 - **Frogs:** [738078](https://freesound.org/people/JanRou/sounds/738078/) by JanRou, [17970](https://freesound.org/people/reinsamba/sounds/17970/) by reinsamba
+- **Cuckoo:** [855951](https://freesound.org/people/Nordliecht/sounds/855951/) by Nordliecht, [234921](https://freesound.org/people/RTB45/sounds/234921/) by RTB45
+- **Wood pigeon:** [20472](https://freesound.org/people/acclivity/sounds/20472/) by acclivity, [319512](https://freesound.org/people/squashy555/sounds/319512/) by squashy555
+- **Loon:** [432603](https://freesound.org/people/nicStage/sounds/432603/) by nicStage, [120325](https://freesound.org/people/laurent/sounds/120325/) by laurent
 - **Tawny owl:** [202917](https://freesound.org/people/sean.townsend/sounds/202917/) by sean.townsend, [745208](https://freesound.org/people/Patrick_Corra/sounds/745208/) by Patrick_Corra
 - **Wolves:** [500646](https://freesound.org/people/betchkal/sounds/500646/) by betchkal, [762242](https://freesound.org/people/Sacha.Julien/sounds/762242/) by Sacha.Julien

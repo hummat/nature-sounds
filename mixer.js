@@ -15,7 +15,7 @@ function anyMix(free) {
   const mix = Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0]));
   const favour = { original: 2, open: 1, mountain: 0.8, forest: 1, drops: 3, distant: 1, plinks: 0.3, heavy: 0.3, leaves: 2, tent: 2, roof: 2, metal: 1 };
   const groups = {};
-  for (const [group, weight] of [["wind", 4], ["waves", 3], ["rain", 3]]) if (LAYERS[group].some((layer) => free.has(layer))) groups[group] = weight;
+  for (const [group, weight] of [["wind", 3], ["waves", 3], ["rain", 3]]) if (LAYERS[group].some((layer) => free.has(layer))) groups[group] = weight;
   const add = (level) => {
     const group = pick(groups), layers = Object.fromEntries(LAYERS[group].filter((layer) => free.has(layer)).map((layer) => [layer, favour[layer] ?? 1]));
     delete groups[group];
@@ -27,9 +27,9 @@ function anyMix(free) {
   };
   const only = !Object.keys(groups).length && LAYERS.animals.filter((animal) => free.has(animal));
   if (Object.keys(groups).length) add(near(0.55, 0.9));
-  if (Object.keys(groups).length && chance(0.55)) add(near(0.15, 0.5));
+  if (Object.keys(groups).length && chance(0.55)) add(near(0.2, 0.6));
   if (Object.keys(groups).length && chance(0.15)) add(near(0.1, 0.3));
-  for (const animal of LAYERS.animals) if (chance(0.13)) mix[animal] = near(0.15, 0.5);
+  for (const animal of LAYERS.animals) if (chance(0.11)) mix[animal] = near(0.15, 0.5);
   if (only.length) mix[only[Math.floor(Math.random() * only.length)]] = near(0.3, 0.6);
   const alone = only && !only.length;
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
@@ -52,7 +52,8 @@ function weather(last) {
     if (!last) { coming = chance(0.5); distance = uniform(-0.5, 3.8); }
   }
   const place = last && chance(0.65) ? PLACES.find((name) => last[name] === 1) : pick({ coast: 3, forest: 3, mountain: 2, pond: 2.5 });
-  const wind = Math.max(last ? 0.4 * last.wind + 0.6 * near(0, 1) : near(0, 1), gusts({ storm, distance }));
+  const breeze = near(0, 1) ** 1.4; // more often calm than not
+  const wind = Math.max(last ? 0.4 * last.wind + 0.6 * breeze : breeze, gusts({ storm, distance }));
   const raining = chance(!last ? 0.35 : last.rain ? 0.55 : 0.25);
   const rain = Math.max(raining ? clamp(near(0.05, 0.75) + 0.4 * (wind - 0.4), 0.08, 1) : 0, downpour({ storm, distance })); // storms bring the heavy rain
   // out in the open, or listening from below something
@@ -65,7 +66,8 @@ function weather(last) {
     hour: last ? last.hour + uniform(2, 4) : chance(0.7) ? uniform(18, 30) : uniform(6, 18), // most animals call between dusk and dawn
     sea: last ? 0.5 * (last.wind + wind) : clamp(wind + near(-0.2, 0.2), 0, 1), // waves build up and calm down later than the wind
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
-    blackbirds: visits(0.85), woodpecker: visits(0.6), crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
+    blackbirds: visits(0.8), cuckoo: visits(0.45), pigeon: visits(0.55), woodpecker: visits(0.55), loon: visits(0.55),
+    crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -74,6 +76,11 @@ const FAR = 4.4; // about 21 km, the limit of hearing
 const gusts = ({ storm, distance }) => 0.8 * storm * (1 - above(distance, 1.2, 3.2));
 const downpour = ({ storm, distance }) => (0.4 + 0.55 * storm) * above(storm, 0, 0.3) * (1 - above(distance, 0.8, 2.6));
 const PLACES = ["coast", "forest", "mountain", "pond"], SHELTERS = ["open", "tent", "roof", "metal"];
+/** Where and at what hour each animal is sure to call. */
+const HOMES = {
+  blackbirds: ["forest", 6], cuckoo: ["forest", 8], pigeon: ["forest", 9], woodpecker: ["forest", 8], loon: ["pond", 21],
+  owl: ["forest", 24], crickets: ["pond", 23], frogs: ["pond", 22], wolves: ["mountain", 25],
+};
 
 /** What one would hear in weather `w`; `lively` is how often each animal calls compared to normal. */
 function scene(w) {
@@ -82,8 +89,22 @@ function scene(w) {
   const dawn = around(5.5, 1.8), dusk = around(20, 1.8), day = above(hour, 5, 7) * (1 - above(hour, 19, 21)), night = 1 - day;
   const storming = above(w.storm, 0, 0.3), close = 1 - above(w.distance, 0.5, 3.5);
   const calm = (1 - above(wind, 0.35, 0.8)) * (1 - 0.9 * storming * close), dry = (limit) => 1 - above(rain, 0.4 * limit, limit);
-  const blow = 0.3 + 0.55 * wind, surf = coast * (0.35 + 0.5 * sea), pours = Math.sqrt(rain);
+  const surf = coast * (0.4 + 0.45 * sea), pours = Math.sqrt(rain);
+  const animals = {
+    blackbirds: 0.55 * w.blackbirds * Math.max(dawn, dusk, 0.5 * day) * calm * dry(0.5) * (forest + pond + 0.4 * mountain),
+    cuckoo: 0.5 * w.cuckoo * Math.max(dawn, 0.8 * day) * calm * dry(0.3) * (forest + 0.7 * pond + 0.4 * mountain),
+    pigeon: 0.5 * w.pigeon * Math.max(0.6 * dawn, 0.8 * day) * calm * dry(0.4) * (forest + 0.3 * pond),
+    woodpecker: 0.5 * w.woodpecker * Math.max(0.8 * day, around(8, 2.5)) * calm * dry(0.3) * (forest + 0.5 * mountain + 0.4 * pond),
+    loon: 0.5 * w.loon * Math.max(dawn, dusk, 0.7 * night) * calm * dry(0.4) * pond,
+    owl: 0.5 * w.owl * night * calm * dry(0.25) * (forest + 0.3 * pond),
+    crickets: 0.32 * w.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
+    frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
+    wolves: 0.5 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
+  };
+  // the wind only takes the lead when it is strong or nothing else is there
+  const alone = 1 - above(Math.max(surf, pours, storming * close, ...Object.values(animals)), 0.05, 0.35), blow = 0.2 + 0.6 * wind + 0.25 * alone;
   return {
+    ...animals,
     original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
     mountain: 0.9 * blow * mountain, forest: blow * forest,
     // light wind leaves a soft swell, strong wind makes the waves break
@@ -94,12 +115,6 @@ function scene(w) {
     plinks: 0.35 * pours * (1 - rain) + 0.25 * above(wet, 0.1, 0.6) * (1 - pours) * (forest + pond), // trees keep dripping
     thunder: storming * (0.5 + 0.25 * w.storm), lightning: storming * (0.6 + 0.4 * w.storm), distance: w.distance,
     strikes: -1 + 2.8 * w.storm * (0.4 + 0.6 * close), power: 0.2 + 0.65 * w.storm,
-    blackbirds: 0.5 * w.blackbirds * Math.max(dawn, dusk, 0.5 * day) * calm * dry(0.5) * (forest + pond + 0.4 * mountain),
-    woodpecker: 0.45 * w.woodpecker * Math.max(0.8 * day, around(8, 2.5)) * calm * dry(0.3) * (forest + 0.5 * mountain + 0.4 * pond),
-    crickets: 0.32 * w.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
-    frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
-    owl: 0.45 * w.owl * night * calm * dry(0.25) * (forest + 0.3 * pond),
-    wolves: 0.45 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
     hoot: w.hoot, strength: 0.08 + 0.42 * wind, swing: w.swing, pace: -0.5 + 0.9 * wind, brightness: -0.45 + 0.35 * wind + w.tone, width: w.width,
     // birds sing most in light rain and right after it; crickets chirp faster when it is warm
     lively: { blackbirds: 0.7 + 0.8 * above(wet, 0.05, 0.4), crickets: 0.7 + 0.6 * warm, frogs: 0.7 + 0.5 * wet },
@@ -174,10 +189,11 @@ class Mixer {
       else w.rain = Math.max(w.rain, 0.3);
     }
     w.wet = Math.max(w.wet, w.rain);
-    if (!noise && !only) { // animals alone: a place and time where they call
-      const forest = chance(0.6);
-      Object.assign(w, { coast: 0, mountain: 0, forest: forest ? 1 : 0, pond: forest ? 0 : 1, wind: 0.2, rain: 0, wet: 0.05, warm: 0.8, storm: 0 });
-      if (!last) w.hour = uniform(20, 30);
+    const callers = noise || only ? [] : LAYERS.animals.filter((animal) => free.has(animal) || held(animal) > 0);
+    if (callers.length) { // animals alone: a place and time where they call
+      const [home, hour] = HOMES[callers[Math.floor(callers.length * Math.random())]];
+      for (const name of PLACES) w[name] = name === home ? 1 : 0;
+      Object.assign(w, { wind: 0.2, rain: 0, wet: 0.05, warm: 0.8, storm: 0, hour: last ? last.hour + ((((hour - last.hour) % 24) + 24) % 24) : hour + uniform(-0.7, 0.7) });
       for (const animal of LAYERS.animals) w[animal] = 1;
     }
     return w;
