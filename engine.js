@@ -111,10 +111,22 @@ const unit = (grain) => {
   return grain;
 };
 
-/** Soft-edged drops: noise between `low` and `high` Hz that fades within `length` seconds, plus a faint `echo`. */
-function taps(rate, low, high, length, attack = 0.0008, echo = 0, count = 150) {
+/** Different versions of a short sound. They're made one by one while they are needed, so that playing can start at once. */
+class Bank {
+  constructor(make, count = 150) { Object.assign(this, { make, count, grains: [], shape: undefined, shaped: 0 }); }
+  /** Add one version: often while there are only a few, then over several seconds. Tells whether it did. */
+  grow() {
+    const { length } = this.grains, due = length < 6 || (length < this.count && Math.random() < 0.2);
+    if (due) this.grains.push(this.make());
+    return due;
+  }
+  pick() { return this.grains[Math.floor(Math.random() * this.grains.length)]; }
+}
+
+/** Makes soft-edged drops: noise between `low` and `high` Hz that fades within `length` seconds, plus a faint `echo`. */
+function taps(rate, low, high, length, attack = 0.0008, echo = 0) {
   const pole = (f) => 1 - Math.exp((-2 * Math.PI * f) / rate), up = pole(high), down = pole(low);
-  return Array.from({ length: count }, () => {
+  return () => {
     const fade = uniform(...length), out = new Float32Array(Math.min(N + HOP, Math.ceil((echo ? 0.09 : 7 * fade) * rate)));
     const rise = Math.exp(-1 / rate / attack), fall = Math.exp(-1 / rate / fade), linger = Math.exp(-1 / rate / 0.02);
     let a = 0, b = 0, c = 0, late = 1, loud = 1, rest = echo;
@@ -128,13 +140,14 @@ function taps(rate, low, high, length, attack = 0.0008, echo = 0, count = 150) {
       rest *= linger;
     }
     return unit(out);
-  });
+  };
 }
 
-/** Drops on something that sounds itself: a dull tap plus `body` times a short ring of a few of the pitches `modes`. */
+/** Makes drops on something that sounds itself: a dull tap plus `body` times a short ring of a few of the pitches `modes`. */
 function hits(rate, tap, modes, ring, body) {
-  return taps(rate, ...tap).map((dull) => {
-    const fade = uniform(...ring), out = new Float32Array(Math.min(N + HOP, Math.ceil(6 * fade * rate)));
+  const single = taps(rate, ...tap);
+  return () => {
+    const dull = single(), fade = uniform(...ring), out = new Float32Array(Math.min(N + HOP, Math.ceil(6 * fade * rate)));
     for (let n = 0; n < 3; n++) {
       const step = (2 * Math.PI * modes[Math.floor(Math.random() * modes.length)] * uniform(0.98, 1.02)) / rate, rise = Math.exp(-1 / rate / 0.0012), fall = Math.exp(-1 / rate / (fade * uniform(0.6, 1)));
       let late = 1, loud = uniform(0.3, 1);
@@ -149,26 +162,26 @@ function hits(rate, tap, modes, ring, body) {
     for (let i = 0; i < dull.length; i++) sum[i] = dull[i];
     for (let i = 0; i < ringing.length; i++) sum[i] += body * ringing[i];
     return unit(sum);
-  });
+  };
 }
 
-/** Drops on leaves: a soft tap, often followed by smaller ones from the leaves below. */
+/** Makes drops on leaves: a soft tap, often followed by smaller ones from the leaves below. */
 function patter(rate, high) {
   const single = taps(rate, 380, high, [0.002, 0.0045], 0.0016, 0.1);
-  return single.map((first) => {
+  return () => {
     const out = new Float32Array(N + HOP);
-    out.set(first.subarray(0, out.length));
+    out.set(single());
     for (let n = Math.floor(3 * Math.random()); n > 0; n--) {
-      const at = Math.floor(uniform(0.012, 0.045) * rate), loud = uniform(0.15, 0.5), next = single[Math.floor(single.length * Math.random())];
+      const at = Math.floor(uniform(0.012, 0.045) * rate), loud = uniform(0.15, 0.5), next = single();
       for (let i = 0; i < next.length && at + i < out.length; i++) out[at + i] += loud * next[i];
     }
     return unit(out);
-  });
+  };
 }
 
-/** Drops falling into water: short rings of fixed pitch; low ones are longer and louder. */
+/** Makes drops falling into water: short rings of fixed pitch; low ones are longer and louder. */
 function bubbles(rate, low, high) {
-  return Array.from({ length: 150 }, () => {
+  return () => {
     const pitch = logUniform([low, high]), fade = 0.005 * (800 / pitch) ** 0.6 * uniform(0.6, 1.5);
     const out = new Float32Array(Math.min(N, Math.ceil(6 * fade * rate)));
     for (let i = 0; i < out.length; i++) {
@@ -177,7 +190,7 @@ function bubbles(rate, low, high) {
     }
     const weight = (800 / pitch) ** 0.4;
     return unit(out).map((v) => v * weight);
-  });
+  };
 }
 
 /** Random crooked line from `a` to `b` (points in km), made by shifting the middle of ever shorter pieces. */
@@ -257,23 +270,29 @@ class Strike {
       const l = loud * Math.cos(angle), r = loud * Math.sin(angle);
       for (let i = 0; i < end; i++) { sound[0][start + i] += l * wave[i]; sound[1][start + i] += r * wave[i]; }
     };
+    // big strikes have thousands of pieces: beyond a certain density, fewer but louder ones sound the same
+    const small = clamp(Math.round(6000 / hits.length), 3, 8), every = Math.max(1, Math.floor(hits.length / 700));
     for (const [n, [at, loud, side, dullness]] of hits.entries()) {
-      if (n % 200 === 199) yield;
+      if (n % 100 === 99) yield;
       const level = loud * 10 ** (-at / 8); // the first crack stays the loudest: what swells up again later sounds like a gust
       add(at, 0.5 * level, side, dullness);
-      for (let n = 0; n < 8; n++) {
+      for (let n = 0; n < small; n++) {
         const late = -0.09 * Math.log(1 - Math.random());
-        add(at + late, 0.33 * level, side + uniform(-0.4, 0.4), dullness + 1 + 6 * late);
+        add(at + late, 0.33 * Math.sqrt(8 / small) * level, side + uniform(-0.4, 0.4), dullness + 1 + 6 * late);
       }
     }
     for (let late = 0.25; late < 21; late += uniform(0.4, 2.2)) { // one echo after another
       yield;
-      const loud = 0.64 * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
-      for (const [at, level] of hits) {
-        for (let n = 0; n < 3; n++) add(at + late + 0.4 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), dull + 2 + 0.35 * late);
+      const loud = 1.1 * Math.sqrt(every) * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
+      for (let n = Math.floor(every * Math.random()); n < hits.length; n += every) {
+        const [at, level] = hits[n];
+        add(at + late + 0.4 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), dull + 2 + 0.35 * late);
       }
     }
-    for (let at = 0.1; at < 23; at += uniform(0, 0.006)) add(at, Math.sqrt(energy) * 10 ** ((-46 - 0.8 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at); // and from everywhere
+    for (let at = 0.1, n = 1; at < 23; at += uniform(0, 0.006), n++) { // and from everywhere
+      add(at, Math.sqrt(energy) * 10 ** ((-46 - 0.8 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at);
+      if (n % 400 === 0) yield;
+    }
     yield;
     this.even(sound, rate);
     this.sound = sound;
@@ -517,22 +536,35 @@ class Howl {
 
 /**
  * Echo of a forest: over a hundred faint reflections at random times, dense at first; unlike delay loops it can't ring.
- * It's dull anyway, so half the sample rate is enough.
+ * Each of `near` first reflections is thrown back `far` times on its way to each ear, which takes far less work than
+ * near * far separate ones. It's dull anyway, so half the sample rate is enough.
  */
 class Woods {
-  constructor(rate, seconds = 0.6, count = 120) {
+  constructor(rate, seconds = 0.6, near = 9, far = 14) {
     const size = 2 ** Math.ceil(Math.log2((seconds * rate) / 2 + HOP));
-    Object.assign(this, { data: new Float32Array(size), mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
+    Object.assign(this, { data: new Float32Array(size), first: new Float32Array(size), mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
     this.wet = new Float32Array(HOP / 2);
     this.last = [0, 0];
-    this.ears = [0, 1].map(() => {
-      const echoes = Array.from({ length: count }, () => {
-        const t = 0.012 + (seconds - 0.02) * Math.random() ** 1.6;
+    const echoes = (count, time) => {
+      const all = Array.from({ length: count }, () => {
+        const t = time();
         return { delay: Math.round((t * rate) / 2), loud: 10 ** ((-2.2 * t) / seconds) * (Math.random() < 0.5 ? -1 : 1) };
       });
-      const energy = Math.sqrt(echoes.reduce((sum, e) => sum + e.loud ** 2, 0));
-      return echoes.map((e) => ({ ...e, loud: e.loud / energy }));
-    });
+      const energy = Math.sqrt(all.reduce((sum, e) => sum + e.loud ** 2, 0));
+      return all.map((e) => ({ ...e, loud: e.loud / energy }));
+    };
+    this.near = echoes(near, () => 0.25 * seconds * Math.random() ** 2.5);
+    this.ears = [0, 1].map(() => echoes(far, () => 0.012 + (0.75 * seconds - 0.02) * Math.random() ** 1.6));
+  }
+  /** Collect the `echoes` of `data` in `wet`. */
+  gather(data, echoes) {
+    const { wet, at, mask } = this, size = wet.length;
+    wet.fill(0);
+    for (const { delay, loud } of echoes) {
+      const from = (at - delay + data.length) & mask, until = Math.min(size, data.length - from);
+      for (let i = 0; i < until; i++) wet[i] += loud * data[from + i];
+      for (let i = until; i < size; i++) wet[i] += loud * data[from + i - data.length];
+    }
   }
   /** Echo `input` into both channels, as loud as the input itself. */
   play(input, left, right) {
@@ -544,17 +576,17 @@ class Woods {
       data[(at + i) & mask] = 0.5 * (before + this.low);
       loudest = Math.max(loudest, Math.abs(this.low));
     }
-    this.at = (at + size) & mask;
     this.quiet = loudest > 1e-6 ? 0 : this.quiet + 1;
-    if (this.quiet > this.tail) return; // the last echo is over
+    if (this.quiet > this.tail) { // the last echo is over
+      this.first.fill(0, at, at + size);
+      this.at = (at + size) & mask;
+      return;
+    }
+    this.gather(data, this.near);
+    this.first.set(wet, at);
     for (let ear = 0; ear < 2; ear++) {
       const out = ear ? right : left;
-      wet.fill(0);
-      for (const { delay, loud } of this.ears[ear]) {
-        const from = (at - delay + data.length) & mask;
-        if (from + size <= data.length) for (let i = 0; i < size; i++) wet[i] += loud * data[from + i];
-        else for (let i = 0; i < size; i++) wet[i] += loud * data[(from + i) & mask];
-      }
+      this.gather(this.first, this.ears[ear]);
       let last = this.last[ear];
       for (let i = 0; i < size; i++) {
         out[2 * i] += 0.5 * (last + wet[i]);
@@ -562,6 +594,7 @@ class Woods {
       }
       this.last[ear] = last;
     }
+    this.at = (at + size) & mask;
   }
 }
 
@@ -633,7 +666,7 @@ class Engine {
     this.out = [new Float32Array(HOP), new Float32Array(HOP)];
     this.kinds = {};
     for (const [name, stats] of Object.entries(model)) this.kinds[name] = this.prepare(stats);
-    this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 260), over: new Float32Array(HOP) };
+    this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 13, 20), over: new Float32Array(HOP) };
     this.kinds.storm = {
       tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false,
       waves: shocks(sampleRate / 8), shapes: [], // thunder is so dull that an eighth of the samples will do
@@ -686,20 +719,20 @@ class Engine {
     rain.tide = new Tide(...slow);
     rain.local = new Tide(...showers);
     rain.sides = [[-0.6, new Smooth(4, this.dt)], [0.6, new Smooth(4, this.dt)]];
-    rain.dark = taps(this.rate, 180, 900, [0.004, 0.011], 0.002, 0.12);
-    rain.bright = taps(this.rate, 300, 2200, [0.003, 0.008], 0.0015, 0.12);
-    rain.heavy = taps(this.rate, 120, 1200, [0.006, 0.014], 0.002, 0.15);
-    rain.plinks = bubbles(this.rate, 700, 2600);
-    waves.foam = bubbles(this.rate, 700, 2400); // bursting foam and gurgling water, which no wind ever does
-    waves.gurgle = bubbles(this.rate, 260, 900);
+    rain.dark = new Bank(taps(this.rate, 180, 900, [0.004, 0.011], 0.002, 0.12));
+    rain.bright = new Bank(taps(this.rate, 300, 2200, [0.003, 0.008], 0.0015, 0.12));
+    rain.heavy = new Bank(taps(this.rate, 120, 1200, [0.006, 0.014], 0.002, 0.15));
+    rain.plinks = new Bank(bubbles(this.rate, 700, 2600));
+    waves.foam = new Bank(bubbles(this.rate, 700, 2400)); // bursting foam and gurgling water, which no wind ever does
+    waves.gurgle = new Bank(bubbles(this.rate, 260, 900));
     // What the drops hit, after the measured recordings. `bed`: countless drops as noise between two pitches and its share,
     // `each`: drops per second in light and heavy rain, `variety`: how much their loudness differs.
     const sheet = Array.from({ length: 14 }, () => logUniform([620, 2300])); // one piece of metal keeps its pitches
-    const surface = (bed, share, each, variety, bank) => {
+    const surface = (bed, share, each, variety, make) => {
       const [low, high] = bed.map(Math.log);
       let sum = 0;
       for (let k = 1; k < HALF; k++) sum += this.binRoll[k] * between(Math.log(this.binFreq[k]), low, high, 0.9);
-      return { low, high, share: share / sum, each, variety, dark: bank(0.75), bright: bank(1.5) };
+      return { low, high, share: share / sum, each, variety, dark: new Bank(make(0.75)), bright: new Bank(make(1.5)) };
     };
     rain.surfaces = {
       leaves: surface([500, 2600], 1.2, [8, 60], 0.7, (tone) => patter(this.rate, 2600 * tone)),
@@ -1192,7 +1225,7 @@ class Engine {
       }
       kind.ready = undefined;
       kind.strikes.push(strike);
-      if (before) strike.wait = Math.min(strike.wait, uniform(1, 2));
+      if (before) strike.wait = Math.min(strike.wait, uniform(1.3, 2)); // time enough to compute it
       else this.flashes.push({ ...strike.flash, light: lightning, heard: audible });
     }
     this.roll(kind, audible);
@@ -1226,7 +1259,7 @@ class Engine {
         }
       }
       if (this.tap) {
-        const n = clamp(Math.round(strike.dull + (0.35 * at) / strike.rate), 0, kind.waves.length - 1), shape = (kind.shapes[n] ??= this.shape([kind.waves[n]], strike.rate, 1));
+        const n = clamp(Math.round(strike.dull + (0.35 * at) / strike.rate), 0, kind.waves.length - 1), shape = (kind.shapes[n] ??= this.shape(kind.waves[n], strike.rate, 1));
         for (let p = 0; p < POINTS; p++) this.tap[p] += ((gain * gain * power) / (2 * size)) * shape[p];
       }
       return true;
@@ -1362,21 +1395,19 @@ class Engine {
     }
   }
 
-  /** How the energy of the grains in `bank` is spread over the pitches of a profile, on average. */
-  shape(bank, rate = this.rate, step = 2) {
+  /** How the energy of `grain` is spread over the pitches of a profile. */
+  shape(grain, rate = this.rate, step = 2) {
     const shape = new Float32Array(POINTS);
-    for (const grain of bank.slice(0, 12)) {
-      this.points.forEach(({ pitch }, p) => {
-        if (pitch > rate / 2) return;
-        let x = 0, y = 0;
-        for (let i = 0; i < grain.length; i += step) { // the drops hold nothing above a quarter of the sample rate
-          const turns = (i * pitch) / rate;
-          x += grain[i] * sine(turns + 0.25);
-          y += grain[i] * sine(turns);
-        }
-        shape[p] += (x * x + y * y) * pitch;
-      });
-    }
+    this.points.forEach(({ pitch }, p) => {
+      if (pitch > rate / 2) return;
+      let x = 0, y = 0;
+      for (let i = 0; i < grain.length; i += step) { // the drops hold nothing above a quarter of the sample rate
+        const turns = (i * pitch) / rate;
+        x += grain[i] * sine(turns + 0.25);
+        y += grain[i] * sine(turns);
+      }
+      shape[p] = (x * x + y * y) * pitch;
+    });
     const sum = shape.reduce((a, b) => a + b, 0);
     return shape.map((v) => v / sum);
   }
@@ -1385,14 +1416,22 @@ class Engine {
   scatter(bank, rate, loudness, pan, spread, variety = 0.4) {
     if (rate < 0.5) return;
     const each = loudness * Math.sqrt(this.rate / rate) * 0.85, [left, right] = this.tail, { tap } = this;
-    if (tap) bank.shape ??= this.shape(bank);
-    for (let n = Math.floor(rate * this.dt + Math.random()); n > 0; n--) {
-      const grain = bank[Math.floor(Math.random() * bank.length)];
+    let n = Math.floor(rate * this.dt + Math.random());
+    if (!n) return;
+    // one of these jobs per block at most, or the start of a rainy mix would take slow phones too long
+    if (!bank.grains.length || this.spare) this.spare = !bank.grow() && this.spare;
+    if (tap && this.spare && bank.shaped < Math.min(6, bank.grains.length) && Math.random() < 0.1) { // the average of a few
+      const shape = this.shape(bank.grains[bank.shaped++]);
+      bank.shape = bank.shape?.map((v, p) => v + (shape[p] - v) / bank.shaped) ?? shape;
+      this.spare = false;
+    }
+    for (; n > 0; n--) {
+      const grain = bank.pick();
       const amp = each * Math.exp(variety * clamp(gauss(), -2, 2));
       const angle = ((clamp((pan + uniform(-spread, spread)) * this.params.width, -1, 1) + 1) * Math.PI) / 4;
       const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
       const start = Math.floor(Math.random() * HOP);
-      if (tap) for (let p = 0; p < POINTS; p++) tap[p] += ((amp * amp) / HOP) * bank.shape[p];
+      if (tap && bank.shape) for (let p = 0; p < POINTS; p++) tap[p] += ((amp * amp) / HOP) * bank.shape[p];
       for (let i = 0; i < grain.length; i++) {
         left[start + i] += grain[i] * l;
         right[start + i] += grain[i] * r;
@@ -1404,6 +1443,7 @@ class Engine {
   next() {
     const { ll, rr, lr, re, im, tail, out } = this;
     ll.fill(0); rr.fill(0); lr.fill(0);
+    this.spare = true;
     for (const track of Object.values(this.tracks)) { track.copyWithin(0, HOP); track.fill(0, N - HOP); }
     const dt = this.dt * this.params.pace;
     for (const [name, layers] of Object.entries(LAYERS)) {
@@ -1457,7 +1497,16 @@ class Engine {
       j ^= bit;
       if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
     }
-    for (let size = 2; size <= N; size <<= 1) {
+    for (let a = 0; a < N; a += 4) { // the first two rounds need no multiplication
+      const b = a + 1, c = a + 2, d = a + 3;
+      const sr = re[a] + re[b], si = im[a] + im[b], dr = re[a] - re[b], di = im[a] - im[b];
+      const tr = re[c] + re[d], ti = im[c] + im[d], er = re[c] - re[d], ei = im[c] - im[d];
+      re[a] = sr + tr; im[a] = si + ti;
+      re[b] = dr - ei; im[b] = di + er;
+      re[c] = sr - tr; im[c] = si - ti;
+      re[d] = dr + ei; im[d] = di - er;
+    }
+    for (let size = 8; size <= N; size <<= 1) {
       const half = size >> 1, step = N / size;
       for (let start = 0; start < N; start += size) {
         for (let j = 0; j < half; j++) {

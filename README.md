@@ -47,6 +47,14 @@ node build.mjs
 
 Then open `site/index.html`. A push to `main` publishes the same folder.
 
+### Checking playback on a phone
+
+A chunk holds about 46 ms of sound. A few chunks can take longer to make if there's enough sound in reserve, but if the average goes over 46 ms for long enough, playback will stutter. Switching presets is worth checking on its own: for two seconds, the old and new sounds overlap.
+
+1. For a quick comparison on your computer, run `node speed.mjs 'Summer storm'` before and after the change. Leave off the preset name to check them all. The script disables V8's optimising compiler and estimates the reserve on a slower device (`SLOWER=1.5` by default). It doesn't run the browser's audio thread.
+2. On Android, copy `trace.mjs` and the `site/` folder from a fresh `node build.mjs` into the same directory in Termux. Run `node trace.mjs` there and open `http://localhost:8765` in the phone's usual browser. You can also start the server and read its output over SSH while using the browser on the phone. Use localhost on the phone so the browser can run the audio worklet.
+3. Start **Evening lake** from a fresh page, then switch to **Summer storm** without stopping. Listen for a delayed start, gaps during the switch, and gaps during steady playback. Turn the screen off and keep listening, then unlock and check the server output. Compare chunk timings and `GAP` lines across builds on the same phone and browser. A clean log only tells you the queue didn't run dry; listen for glitches in the audio output too.
+
 | File | Content |
 | --- | --- |
 | `engine.js` | the sound itself |

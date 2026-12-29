@@ -77,7 +77,8 @@ function paint(slider) {
   slider.ariaValueText = text(Number(slider.value));
 }
 
-let audio, node, engine, gain, analyser, playing = false, stopAt = 0, path, reserve = 0.4;
+const coarse = matchMedia("(pointer: coarse)").matches;
+let audio, node, engine, gain, analyser, playing = false, stopAt = 0, path, reserve = coarse ? 0.8 : 0.4; // phones need more while two presets overlap
 
 /**
  * Phones put a page to sleep once the screen is off, unless it plays a media file. So an endless one runs along, which
@@ -288,7 +289,6 @@ function choose(theme) {
 $("theme").addEventListener("click", () => choose(document.documentElement.dataset.theme === "day" ? "night" : "day"));
 light.addEventListener("change", () => choose(device()));
 
-const coarse = matchMedia("(pointer: coarse)").matches;
 let last = 0;
 /** Draw often enough to look smooth, but no more: this may run for hours. */
 function frame(now) {

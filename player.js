@@ -14,7 +14,7 @@ if (typeof registerProcessor !== "undefined") {
         }
         if (data.reserve) this.keep(data.reserve);
         if ("watch" in data) this.watch = data.watch;
-        if (data.flush) { this.queue = []; this.at = 0; this.filling = true; }
+        if (data.flush) { this.queue = []; this.at = 0; this.filling = true; this.started = false; }
       };
     }
     /** Hold `seconds` of sound; what is too much gets cut out with a crossfade, so that sliders act quickly again. */
@@ -32,8 +32,9 @@ if (typeof registerProcessor !== "undefined") {
     process(_, [output]) {
       const { queue } = this, wanted = Math.ceil((this.reserve * sampleRate) / CHUNK);
       for (; this.worker && queue.length + this.coming < wanted; this.coming++) this.worker.postMessage(0);
-      if (this.filling && queue.length < Math.min(wanted, 12)) return true;
+      if (this.filling && queue.length < Math.min(wanted, this.started ? 12 : 4)) return true; // a click on play should be heard soon
       this.filling = false;
+      this.started = true;
       const size = output[0].length, { sound, flashes } = queue[0];
       if (this.at === 0 && this.watch) for (const flash of flashes) this.port.postMessage({ flash }); // light and sound leave together
       for (let ch = 0; ch < 2; ch++) output[ch].set(sound.subarray(ch * CHUNK + this.at, ch * CHUNK + this.at + size));
