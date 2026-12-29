@@ -119,9 +119,9 @@ vec3 land(vec2 p, float blur) {
 }
 
 float drops(vec2 p, float grid, float speed, float n) {
-  p.x += p.y * (.03 + .16 * wind);
-  vec2 cell = vec2(p.x * grid, p.y * grid * .10 + time * speed + 13. * hash(vec2(floor(p.x * grid), n)));
-  float on = step(1. - .75 * rain, hash(floor(cell) + n)), x = fract(cell.x) - .5, y = fract(cell.y);
+  p.x -= p.y * (.03 + .16 * wind); // y points down; the wind blows to the right, like in the trees
+  vec2 cell = vec2(p.x * grid, p.y * grid * .10 - time * speed + 13. * hash(vec2(floor(p.x * grid), n)));
+  float on = step(1. - .75 * rain, hash(floor(cell) + n)), x = fract(cell.x) - .5, y = 1. - fract(cell.y);
   return on * smoothstep(.09, .0, abs(x)) * smoothstep(0., .2, y) * smoothstep(.75, .3, y);
 }
 

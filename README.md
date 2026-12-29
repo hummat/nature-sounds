@@ -6,17 +6,17 @@
 
 ## Why?
 
-I find listening to nature very relaxing and enjoyable, but often there's no nature around, or it isn't making the sounds I want. Sure, there are recordings, but those are like canned food: useful, but a bit repetitive and bland.
+Listening to nature is relaxing, but often there's no nature around, or it isn't making the right sounds. Sure, there are recordings, but those are like canned food: useful, but a bit repetitive and bland.
 
-As it turns out, you can take recorded sounds apart into their frequencies and build them up again with some random variation. The result sounds similar, never repeats and can be changed to your taste. More wind? Fewer crickets? A lower owl? There's a slider for that.
+Recorded sounds can be taken apart into their frequencies and built up again with some random variation. The result sounds similar, never repeats and can be changed to your taste. More wind? Fewer crickets? A lower owl? There's a slider for that.
 
 ## How does it work?
 
 **Wind, waves and rain** are basically noise. What turns noise into wind is how loud each frequency is and how that changes over time, and both can be measured in real recordings (listed [below](#references)). The app draws new random numbers about 86 times per second, gives each frequency a loudness based on those measurements and turns the result into sound. Gusts, single waves and raindrops come at random times and strengths, so there is no loop. Rain can also fall on leaves, a tent, a roof or a sheet of metal, which all answer a drop differently: a tent thuds, metal rings for a moment.
 
-**Animals** need a different approach, because shaped noise doesn't get you a blackbird. For them, the pitch, length and rhythm of real calls were measured, and the app builds new calls from simple tones and a bit of noise for breath and friction: gliding whistles for the birds (the cuckoo needs only two), knocks for the woodpecker, a fast rattle for the frogs. Gulls, ravens, wood pigeons, midwife toads and whales are too complicated for that. For those I measured how the pitch and loudness of a few single calls move, and the app sings along these curves, a little different every time. Some animals are lower than in reality (on purpose), since high sounds get annoying quickly.
+**Animals** need a different approach, because shaped noise doesn't get you a blackbird. For them, the pitch, length and rhythm of real calls were measured, and the app builds new calls from simple tones and a bit of noise for breath and friction: gliding whistles for the birds (the cuckoo needs only two), knocks for the woodpecker, a fast rattle for the frogs. Gulls, ravens, wood pigeons, midwife toads and whales are too complicated for that. For those, the app follows the measured pitch and loudness curves of a few single calls, a little different every time. Some animals are lower than in reality (on purpose), since high sounds get annoying quickly.
 
-**Thunder** was the hardest one. My first versions calculated it from the shape of the lightning, which is correct physics, but sounded like gusts of wind. What makes thunder thunder is how its loudness jumps around, differently for low and high tones. So I measured that in 16 real peals, 33 times per second. The app picks one, stretches it, mixes in a hint of others and lets fresh noise follow it. Air swallows high tones, so a flash nearby cracks while a distant one only rumbles. You also see the lightning on the page, and the thunder follows after about three seconds per kilometre (with a countdown, in case you wonder whether anything is coming).
+**Thunder** is calculated from the lightning. The app draws a random, crooked bolt and lets every piece of it send out a short shock wave. Those from the nearest pieces arrive first. Many at once make a clap, and stragglers from further up make it roll. Hills and clouds then throw them back for another 20 seconds, ever duller. Tone and length are matched to recordings. Air swallows high tones, so a flash nearby cracks while a distant one only rumbles. You also see the lightning on the page, and the thunder follows after about three seconds per kilometre (with a countdown, in case you wonder whether anything is coming).
 
 **The landscape** shows what you hear. Every ridge is one sound with low tones on the left and high tones on the right, the trees on the shore are the finished mix, and the lake holds the last half minute.
 
@@ -50,7 +50,7 @@ Then open `site/index.html`. A push to `main` publishes the same folder.
 | --- | --- |
 | `engine.js` | the sound itself |
 | `mixer.js` | random mixes, weather rules and changes over time |
-| `model.json` | everything measured: frequencies and timing of wind, waves and rain, animal calls, thunder |
+| `model.json` | everything measured: frequencies and timing of wind, waves and rain, animal calls |
 | `player.js` | computes the sound ahead of time in the background, so that slow phones don't stutter |
 | `presets.js` | the presets |
 | `page.html`, `style.css`, `app.js` | the page and its controls |
@@ -61,7 +61,6 @@ Then open `site/index.html`. A push to `main` publishes the same folder.
 | `sw.js` | offline use |
 | `analyse.py` | recreates wind, waves and rain in `model.json` from a folder of recordings named `<freesound id>.mp3` |
 | `measure_calls.py` | downloads recordings of five animals and updates the measured calls in `model.json` |
-| `measure_thunder.py` | does the same for thunder |
 | `measure_animals.py` | downloads recordings of most other animals and prints pitch, length and rhythm of their calls |
 | `measure_rain.py` | does the same for single drops on leaves, tents, roofs and metal |
 
