@@ -379,8 +379,6 @@ const meanWind = (level) => 4 + 10 * level;
  * wood bit by bit, and in recordings the wind swells and ebbs far less than that.
  */
 const GRASS = [1.6, 0.12], CREST = [5, 0.15], CROWNS = [10, 0.18];
-// how loud broad leaves are beside needles and twigs: set so that no more energy lies above 3 kHz than in most recordings
-const LEAVES = 0.008;
 
 /** Band fluctuations with the measured strength per speed, in dB. */
 class Flutter {
@@ -816,7 +814,7 @@ class Strike {
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: 0.1, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
+  original: -6, open: -3, mountain: -7, forest: 0.4, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
@@ -2027,14 +2025,7 @@ class Engine {
     // gaps in the rock: how far the wind crosses each (m) and the speed at which its tone jumps a step
     wind.gaps = share([[-0.9, 25, 4, 0.032], [-0.5, 45, 12, 0.024], [0.1, 18, 2, 0.045], [0.5, 60, 20, 0.018], [0.9, 35, 8, 0.015]].map(([pan, far, z, width]) =>
       place(spot(pan, far, z), { width, jump: uniform(7, 11), mode: 1, narrow: uniform(0.09, 0.14), turn: new Smooth(5, this.dt) })));
-    // the leaves of a broadleaf tree (Bolin 2009, table II): `c1` / f and a hump of height `c2`, `c3` narrow, at `fd` Hz
-    const leaves = ([c1, c2, c3, fd]) => Float64Array.from(this.knots, (k) => {
-      const f = this.binFreq[k];
-      return LEAVES * (c1 / f / (1 + (80 / f) ** 4) + c2 * Math.exp(-c3 * ((f - fd) / fd) ** 2));
-    });
-    const birch = leaves([932, 0.8, 2, 4500]), oak = leaves([1580, 0.5, 1, 3000]), bare = leaves([0, 0, 0, 1]);
-    wind.trees = share([[-0.95, 12, 1], [-0.55, 25, 0.7, oak], [-0.15, 30, 1.2], [0.25, 15, 0.8], [0.6, 10, 1.1, birch], [0.95, 20, 0.75]]
-      .map(([pan, far, size, broad = bare]) => place(spot(pan, far, 7 * size), { size, leaves: broad, stir: 1 })));
+    wind.trees = share([[-0.95, 12, 1], [-0.55, 25, 0.7], [-0.15, 30, 1.2], [0.25, 15, 0.8], [0.6, 10, 1.1], [0.95, 20, 0.75]].map(([pan, far, size]) => place(spot(pan, far, 7 * size), { size })));
     waves.tide = new Tide(...slow);
     waves.far = source(waves, spot(0, SEA), -6, -23, showers, waves.quick);
     waves.wait = 0;
@@ -3309,17 +3300,17 @@ class Engine {
   }
 
   /**
-   * Turbulence at the ears, after what van den Berg (2006) measured on screened microphones: up to the pitch v / (3 D) its power
-   * at one pitch f grows with v ** 4.7 and falls with f ** -1.7, above that it falls off faster by another f ** -2. D = 2 cm for
-   * the folds of an ear; below 40 Hz it is kept level. With `grass` the wind is also heard in the field around: every blade
-   * sheds vortices at 0.2 v / d (diameters d from 1 to 5 mm), and their power grows with v ** 6.
+   * Turbulence at the ears, loosely after van den Berg (2006): its power at one pitch f grows with v ** 4.7 and falls with
+   * f ** -1.7 from about v / (3 D) on, D = 2 cm for the folds of an ear. His law holds those exponents below that pitch and
+   * falls faster above it; it was measured on screened microphones, and recordings and score fit better this way.
+   * With `grass` the wind is also heard in the field around: every blade sheds vortices at 0.2 v / d (diameters d from 1 to
+   * 5 mm), and their power grows with v ** 6.
    */
   openWind(kind, gain, grass, direction, dt) {
     const { knotEar, knotF4 } = this;
     for (const s of kind.open) {
       const v = this.speed(kind, s, direction, dt, GRASS), knee = (v / 0.06) ** -1.7, ears = gain * (v / 7) ** 3;
-      const corner = (0.06 / v) ** 2, floor = 40 ** 1.7;
-      this.paint((x, n) => ears / (knee * Math.max(knotEar[n], floor) * (1 + corner * Math.sqrt(knotF4[n]))), 1, this.seen(s), true);
+      this.paint((x, n) => ears / (1 + knee * knotEar[n]), 1, this.seen(s), true);
     }
     if (!grass) return;
     const s = kind.field, v = this.speed(kind, s, direction, dt, GRASS, 15), low = (40 * v) ** 4, high = (200 * v) ** 4; // Hz
@@ -3356,21 +3347,17 @@ class Engine {
 
   /**
    * Many trees. Needles, twigs and branches shed vortices at 0.2 v / d; with diameters from 1 mm to 2 cm no single tone stands
-   * out, and their power grows with about v ** 4 in all, as measured on trees (Fégeant; Bolin 2009). It is a mixed wood: at two
-   * places broad leaves rustle as well, with the spectrum Bolin and Heutschi et al. (2014) give (1 / f and a broad hump at
-   * `fd` Hz) and the power of a birch, v ** 3.6, stirred up within 0.2 s of a gust and settling over 1 s after it.
+   * out, and their power grows with about v ** 4 in all, as measured on trees (Fégeant; Bolin 2009).
    */
   forestWind(kind, gain, direction, dt) {
     const { knotF4, knotRock } = this;
     for (const s of kind.trees) {
       const v = this.speed(kind, s, direction, dt, CROWNS, 15 * s.size), pitch = (0.2 * v) / s.size; // Hz for a diameter of 1 m
       const low = (pitch / 0.0024) ** 4, high = (pitch / 0.0013) ** 4, thick = (pitch / 0.02) ** 4, thin = (pitch / 0.0025) ** 4;
-      const from = this.seen(s), blown = (v / 7) ** 3.5, loud = gain * blown * s.near * (from.gain / s.gain) ** 2;
-      const now = (v / 7) ** 3.6;
-      s.stir += (now - s.stir) * Math.min(1, dt / (now > s.stir ? 0.2 : 1));
-      const stir = s.stir / blown;
-      // needles, twigs whose power falls with 1 / f, and the leaves of a broadleaf tree
-      this.paint((x, n) => 0.2 * band(knotF4[n], low, high) + band(knotF4[n], thick, thin) * knotRock[n] + stir * s.leaves[n], loud, from);
+      // needles, and twigs whose power falls with 1 / f
+      const from = this.seen(s);
+      this.paint((x, n) => 0.2 * band(knotF4[n], low, high) + band(knotF4[n], thick, thin) * knotRock[n],
+        gain * (v / 7) ** 3.5 * s.near * (from.gain / s.gain) ** 2, from);
     }
   }
 

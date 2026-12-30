@@ -5,6 +5,7 @@
 
 Usage: uv run analyse.py <directory with <freesound id>.mp3>
 Only averages and typical spreads over the recordings are written; no audio and no single recording's profile.
+The table of the waves in model.json is from an earlier run: a new one shifts its colour by up to 1.4 dB.
 """
 import itertools
 import json
