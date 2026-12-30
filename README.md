@@ -40,7 +40,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 - Press "Random mix" for something new. The button next to it leads to the rules: which sounds may be combined, whether the mix changes on its own, and what it may change.
 - Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
 - Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again. The button next to a heading switches off the whole group.
-- Wearing headphones? Choose "Headphones" at the top of the sliders, and every sound comes from its own direction.
+- The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers" at the top of the sliders.
 - "Behind the sound" shows a map with you in the middle and every sound around you, and the last 20 seconds taken apart by pitch. Thunder spreads across the map at the speed of sound.
 - Save up to an hour as an audio file.
 - Day and night follow your device. The button in the corner overrules it.

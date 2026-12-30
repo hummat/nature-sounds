@@ -41,7 +41,7 @@ const groupOf = (name) => $(name).closest("section").id.slice(6);
 const mixing = $("mix").elements; // the settings of random mixes
 const { ears } = controls.elements; // loudspeakers or headphones: belongs to the device, so no mix or preset touches it
 $("volume").closest(".row").after($("listening"));
-try { ears.value = localStorage.getItem("ears") ?? "0"; } catch { /* blocked: it just isn't remembered */ }
+try { ears.value = localStorage.getItem("ears") ?? "1"; } catch { /* blocked: it just isn't remembered */ }
 const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
   const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
   chip.type = "button";

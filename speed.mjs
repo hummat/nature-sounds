@@ -39,7 +39,8 @@ function measure(name, run) {
   const chunk = (mixer) => { for (let k = 0; k < BLOCKS; k++) mixer.next(); mixer.engine.look(BLOCKS); };
   const choose = (mixer, preset, fade) => {
     const values = { ...Object.fromEntries([...Object.values(LAYERS).flat(), "lightning"].map((layer) => [layer, 0])), ...BASE, ...PRESETS[preset] };
-    mixer.update({ values, free: Object.keys(values), auto: "off", style: "realistic", every: 300, preset: true, fade });
+    // for headphones, as the page starts
+    mixer.update({ values: { ...values, ears: 1 }, free: Object.keys(values), auto: "off", style: "realistic", every: 300, preset: true, fade });
   };
 
   // each version draws its own random numbers, so that both get the same weather

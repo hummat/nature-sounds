@@ -177,10 +177,12 @@ def ask(path: Path, host: str) -> None:
             seed, engine, settings = side.get("seed", 1), version(side.get("commit")), side.get("settings")
             if seconds:
                 with Renderer(engine) as renderer:
-                    clip = renderer.render(sound, SETTINGS[sound]["fixed"] | (settings or {}), seconds=seconds, seed=seed, whole=True)
+                    clip = renderer.render(sound, SETTINGS[sound]["fixed"] | (settings or {}) | {"ears": 1}, seconds=seconds, seed=seed, whole=True)
                 items.append({"clip": clip, "score": None})  # the score knows single calls only
             else:
-                [(clip, scores)] = ours(sound, judge, engine, settings, range(seed, seed + 1))
+                # people listen with headphones, while the score compares the sound for loudspeakers with the recordings
+                [(_, scores)] = ours(sound, judge, engine, settings, range(seed, seed + 1))
+                [(clip, _)] = ours(sound, judge, engine, (settings or {}) | {"ears": 1}, range(seed, seed + 1))
                 items.append({"clip": clip, "score": scores["all"]})
         number = question.get("real", next(iter(found)))
         questions.append({key: question[key] for key in ("id", "title", "ask")} | {"seconds": seconds, "a": items[0], "b": items[1] if len(items) > 1 else None, "real": {"clip": found[number][0]}})
