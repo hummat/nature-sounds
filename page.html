@@ -71,7 +71,31 @@
         <p>A slider you move yourself is locked and stays as it is. <button id="all" type="button" class="link" hidden></button></p>
       </fieldset>
     </form>
-    <form id="controls"></form>
+    <form id="controls">
+      <fieldset id="listening">
+        <legend>You listen with</legend>
+        <div class="choice">
+          <label><input type="radio" name="ears" value="0" checked><span>Loudspeakers</span></label><label><input type="radio" name="ears" value="1"><span>Headphones</span></label>
+        </div>
+        <p>With headphones, every sound comes from its own direction.</p>
+      </fieldset>
+    </form>
+    <details id="behind">
+      <summary><h2>Behind the sound</h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Where every sound comes from, and what it is made of</span></summary>
+      <div class="pictures">
+        <section aria-labelledby="where">
+          <h3 id="where">Where it comes from</h3>
+          <canvas id="map" role="img" tabindex="0" aria-label="Map of the sounds seen from above, with you in the middle. Nothing is playing."></canvas>
+          <p id="spotted" role="status">Point at a mark or tap it to see what it is.</p>
+          <p>You are in the middle, looking up the page. Each ring is ten times as far away as the one before. Lightning is seen at once, but its thunder needs three seconds for every kilometre: you hear it when the line reaches you.</p>
+        </section>
+        <section aria-labelledby="what">
+          <h3 id="what">What it is made of</h3>
+          <canvas id="spectrum" role="img" aria-label="The last 20 seconds of the sound, moving from right to left. Low tones are at the bottom, high tones at the top."></canvas>
+          <p>The last 20 seconds, with low tones at the bottom and high tones at the top. The stronger the colour, the louder the sound. The colours are those of the hills in the landscape.</p>
+        </section>
+      </div>
+    </details>
     <div class="more">
       <section aria-labelledby="keep">
         <h2 id="keep">Recording</h2>

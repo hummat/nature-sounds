@@ -38,10 +38,10 @@ if (typeof registerProcessor !== "undefined") {
       if (this.filling && queue.length < Math.min(wanted, this.started ? 12 : START)) return true; // a click on play should be heard soon
       this.filling = false;
       this.started = true;
-      const size = output[0].length, { sound, flashes, calls, weather } = queue[0];
+      const size = output[0].length, { sound, flashes, calls, places, weather } = queue[0];
       if (this.at === 0 && this.watch) { // picture and sound leave together
         for (const flash of flashes) this.port.postMessage({ flash });
-        if (calls.length) this.port.postMessage({ calls });
+        if (calls.length || places) this.port.postMessage({ calls, places });
       }
       for (let ch = 0; ch < 2; ch++) output[ch].set(sound.subarray(ch * CHUNK + this.at, ch * CHUNK + this.at + size));
       if ((this.at += size) < CHUNK) return true;
@@ -66,7 +66,12 @@ if (typeof registerProcessor !== "undefined") {
 function live({ port, rate }) {
   const mixer = new Mixer(new Engine(MODEL, rate));
   const { engine } = mixer, layers = Object.keys(engine.profile).length;
-  self.onmessage = ({ data }) => ("watch" in data ? (engine.watched = data.watch) : mixer.update(data));
+  let age = 0; // seconds since the places were last sent
+  self.onmessage = ({ data }) => {
+    if ("watch" in data) engine.watched = data.watch;
+    else mixer.update(data);
+    age = 1;
+  };
   port.onmessage = () => {
     const { watched } = engine, chunk = new Float32Array(2 * CHUNK + (watched ? layers * POINTS : 0)); // left samples followed by right samples
     for (let i = 0; i < CHUNK; i += HOP) {
@@ -76,6 +81,8 @@ function live({ port, rate }) {
       if (mixer.moved) self.postMessage({ values: mixer.values, path: mixer.path });
     }
     if (watched) chunk.set(engine.look(CHUNK / HOP), 2 * CHUNK);
-    port.postMessage({ sound: chunk, flashes: engine.flashes.splice(0), calls: engine.calls.splice(0), weather: engine.weather }, [chunk.buffer]);
+    const moved = watched && (age += CHUNK / rate) >= (engine.volume.bees > AUDIBLE ? 0.15 : 1); // everything rests, only the bumblebee flies about
+    if (moved) age = 0;
+    port.postMessage({ sound: chunk, flashes: engine.flashes.splice(0), calls: engine.calls.splice(0), places: moved ? engine.places() : undefined, weather: engine.weather }, [chunk.buffer]);
   };
 }

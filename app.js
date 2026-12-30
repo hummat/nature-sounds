@@ -37,6 +37,9 @@ const ticks = [...controls.querySelectorAll("input[type=checkbox]")], sliders = 
 for (const name of LAYERS) live[name] = $(name).previousElementSibling;
 const groupOf = (name) => $(name).closest("section").id.slice(6);
 const mixing = $("mix").elements; // the settings of random mixes
+const { ears } = controls.elements; // loudspeakers or headphones: belongs to the device, so no mix or preset touches it
+$("volume").closest(".row").after($("listening"));
+try { ears.value = localStorage.getItem("ears") ?? "0"; } catch { /* blocked: it just isn't remembered */ }
 const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
   const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
   chip.type = "button";
@@ -113,12 +116,15 @@ function turn(section, on) {
 function settings() {
   const level = (name) => LAYERS.includes(name) || name === "lightning";
   const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && level(name) ? 0 : Number($(name).value)]));
+  values.ears = Number(ears.value);
   return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: mixing.auto.value, style: mixing.style.value, every: 30 * 60 ** $("every").value };
 }
 function apply(more) {
   const mix = settings(), { every } = mix;
   $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
   look(mix.values);
+  behind.headphones = ears.value === "1";
+  behind.still();
   showRules();
   if (!engine) return; // still starting; start() applies the settings itself
   engine.postMessage({ ...mix, ...more });
@@ -138,10 +144,12 @@ async function start(more) {
     node = new AudioWorkletNode(audio, "nature", { numberOfInputs: 0, outputChannelCount: [2] });
     gain = new GainNode(audio, { gain: 0 });
     analyser = new AnalyserNode(audio, { fftSize: 4096, smoothingTimeConstant: 0 });
+    behind.analyser = analyser;
     node.connect(analyser).connect(gain).connect(audio.destination);
     node.port.onmessage = ({ data }) => {
       if (data.dry && !document.hidden) reserve = data.dry; // this device needs more
-      if (data.flash) view.flash(data.flash);
+      if (data.flash) { view.flash(data.flash); behind.flash(data.flash); }
+      if (data.calls) behind.hear(data.calls, data.places);
       if (data.played) heard(data.played.subarray(data.from), data.weather);
     };
     const { port1, port2 } = new MessageChannel();
@@ -183,6 +191,7 @@ function show() {
   $("play").classList.toggle("playing", playing);
   $("play").querySelector("span").textContent = playing ? "Stop" : "Play";
   view.playing = playing;
+  behind.run(playing);
   if (!playing) { view.rest(); small(); }
   const left = Math.ceil((stopAt - (audio?.currentTime ?? 0)) / 60);
   $("status").textContent = !playing ? "Stopped" : stopAt ? `Playing, silent in ${left} min` : "Playing until you stop it";
@@ -222,6 +231,7 @@ const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) /
 const labels = Object.fromEntries(Object.values(SECTIONS).flatMap(([, rows]) => rows.map(([name, label]) => [name, label])));
 const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" }[name] ?? labels[name], color: [0, 0, 0] })), PROFILES);
 
+const behind = new Behind({ box: $("behind"), map: $("map"), spectrum: $("spectrum"), spotted: $("spotted"), layers: view.layers });
 function look(values) {
   view.levels(values);
   view.strength = 0.3 + values.strength;
@@ -232,6 +242,7 @@ function heard(powers, weather) {
   if (!playing) return;
   view.weather = weather;
   view.profile(powers);
+  behind.profile(powers);
   if (++turnOf % 2) small();
 }
 /** Draw a ridge in the shape of `heights` along the bottom of `canvas`. */
@@ -278,6 +289,7 @@ function dress(theme) {
   for (const layer of view.layers) layer.color = rgb(colors[layer.group]);
   view.ground = rgb(css("--ground"));
   view.target = theme === "day" ? 0 : 1;
+  behind.dress({ ...colors, light: Object.fromEntries(Object.entries(colors).map(([group, color]) => [group, rgb(color)])), night: theme !== "day", text: css("--text"), quiet: css("--quiet"), line: css("--line"), field: css("--field"), main: css("--main"), bolt: theme === "day" ? css("--text") : "#ffffff" });
   pictures();
   small();
 }
@@ -298,7 +310,7 @@ function frame(now) {
   const settled = Math.abs(view.night - view.target) < 0.01;
   if (now - last < (!settled ? 14 : playing ? (coarse ? 30 : 14) : 45)) return;
   last = now;
-  const edge = $("bar").getBoundingClientRect().top, open = Math.min(1, Math.max(0, (edge - innerHeight * 0.4) / (innerHeight * 0.45)));
+  const { top: edge, bottom: under } = $("bar").getBoundingClientRect(), open = Math.min(1, Math.max(0, (edge - innerHeight * 0.4) / (innerHeight * 0.45)));
   view.bottom = edge;
   view.shore = 0.84 - 0.22 * open; // scrolled down, the lake makes room for the ridges
   $("scene").style.height = `${Math.max(0, edge)}px`;
@@ -309,6 +321,7 @@ function frame(now) {
   view.room = innerWidth < 700 ? Math.min(0.5, Math.max(0.24, free - 0.2)) : Math.min(0.5, Math.max(0.36, free - 0.14));
   if (playing) view.listen(analyser);
   view.draw(now);
+  if (playing) behind.draw(under);
 }
 
 /** Profiles are only computed while the page is seen. */
@@ -320,7 +333,7 @@ function watch() {
   if (seen) { last = 0; requestAnimationFrame(frame); }
 }
 document.addEventListener("visibilitychange", watch);
-addEventListener("resize", () => { pictures(); small(); });
+addEventListener("resize", () => { pictures(); small(); behind.still(); });
 addEventListener("scroll", () => { if (!playing) small(); }, { passive: true });
 
 // ---- controls ----
@@ -344,6 +357,7 @@ controls.addEventListener("input", ({ target }) => {
   apply();
 });
 controls.addEventListener("submit", (e) => e.preventDefault());
+$("listening").addEventListener("change", () => { try { localStorage.setItem("ears", ears.value); } catch { /* blocked: it just isn't remembered */ } });
 
 const STORE = "nature-recording"; // the last recording survives a reload on the web version
 let worker;
@@ -399,4 +413,4 @@ view.night = document.documentElement.dataset.theme === "day" ? 0 : 1;
 apply();
 choose(document.documentElement.dataset.theme);
 watch();
-document.fonts.ready.then(pictures);
+document.fonts.ready.then(() => { pictures(); behind.still(); });
