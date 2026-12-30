@@ -280,14 +280,16 @@ const plate = (a, b, thickness, young, density) => {
  * `board` rings on with the loudness `body` between the pitches `heard`, each mode losing the share `loss` per radian.
  * `sizes`: how much boards differ. `bed`: countless drops further off as noise between two pitches and its share of the power.
  * `gain`: the loudness of the whole.
+ * `own`: the board is one and the same for every drop, which rings at these many of its pitches, so one knows its tone again;
+ * without it, every drop finds another. `radiates`: how much better the board passes on high pitches than low ones (a power of
+ * the pitch), as thin sheets do.
  */
 const HIT = {
   ground: { knock: 0.65, fade: 9 },
-  water: { knock: 0.3, fade: 6 },
   stone: { knock: 3, fade: 30 }, // hard and wet: a sharp splash
   tent: { gain: 0.222, knock: 0.8, fade: 8, board: membrane(1.2, 0.9, 120, 0.2), heard: [180, 1800], loss: 0.25, body: 0.8, bed: [280, 3000, 0.3] },
   roof: { gain: 0.225, knock: 0.42, fade: 10, board: plate(0.6, 1.5, 0.022, 1e10, 500), heard: [180, 1200], loss: 0.12, body: 0.9, bed: [200, 1400, 1.8] },
-  metal: { gain: 0.181, knock: 0.48, fade: 7, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [450, 2300], loss: 0.035, body: 1.2, bed: [500, 2300, 3] },
+  metal: { gain: 0.181, knock: 0.7, fade: 6, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [600, 6000], loss: 0.035, body: 1.2, own: 24, radiates: 0.4, bed: [500, 2300, 3] },
   leaves: { gain: 0.178, knock: 1.1, fade: 8, board: plate(0.08, 0.05, 0.00025, 1e9, 900), sizes: [0.7, 1.4], heard: [300, 3000], loss: 0.3, body: 0.6, bed: [500, 3500, 3] },
 };
 
@@ -310,23 +312,29 @@ function splat(rate, low, high, fade, attack) {
   return out;
 }
 
+/** One of the many modes of the board of `on` that are heard, spread evenly by ear: its waves across and along. */
+function mode({ board: { a, b, reach }, heard }, size = 1) {
+  const r = reach(logUniform(heard) * size * size), angle = uniform(0, Math.PI / 2);
+  return [Math.max(1, Math.round(r * Math.cos(angle) * a)), Math.max(1, Math.round(r * Math.sin(angle) * b))];
+}
+
 /**
  * Makes a drop hitting `on` (see HIT): the knock of the contact, then what it sets ringing. The place decides which modes ring
- * (sin(π m x) sin(π n y)); a long contact leaves the high ones alone. `tone` shifts the knock.
+ * (sin(π m x) sin(π n y)); a long contact leaves the high ones alone. `tone` shifts the knock, `own` are the modes of a board
+ * that has its own.
  */
-function struck(rate, on, { contact }, tone) {
+function struck(rate, on, { contact }, tone, own) {
   const high = (on.knock * tone) / contact;
   return () => {
     const knock = unit(splat(rate, high / 6, high, on.fade * contact * uniform(0.7, 1.4), contact));
     if (!on.board) return knock;
-    const { a, b, pitch, reach } = on.board, size = on.sizes ? logUniform(on.sizes) : 1, x = Math.random(), y = Math.random();
+    const { a, b, pitch } = on.board, size = on.sizes ? logUniform(on.sizes) : 1, x = Math.random(), y = Math.random();
     const ring = new Float32Array(N + HOP);
     let end = 0;
-    for (let k = 0; k < 10; k++) { // ten of the many modes, spread evenly by ear
-      const r = reach(logUniform(on.heard) * size * size), angle = uniform(0, Math.PI / 2);
-      const m = Math.max(1, Math.round(r * Math.cos(angle) * a)), n = Math.max(1, Math.round(r * Math.sin(angle) * b));
+    for (let k = 0; k < (own?.length ?? 10); k++) { // ten of the many modes, or all of its own
+      const [m, n] = own?.[k] ?? mode(on, size);
       const f = pitch(Math.hypot(m / a, n / b)) / (size * size), decay = Math.PI * f * on.loss;
-      const loud = (Math.sin(Math.PI * m * x) * Math.sin(Math.PI * n * y)) / (1 + (Math.PI * f * contact) ** 2);
+      const loud = (Math.sin(Math.PI * m * x) * Math.sin(Math.PI * n * y) * (f / 1000) ** (on.radiates ?? 0)) / (1 + (Math.PI * f * contact) ** 2);
       const step = (2 * Math.PI * f) / rate, die = Math.exp(-decay / rate), twice = 2 * die * Math.cos(step), square = die * die;
       const length = Math.min(ring.length, Math.ceil((5 / decay) * rate));
       let last = 0, now = loud * die * Math.sin(step);
@@ -341,24 +349,36 @@ function struck(rate, on, { contact }, tone) {
     const sum = new Float32Array(Math.max(end, knock.length)), modes = unit(ring.subarray(0, end));
     sum.set(knock);
     for (let i = 0; i < end; i++) sum[i] += on.body * modes[i];
+    // a thin sheet passes on next to nothing far below its tones, so no thump
+    for (let pass = 0; on.radiates && pass < 2; pass++) {
+      const follow = 1 - Math.exp((-2 * Math.PI * 300) / rate);
+      for (let i = 0, low = 0; i < sum.length; i++) sum[i] -= low += follow * (sum[i] - low);
+    }
     return unit(sum);
   };
 }
 
 /**
- * Makes the air bubbles that a drop `size` mm across drags under water. A bubble rings at Minnaert's pitch, 3.26 m/s over its
- * radius, and dies away and rises in pitch as van den Doel (2005) gives it. Only radii from 1.2 mm (up to 2.7 kHz) are kept.
+ * Makes a drop hitting water: the tick of the contact and, with `radius` (m, from and to), the ring of the air bubble that it
+ * drags under a moment later. A bubble rings at Minnaert's pitch, 3.26 m/s over its radius, and dies away as van den Doel
+ * (2005) gives it, a few thousandths of a second. Its pitch holds: what slides upwards on every drop sounds like a gadget.
  */
-function plunk(rate, size) {
+function onWater(rate, radius) {
   return () => {
-    const radius = logUniform([0.0012, 0.00075 * size]), pitch = 3.26 / radius, die = 0.13 / radius + 0.0072 * radius ** -1.5;
-    const out = new Float32Array(Math.min(N + HOP, Math.ceil((6 / die) * rate)));
-    for (let i = 0; i < out.length; i++) {
-      const t = i / rate;
-      out[i] = Math.sin(2 * Math.PI * pitch * t * (1 + 0.05 * die * t)) * (1 - Math.exp(-t / 0.0007)) * Math.exp(-die * t);
+    // a small drop clicks high up, a big one slaps the water lower down
+    const tick = unit(splat(rate, logUniform([200, 2500]), logUniform([2500, 16000]), 0.0004, 0.0001));
+    if (!radius) return tick;
+    const r = logUniform(radius), pitch = 3.26 / r, die = (0.13 / r + 0.0072 * r ** -1.5) * logUniform([0.7, 1.6]);
+    const ring = new Float32Array(Math.min(N, Math.ceil((5 / die) * rate)));
+    for (let i = 0; i < ring.length; i++) {
+      const t = i / rate, end = Math.min(1, (5 * (ring.length - i)) / ring.length); // no click where a long one is cut off
+      ring[i] = Math.sin(2 * Math.PI * pitch * t) * (1 - Math.exp(-t / 0.0004)) * Math.exp(-die * t) * end;
     }
-    const weight = radius / 0.0015; // a bigger bubble is louder
-    return unit(out).map((v) => v * weight);
+    unit(ring);
+    const after = Math.round(uniform(0.0005, 0.003) * rate), out = new Float32Array(Math.max(tick.length, after + ring.length)), knock = uniform(0.2, 0.7);
+    for (let i = 0; i < tick.length; i++) out[i] = knock * tick[i];
+    for (let i = 0; i < ring.length; i++) out[after + i] += ring[i];
+    return unit(out);
   };
 }
 
@@ -602,13 +622,13 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "swift", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
+  original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 7.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
-  greattit: -2, chaffinch: -2, thrush: -2.5, chiffchaff: -1, oriole: 5.5, swift: -3.5, crane: 7, curlew: -1.5, nightjar: -4.5,
+  greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 6, curlew: -0.5, nightjar: 0.5,
   deer: 1, seals: 5,
   brook: 2, campfire: 13.5,
 };
@@ -632,47 +652,46 @@ const DEEP = 3;
  * `places` [pan, metres, height], the first one close; `bout` [seconds of singing, of silence];
  * `answer` how often another bird takes over, instead of the same one going on.
  * A bird draws `types` songs once and keeps them; it sings `strophes` of one type, then another. A strophe is its
- * `stages` one after the other: a phrase of `pool` (measured calls; the bird's own by default) `repeats` times, `gap`
- * seconds apart, or `every` so many seconds from start to start. `slow` widens the gaps towards the end (under 1: narrows
- * them), `rise` adds semitones per repeat, `vibrato` is [semitones, per second], `once` sings a trill within a phrase once,
- * `notes` takes single notes instead of phrases, `mixed` draws each repeat from that many of them.
- * `splice` puts a type together from the start of one phrase and the end of another; `tune` is how many semitones a type
- * may lie above or below the recordings, `shift` moves the whole bird, `voice` goes to Call.
+ * `stages` one after the other: a phrase of the bird's measured calls `repeats` times, `gap` seconds apart, or `every`
+ * so many seconds from start to start. `slow` widens the gaps towards the end (under 1: narrows them), `once` sings a
+ * trill within a phrase once, `notes` takes single notes instead of phrases, `mixed` draws each repeat from that many
+ * of them. `splice` puts a type together from the start of one phrase and the end of another, `shorten` leaves up to
+ * that many notes out of the trill of a long one, `join` is how many of the types are built up to at least three notes,
+ * `flip` starts every other two-note type with its second note; `loose` notes waver in pitch, loudness and timing.
+ * `tune` is how many semitones a type may lie above or below the recordings, `shift` moves the whole bird, `voice` goes
+ * to Call.
  */
 const BIRDS = {
   greattit: {
     places: [[-0.6, 14, 6], [0.7, 45, 9], [0.15, 80, 12]], bout: [[40, 150], [25, 90]], answer: 0.5,
-    types: [2, 6], strophes: [2, 6], pause: [5, 13], tune: 1,
+    types: [2, 6], strophes: [2, 6], pause: [5, 13], tune: 1, flip: true, voice: { rough: [0.15, 300] },
     stages: [{ repeats: [3, 8], gap: [0.07, 0.12], slow: 1.4, once: true }],
   },
   chaffinch: {
     places: [[0.55, 12, 7], [-0.75, 40, 10], [0.05, 75, 12]], bout: [[40, 120], [30, 90]], answer: 0.45,
-    types: [2, 3], strophes: [3, 8], pause: [8, 15], tune: 0.7, splice: true,
+    // buzzy notes, much of which the trees throw back
+    types: [2, 3], strophes: [3, 8], pause: [8, 15], tune: 0.7, splice: true, voice: { rough: [0.35, 250], wet: 0.6 },
     stages: [{ repeats: [1, 1] }],
   },
   thrush: {
     places: [[-0.3, 22, 14], [0.8, 90, 16]], bout: [[60, 200], [30, 90]], answer: 0.07,
-    types: [60, 90], strophes: [1, 1], pause: [1.7, 4.2], tune: 2.5,
+    types: [60, 90], strophes: [1, 1], pause: [1.7, 4.2], tune: 2.5, join: 0.75,
     stages: [{ repeats: [2, 3], gap: [0.12, 0.3], once: true }],
   },
   chiffchaff: {
     places: [[0.35, 16, 8], [-0.65, 55, 11]], bout: [[40, 150], [20, 80]], answer: 0.4,
-    types: [6, 9], strophes: [1, 3], pause: [8, 18], tune: 0.5,
-    stages: [{ notes: true, mixed: 3, repeats: [8, 22], every: [0.27, 0.33] }],
+    types: [6, 9], strophes: [1, 3], pause: [8, 18], tune: 0.5, voice: { rough: [0.25, 250] },
+    stages: [{ notes: true, mixed: 4, repeats: [8, 22], every: [0.25, 0.37], loose: true }],
   },
   oriole: {
     places: [[-0.7, 60, 18], [0.5, 140, 20]], bout: [[45, 120], [30, 100]], answer: 0.5,
-    types: [8, 14], strophes: [1, 2], pause: [15, 40], tune: 1.5, lead: 3, voice: { stretch: 1.15 },
+    types: [8, 14], strophes: [1, 2], pause: [15, 40], tune: 1.5, voice: { wet: 0.3 },
     stages: [{ repeats: [1, 1] }],
   },
   curlew: {
     places: [[0.4, 70, 8], [-0.6, 180, 15]], bout: [[60, 150], [30, 100]], answer: 0.3,
-    types: [3, 5], strophes: [1, 2], pause: [18, 45], tune: 0.7,
-    stages: [
-      { repeats: [2, 4], gap: [0.45, 0.6], slow: 0.45, rise: 0.6, key: -1.5, once: true },
-      { pool: "curlewtrill", repeats: [3, 5], gap: [0.02, 0.06], rise: 0.15, vibrato: [0.8, 17.5] },
-      { pool: "curlewcall", repeats: [0, 2], gap: [0.7, 1.4] },
-    ],
+    types: [3, 5], strophes: [1, 2], pause: [18, 45], tune: 0.7, shorten: 3, voice: { wet: 0.3 },
+    stages: [{ repeats: [1, 1] }],
   },
   swift: { sing: "screamingParty", places: [[0, 18, 12]], bout: [[30, 100], [20, 90]], pause: [3, 18], shift: -4 },
   crane: { sing: "flock", places: [[0, 200, 130]], bout: [[200, 500], [60, 200]] },
@@ -797,7 +816,8 @@ class Call {
   constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], through = () => 1, fade, sway = 3 }) {
     const last = call.pitch.length - 1, bend = uniform(-0.03, 0.03), arch = uniform(-0.02, 0.02);
     this.pitch = call.pitch.map((f, n) => Math.log2(f * shift) + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last));
-    this.level = call.level.map((db) => db + uniform(-1.5, 1.5));
+    const shake = call.level.length > 24 ? 0 : 1.5; // on finely traced curves it would only rattle
+    this.level = call.level.map((db) => db + uniform(-shake, shake));
     const main = call.pitch[call.pitch.length >> 1] * shift, ground = through(main);
     this.partials = call.overtones.map((db, n) => (10 ** ((db + bright * n) / 20) * through(main * (n + 1))) / ground);
     if (air[2]) air = [(air[0] * through(air[2])) / ground, air[1], air[2]];
@@ -828,7 +848,8 @@ class Call {
       const at = u * last, k = Math.min(last - 1, Math.floor(at)), x = at - k, a = pitch[Math.max(0, k - 1)], b = pitch[k], c = pitch[k + 1], d = pitch[Math.min(last, k + 2)];
       const step = 2 ** (b + 0.5 * x * (c - a + x * (2 * a - 5 * b + 4 * c - d + x * (3 * (b - c) + d - a)))) / rate;
       this.beat += (growl[1] * uniform(0.4, 1.6) * 16) / rate;
-      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, this.rise * u, this.fall * (1 - u)));
+      // the start and end are rounded off over 5 and 7 % of the call
+      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, 20 * u, 14 * (1 - u)));
       const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16;
       let { now, phase, turn } = this;
       this.age += until - i;
@@ -909,24 +930,50 @@ class Roar extends Call {
   }
 }
 
+/**
+ * A churr, made of separate pulses, `rate` a second: each is a quick downward glide through `pitch` (Hz), rough and dry,
+ * with silence before the next one. `swell` is how loud it starts compared with how loud it gets, so that the level moves
+ * smoothly from one phrase to the next.
+ */
+class Churr {
+  constructor({ wait = 0, loud, pitch, rate, length, swell = 1 }) {
+    Object.assign(this, { wait, loud, pitch, rate, length, swell, age: 0, at: 0, span: 0, next: 0, phase: 0, step: 0, slope: 0, strength: 0, drift: 1 });
+  }
+  play(block, rate) {
+    this.breath ??= new Breath(rate, 500);
+    let i = 0;
+    if (this.wait > 0) {
+      i = Math.min(block.length, Math.ceil(this.wait * rate));
+      this.wait -= i / rate;
+    }
+    const breath = this.breath.next(), end = Math.ceil(this.length * rate), rise = 0.003 * rate;
+    let { age, at, span, next, phase, step, slope, strength } = this;
+    for (; i < block.length; i++, age++, at++) {
+      if (age >= end) return false;
+      if (at >= next) { // a new pulse
+        const t = age / rate, period = rate / (this.rate * uniform(0.96, 1.04));
+        this.drift = clamp(this.drift * uniform(0.992, 1.008), 0.97, 1.03);
+        const middle = (this.pitch * this.drift * uniform(0.98, 1.02)) / rate;
+        at = 0;
+        next = period;
+        span = Math.min(0.02 * rate, 0.65 * period);
+        step = 1.3 * middle;
+        slope = (-0.65 * middle) / span;
+        strength = this.loud * (1 + (this.swell - 1) * Math.max(0, 1 - t / 0.8)) * uniform(0.8, 1.2) * Math.min(1, t / 0.03, (this.length - t) / 0.03);
+      }
+      if (at >= span) continue;
+      const left = 1 - at / span;
+      phase += (step += slope);
+      block[i] += strength * smoothstep(Math.min(1, at / rise)) * left * left * (1 + 0.5 * breath[i]) * sine(phase);
+    }
+    Object.assign(this, { age, at, span, next, phase: phase - Math.floor(phase), step, slope, strength });
+    return true;
+  }
+}
+
 /** A whole number from `lo` to `hi`, both included. */
 const count = ([lo, hi]) => lo + Math.floor((hi - lo + 1) * Math.random());
 const middlePitch = (note) => note.pitch[note.pitch.length >> 1];
-
-/** The curves of a note with a regular vibrato of `depth` semitones, `speed` times a second, on top. */
-function trembling(note, depth, speed) {
-  const points = Math.ceil(note.seconds * speed * 6) + 2;
-  const between = (curve, u) => {
-    const at = u * (curve.length - 1), k = Math.min(curve.length - 2, Math.floor(at));
-    return curve[k] + (curve[k + 1] - curve[k]) * (at - k);
-  };
-  const phase = uniform(0, 1);
-  return {
-    ...note,
-    pitch: Array.from({ length: points }, (_, i) => between(note.pitch, i / (points - 1)) * 2 ** ((depth * sine(phase + (speed * note.seconds * i) / (points - 1))) / 12)),
-    level: Array.from({ length: points }, (_, i) => between(note.level, i / (points - 1))),
-  };
-}
 
 /** Loudness in dB of the partials of a hovering bumblebee's wings, from the wingbeat upwards, after the recordings; their phases are spread so that they never add up to one sharp pulse per beat. */
 const WING = [0, -3, -9, -13, -16, -20, -23, -26].map((db, n) => ({ level: 10 ** (db / 20), cos: Math.cos((-Math.PI * n * (n + 1)) / 8), sin: Math.sin((-Math.PI * n * (n + 1)) / 8) }));
@@ -1548,9 +1595,13 @@ class Engine {
     rain.local = new Tide(...showers);
     rain.sides = [[-0.6, new Smooth(4, this.dt)], [0.6, new Smooth(4, this.dt)]];
     // drops of each size on each thing, duller and brighter ones for the brightness setting
-    rain.hit = Object.fromEntries(Object.entries(HIT).map(([name, on]) => [name, [0.75, 1.5].map((tone) => DROPS.map((d) => new Bank(struck(this.rate, on, d, tone), 30)))]));
+    rain.hit = Object.fromEntries(Object.entries(HIT).map(([name, on]) => {
+      const own = on.own && Array.from({ length: on.own }, () => mode(on));
+      return [name, [0.75, 1.5].map((tone) => DROPS.map((d) => new Bank(struck(this.rate, on, d, tone, own), 30)))];
+    }));
     rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
-    rain.plunks = DROPS.map((d, c) => c > 1 && new Bank(plunk(this.rate, d.size), 40));
+    // on water: ticks without a bubble, small bubbles (1.8 to 9 kHz) and the deeper plops of big drops
+    rain.water = { tick: new Bank(onWater(this.rate), 60), plink: new Bank(onWater(this.rate, [0.00035, 0.0018]), 90), plop: new Bank(onWater(this.rate, [0.0018, 0.0038]), 30) };
     // the noise of the countless drops further off, scaled so that its share of the power holds for any pitches
     rain.beds = Object.fromEntries(Object.entries(HIT).filter(([, { bed }]) => bed).map(([name, { bed: [from, to, share] }]) => {
       const low = Math.log(from), high = Math.log(to);
@@ -1699,11 +1750,10 @@ class Engine {
   repertoire(name) {
     const def = BIRDS[name], bags = def.stages.map(() => []);
     const draw = (s) => {
-      const stage = def.stages[s], pool = this.phrases(stage.pool ?? name, stage.notes);
+      const pool = this.phrases(name, def.stages[s].notes);
       if (!bags[s].length) bags[s] = pool.slice();
       return bags[s].splice(Math.floor(bags[s].length * Math.random()), 1)[0];
     };
-    const size = (p) => p.sections.reduce((n, s) => n + s.notes.length, 0);
     return Array.from({ length: count(def.types) }, () => ({
       key: uniform(-def.tune, def.tune), stretch: uniform(0.94, 1.06),
       stages: def.stages.map((stage, s) => {
@@ -1712,7 +1762,7 @@ class Engine {
           const chosen = [draw(s)];
           for (let tries = 0; tries < 30 && chosen.length < stage.mixed; tries++) {
             const next = draw(s);
-            if (chosen.every((p) => Math.abs(Math.log2(middlePitch(p.sections[0].notes[0]) / middlePitch(next.sections[0].notes[0]))) > 1.5 / 12)) chosen.push(next);
+            if (chosen.every((p) => Math.abs(Math.log2(middlePitch(p.sections[0].notes[0]) / middlePitch(next.sections[0].notes[0]))) > 1 / 12)) chosen.push(next);
           }
           return chosen;
         }
@@ -1726,10 +1776,28 @@ class Engine {
             phrase = { sections: [...head, ...tail.map((p) => ({ ...p, at: end + 0.03 + p.at - tail[0].at }))] };
           }
         }
-        if (def.lead && size(phrase) < def.lead) {
-          // too few notes: the first one of another phrase goes before it
-          const first = draw(s).sections[0].notes[0], after = first.seconds + uniform(0.08, 0.16);
-          phrase = { sections: [{ at: 0, notes: [{ ...first, at: 0 }] }, ...phrase.sections.map((p) => ({ ...p, at: p.at + after }))] };
+        if (Math.random() < (def.join ?? 0)) {
+          // more notes, one after the other, each at its own height
+          const notes = (p) => p.sections.flatMap((section) => section.notes);
+          const height = (note) => 12 * Math.log2(middlePitch(note));
+          const heights = () => notes(phrase).reduce((all, note) => (all.some((h) => Math.abs(h - height(note)) < 2) ? all : [...all, height(note)]), []);
+          for (let tries = 0; tries < 20 && heights().length < 3; tries++) {
+            const next = draw(s), last = phrase.sections.at(-1);
+            if (heights().some((h) => Math.abs(h - height(notes(next)[0])) < 2)) continue;
+            const end = last.at + ((last.times ?? 1) - 1) * (last.every ?? 0) + Math.max(...last.notes.map((n) => n.at + n.seconds));
+            phrase = { sections: [...phrase.sections, ...next.sections.map((p) => ({ ...p, at: end + uniform(0.04, 0.1) + p.at }))] };
+          }
+        }
+        if (def.flip && phrase.sections.length === 2 && Math.random() < 0.5) {
+          // "cher-tea" instead of "tea-cher", with the same silence in between
+          const [a, b] = phrase.sections, long = (p) => ((p.times ?? 1) - 1) * (p.every ?? 0) + Math.max(...p.notes.map((n) => n.at + n.seconds));
+          phrase = { sections: [{ ...b, at: 0 }, { ...a, at: long(b) + Math.max(0.01, b.at - a.at - long(a)) }] };
+        }
+        if (def.shorten) {
+          // some of the bubbling notes in the second half are left out, and the rest moves up
+          const [{ notes }] = phrase.sections, from = Math.floor(uniform(0.55, 0.75) * notes.length), gone = count([0, def.shorten]);
+          const skipped = gone ? notes[from + gone].at - notes[from].at : 0;
+          phrase = { sections: [{ at: 0, notes: [...notes.slice(0, from), ...notes.slice(from + gone).map((n) => ({ ...n, at: n.at - skipped }))] }] };
         }
         return [{ sections: phrase.sections.map((p) => (p.times ? { ...p, times: Math.max(2, p.times + count([-1, 1])) } : p)) }];
       }),
@@ -1758,19 +1826,21 @@ class Engine {
         let pick = Math.floor(choices.length * Math.random());
         if (pick === previous && ++run > 1 && choices.length > 1) pick = (pick + 1) % choices.length;
         if (pick !== previous) { previous = pick; run = 0; }
-        const key = (def.shift ?? 0) + song.key + (stage.key ?? 0) + (stage.rise ?? 0) * r + uniform(-0.12, 0.12);
+        const key = (def.shift ?? 0) + song.key + uniform(-0.12, 0.12) + (stage.loose ? uniform(-0.6, 0.6) : 0);
+        const loud = stage.loose ? 10 ** (uniform(-9, 2) / 20) : 1;
         let end = at;
         for (const section of choices[pick].sections) {
           for (let k = 0; k < (stage.once ? 1 : section.times ?? 1); k++) {
             for (const note of section.notes) {
               const start = at + (section.at + k * (section.every ?? 0) + note.at) * song.stretch, stretch = song.stretch * uniform(0.95, 1.05);
-              out.push({ at: start, note, semitones: key + uniform(-0.06, 0.06), stretch, stage });
+              out.push({ at: start, note, semitones: key + uniform(-0.06, 0.06), stretch, loud });
               end = Math.max(end, start + note.seconds * stretch);
             }
           }
         }
         if (r === repeats - 1) at = end + (stage.gap ? uniform(...stage.gap) : 0.3);
-        else if (stage.every) at += uniform(...stage.every);
+        // a loose singer now and then stumbles: a note comes early, or it hesitates
+        else if (stage.every) at += uniform(...stage.every) * (stage.loose && Math.random() < 0.2 ? (Math.random() < 0.5 ? 0.6 : 1.7) : 1);
         else at = end + uniform(...(stage.gap ?? [0.1, 0.2])) * (stage.slow ?? 1) ** (r / Math.max(1, repeats - 1));
       }
     });
@@ -1809,9 +1879,9 @@ class Engine {
     const def = BIRDS[name], bird = state.birds[state.turn];
     const { notes, seconds } = this.strophe(name, bird);
     let first;
-    for (const { at, note, semitones, stretch, stage } of notes) {
-      const measured = stage.vibrato ? trembling(note, ...stage.vibrato) : note;
-      const sung = this.chirp(call, name, bird, measured, { wait: 0.002 + at, shift: bird.pitch * 2 ** (semitones / 12), stretch: stretch * (def.voice?.stretch ?? 1) });
+    for (const { at, note, semitones, stretch, loud } of notes) {
+      const sung = this.chirp(call, name, bird, note, { wait: 0.002 + at, shift: bird.pitch * 2 ** (semitones / 12), stretch, ...def.voice });
+      sung.note.loud *= loud;
       first ??= sung;
     }
     state.busy = seconds;
@@ -1841,14 +1911,16 @@ class Engine {
     const way = Math.random() < 0.5 ? -1 : 1, seconds = uniform(2.4, 4), speed = uniform(17, 23), closest = far * uniform(0.6, 1.3), height = z * uniform(0.8, 1.4);
     // one object for all of them, which the map shows; at most 40 m to the side, so that the sound is never long on its way
     const group = { x: -way * Math.min(40, (speed * seconds) / 2), y: closest, z: height };
+    // all of one kind scream at about the same pitch, or they sound like a chord that is out of tune
+    const usual = pool.map((p) => middlePitch(p.sections[0].notes[0])).sort((a, b) => a - b)[pool.length >> 1];
     let first;
-    for (let bird = count([4, 7]); bird > 0; bird--) {
-      const dx = uniform(-4, 4), dy = uniform(-3, 3), dz = uniform(-2, 2), voice = uniform(0.93, 1.07);
+    for (let bird = count([3, 6]); bird > 0; bird--) {
+      const dx = uniform(-4, 4), dy = uniform(-3, 3), dz = uniform(-2, 2), voice = uniform(0.96, 1.04);
       for (let n = count([1, 3]), at = uniform(0, seconds - 1); n > 0 && at < seconds - 0.3; n--) {
         const note = any(pool).sections[0].notes[0], start = at;
         const path = (t) => ({ x: clamp(way * speed * (start + t - seconds / 2) + dx, -40, 40), y: closest + dy, z: height + dz });
         const scream = this.chirp(call, name, group, { ...note, overtones: [0] }, {
-          wait: 0.002 + start, shift: voice * 2 ** (def.shift / 12), stretch: uniform(0.8, 1.2), path, growl: [0.45, 120], rough: [0.3, 400], wet: 0.2,
+          wait: 0.002 + start, shift: voice * (usual / middlePitch(note)) ** 0.8 * 2 ** (def.shift / 12), stretch: uniform(0.8, 1.2), path, growl: [0.45, 120], rough: [0.75, 250], wet: 0.2,
         }, Passing);
         first ??= scream;
         at += note.seconds + uniform(0.05, 0.6);
@@ -1871,57 +1943,69 @@ class Engine {
   }
 
   /**
-   * Cranes pass high up, calling all the time: many short trumpeting calls with a roll of about 20 pulses a second, and
-   * now and then a duet, his long low note and her two to four higher ones.
+   * Cranes pass high up, calling all the time, one of them well below the others: single trumpeting calls that start with
+   * a rattle of about 18 pulses a second, and now and then a duet, his long low note and her two to four higher ones.
    */
   flock(name, state, { call, tell }) {
     const pool = this.phrases(name, true).map((p) => p.sections[0].notes[0]), [[, far, z]] = BIRDS[name].places;
     if (!state.flight) {
       const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(150, 300), speed = way * uniform(12, 17);
-      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members: Array.from({ length: count([4, 7]) }, () => uniform(0.92, 1.08)) };
+      // `near`: how much closer than the flock it flies
+      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members: Array.from({ length: count([4, 7]) }, (_, n) => ({ voice: uniform(0.88, 1.04), near: n ? 1 : 0.35 })) };
       state.birds = [{ x, y: far * uniform(0.5, 1.2), z: z * uniform(0.7, 1.3) }];
     }
-    const { flight } = state, [flock] = state.birds, seconds = uniform(1.8, 3.5);
-    let first;
-    const trumpet = (at, voice, note, stretch, loud) => {
-      const place = { x: flock.x + flight.speed * at + uniform(-12, 12), y: flock.y + uniform(-15, 15), z: flock.z + uniform(-8, 8) };
+    const { flight } = state, [flock] = state.birds;
+    let first, end = 0;
+    const trumpet = (at, { voice, near }, note, long, loud, pulses = count([3, 6])) => {
+      const place = { x: (flock.x + flight.speed * at + uniform(-12, 12)) * near, y: (flock.y + uniform(-15, 15)) * near, z: (flock.z + uniform(-8, 8)) * near };
       // approaching it sounds higher, leaving lower
       const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
-      const sung = this.chirp(call, name, place, note, { wait: 0.002 + at, shift: voice * (SPEED / (SPEED - closing)), stretch, growl: [0.85, uniform(18, 22)], bright: 0, wet: 0.5, rough: [0.15, 200] });
-      sung.note.loud *= loud;
-      first ??= sung;
+      const shift = voice * uniform(0.98, 1.02) * (SPEED / (SPEED - closing)), period = uniform(0.05, 0.062);
+      const sing = (wait, part, stretch, strength, more) => {
+        const sung = this.chirp(call, name, place, part, { wait: 0.002 + wait, shift, stretch, bright: 3, wet: 0.2, ...more });
+        sung.note.loud *= loud * strength;
+        first ??= sung;
+      };
+      // the rattle: short hoarse beats of the same throat, lower and growing
+      const beat = { seconds: 0.03, pitch: [0.93, 0.9, 0.86].map((r) => r * middlePitch(note)), level: [-4, 0, -12], overtones: note.overtones };
+      for (let k = 0; k < pulses; k++) sing(at + k * period, beat, 1, 0.3 + (0.3 * k) / pulses, { rough: [0.6, 350] });
+      const start = at + pulses * period;
+      sing(start, note, long / note.seconds, 1, { growl: [0.35, 1 / period], rough: [0.2, 200] });
+      end = Math.max(end, start + long);
     };
-    for (let n = count([4, 9]); n > 0; n--) trumpet(uniform(0, seconds - 0.4), any(flight.members) * uniform(0.97, 1.03), any(pool), uniform(0.9, 1.3), uniform(0.5, 1));
     if (Math.random() < 0.2) {
-      const sorted = [...pool].sort((a, b) => middlePitch(a) - middlePitch(b)), low = sorted[count([0, 2])], high = sorted[sorted.length - 1 - count([0, 2])];
-      const start = uniform(0, 0.6), long = uniform(0.45, 0.6);
-      trumpet(start, 0.95, low, long / low.seconds, 1.2);
-      for (let k = 0, at = start + long + 0.05, n = count([2, 4]); k < n; k++, at += uniform(0.24, 0.3)) trumpet(at, 1.08, high, 0.2 / high.seconds, 1);
+      const sorted = [...pool].sort((a, b) => middlePitch(a) - middlePitch(b)), low = sorted[count([0, 1])], high = sorted[sorted.length - 1 - count([0, 1])];
+      const [him, her] = [{ voice: 0.93, near: 1 }, { voice: 1.06, near: 1 }];
+      trumpet(0, him, low, uniform(0.5, 0.65), 1.2);
+      for (let k = 0, n = count([2, 4]); k < n; k++) trumpet(end + 0.05, her, high, 0.2, 1, count([1, 2]));
+    } else {
+      for (let n = count([2, 4]); n > 0; n--) trumpet(end + uniform(0, 0.45), any(flight.members), any(pool), uniform(0.35, 0.6), uniform(0.6, 1));
     }
-    state.busy = seconds;
-    if (first) tell(first, seconds);
-    state.wait = logUniform([0.05, 0.8]);
+    state.busy = end;
+    if (first) tell(first, end);
+    state.wait = logUniform([0.15, 1.2]);
   }
 
   /**
-   * A nightjar churrs without a break for a minute or more, as the bout lasts: a longer phrase at about 2.1 kHz with 27
-   * pulses a second, a shorter one at about 1.85 kHz with 40, and so on. Turning its head, it gets louder or softer. In the
+   * A nightjar churrs without a break for a minute or more, as the bout lasts: a longer phrase at about 1.9 kHz with 27
+   * pulses a second, a shorter one at about 1.75 kHz with 40, and so on. Turning its head, it gets louder or softer. In the
    * end it slows down. Each call here makes about six seconds of it.
    */
   churr(name, state, { call, tell }) {
     const bird = state.birds[state.turn];
-    if (bird.gain === undefined || state.fresh) { bird.gain = 1; bird.tilt = 0; bird.turns = 0; state.fresh = false; }
+    if (bird.gain === undefined || state.fresh) { bird.gain = bird.last = 1; bird.tilt = 0; bird.turns = 0; state.fresh = false; }
     let at = 0, first;
     const phrase = (seconds, pitch, rate, loud) => {
-      const note = { seconds, pitch: [pitch, pitch * uniform(0.995, 1.005)], level: [uniform(-2, 0), uniform(-2, 0)], overtones: [0] };
-      const sung = this.chirp(call, name, bird, note, { wait: 0.002 + at, shift: bird.pitch * 2 ** (bird.tilt / 12), stretch: 1, fade: 0.012, growl: [0.92, rate], wet: 0.5 });
-      sung.note.loud *= bird.gain * loud;
+      const now = bird.gain * loud * 10 ** (uniform(-2, 0) / 20);
+      const note = { wait: 0.002 + at, length: seconds, rate, pitch: pitch * bird.pitch * 2 ** (bird.tilt / 12), loud: 1.3 * now, swell: bird.last / now, wet: 0.25 };
+      const sung = call(name, bird, note, Churr);
+      bird.last = now;
       first ??= sung;
       at += seconds;
     };
     const ending = state.singing < 12;
     if (ending) {
-      for (let k = 0; k < 10; k++) phrase(uniform(0.3, 0.4) + 0.05 * k, 2000 * uniform(0.99, 1.01), 27 * 0.88 ** k * uniform(0.93, 1.07), 1 - 0.07 * k);
+      for (let k = 0; k < 10; k++) phrase(uniform(0.3, 0.4) + 0.05 * k, 1650 * uniform(0.99, 1.01), 27 * 0.88 ** k * uniform(0.93, 1.07), 1 - 0.07 * k);
     } else {
       while (at < 6) {
         if ((bird.turns -= 3) <= 0) { // the head turns
@@ -1929,8 +2013,8 @@ class Engine {
           bird.gain = 10 ** (uniform(-8, 0) / 20);
           bird.tilt = uniform(-0.3, 0.3);
         }
-        phrase(uniform(1.2, 3.2), 2080, uniform(26, 28), 1);
-        phrase(uniform(0.4, 1), 1840, uniform(38, 41), 0.8);
+        phrase(uniform(1.2, 3.2), 1700, uniform(26, 28), 1);
+        phrase(uniform(0.4, 1), 1550, uniform(38, 41), 0.8);
       }
     }
     tell(first, at);
@@ -2925,15 +3009,20 @@ class Engine {
       for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(250), Math.log(2000), 1.2), 0.0005 * (heavy * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true); // the noise of all the rest
       fall("heavy", "ground", 20, [0, 30, 16, 0], 0.0816 * heavy * loud); // many more further off, which leave no silence between
     }
-    this.tapInto("plinks"); // on water: a quiet tap, and from big drops often a ringing bubble
+    this.tapInto("plinks"); // on water: every drop by itself, a tick and most often a bubble; no noise, which would hide them
     if (plinks > AUDIBLE) {
-      fall("plinks", "water", 0.5, [0, 14, 6, 3], 0.108 * plinks * loud);
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(150), Math.log(1200), 3), 0.00048 * (plinks * loud) ** 2 * Math.exp(0.2 * shimmer.next()), pan, pan, true); // taps too many to tell apart, low and soft
-      fall("plinks", "water", 20, [50, 0, 0, 0], 0.181 * plinks * loud); // taps further off, which leave no silence between
-      for (let c = 2; c < DROPS.length; c++) {
-        // Wind makes drops hit at an angle, which leaves fewer bubbles (Medwin et al. 1990); big drops keep more of them.
-        const angle = Math.atan(this.weather.wind / fallSpeed(DROPS[c].size)), chance = (c > 2 ? 0.8 : 0.5) * Math.exp(-((angle / 0.52) ** 2));
-        this.scatter(kind.plunks[c], Math.min(c > 2 ? 3 : 7, 0.5 * flux[c] * chance), 0.137 * plinks * loud * Math.sqrt((chance * power[c]) / total), 0, 0.95, 0.5, narrow(FALLS.plinks), 0.05);
+      // Wind makes drops hit at an angle, which leaves fewer bubbles (Medwin et al. 1990).
+      const angle = Math.atan(this.weather.wind / fallSpeed(2.2)), ringing = Math.exp(-((angle / 0.52) ** 2));
+      const many = Math.min(1, flux.reduce((sum, f) => sum + f, 0) / 600), level = plinks * loud, near = narrow(FALLS.plinks);
+      const drop = (bank, rate, loudness, variety) => this.scatter(bank, rate, loudness * level, 0, 0.95, variety, near, 0.05);
+      // few drops close by, and very unlike in loudness
+      drop(kind.water.plop, (1.5 - bright) * 3 * many * ringing, 0.05, 0.8);
+      drop(kind.water.plink, (0.5 + bright) * 18 * many * ringing, 0.05, 0.9);
+      // and behind them the countless far ones, each faint: a rustle that never stands still
+      for (const [, shimmer] of kind.sides) {
+        const swell = Math.exp(0.25 * shimmer.next());
+        drop(kind.water.plink, 200 * many * swell * ringing, 0.053, 0.5);
+        drop(kind.water.tick, 400 * many * swell, 0.062, 0.7);
       }
     }
     // Leaves hold water and let it fall in big drops, so those start later than the rain and go on when it eases.

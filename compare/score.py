@@ -408,7 +408,7 @@ CODE = blake2b(
 UNSURE: dict[str, str] = {
     "distant": "rain far off is mostly taken for other rain (1 of 4 recognised)",
     "drops": "too few recordings to tell it from other rain and water (1 of 3 recognised)",
-    "plinks": "rain on water is taken for leaves or waves (0 of 7 recognised)",
+    "plinks": "rain on water is taken for leaves or waves (0 of 6 recognised)",
     "roof": "taken for other rain surfaces (2 of 7 recognised)",
     "owl": "taken for loons and gulls (1 of 4 recognised)",
     "crickets": "a chirp played backwards passes (1 of 4 rejected)",

@@ -20,6 +20,12 @@ RATE = 44100
 CACHE = Path.home() / ".cache" / "nature-sounds"
 LIST = Path(__file__).with_name("recordings.json")
 SLOTS = threading.Semaphore(4)  # at most this many requests to Freesound at once
+# Wind and traffic fill many bird recordings below the bird. It is cut off under this pitch in Hz, before scoring and
+# before anyone listens.
+LOWEST = {
+    "greattit": 1800, "chaffinch": 1400, "thrush": 1000, "chiffchaff": 1800, "oriole": 600, "swift": 2000,
+    "crane": 300, "curlew": 700, "nightjar": 700,
+}
 
 
 @dataclass
@@ -95,7 +101,9 @@ def download(wanted: list[Recording]) -> None:
 def clips(recording: Recording) -> list[np.ndarray]:
     """One float32 array (samples, 2) per part."""
     end = max(to for _, to in recording.parts)
-    command = ["ffmpeg", "-v", "error", "-i", str(_path(recording)), "-t", str(end), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"]
+    low = LOWEST.get(recording.sound)
+    cut = ["-af", f"highpass=f={low},highpass=f={low}"] if low else []  # 24 dB per octave
+    command = ["ffmpeg", "-v", "error", "-i", str(_path(recording)), "-t", str(end), *cut, "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"]
     raw = subprocess.run(command, capture_output=True, check=True).stdout
     sound = np.frombuffer(raw, np.float32).reshape(-1, 2)
     return [sound[round(start * RATE) : round(to * RATE)].copy() for start, to in recording.parts]

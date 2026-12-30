@@ -7,6 +7,7 @@
 uv run compare/compare.py score [sound ...]    how close each sound is; 1.0 is as far as real recordings are from one another
 uv run compare/compare.py fit <sound ...>      how close the engine can get to every single recording, and with which settings
 uv run compare/compare.py page [sound ...]     local page: recordings next to the engine
+uv run compare/compare.py look <sound ...>     one picture per sound: spectrograms of the engine (3 seeds) above up to 4 recordings
 uv run compare/compare.py round <list.json>    quick round: which of two versions sounds better? Votes go to compare/votes.jsonl
 uv run compare/compare.py prove                test the score itself with recordings, fakes and older versions of the thunder
 
@@ -35,8 +36,8 @@ import numpy as np
 from engine import Renderer
 from fit import fit
 from page import agreement, serve
-from score import CODE, CORES, EVENTS, UNSURE, Judge, describe, keep, recorded
-from sounds import CACHE, clips, recordings
+from score import CODE, CORES, EVENTS, UNSURE, Judge, describe, keep, recorded, spread_out
+from sounds import CACHE, RATE, clips, recordings
 
 ROOT = Path(__file__).resolve().parent.parent
 FORK = multiprocessing.get_context("fork")  # the processes share what is loaded before they start
@@ -153,6 +154,55 @@ def fits(sounds: list[str], budget: int) -> None:
         goal.write_text(json.dumps(table, indent=1))
 
 
+def spectrogram(clip: np.ndarray, seconds: float, width: int = 900, height: int = 220) -> np.ndarray:
+    """Colours (height, width, 3) from 20 Hz to 16 kHz on a log scale over `seconds`, 70 dB from black to white. The clip
+    is made as loud as all others first."""
+    mono = clip.mean(axis=1)
+    mono = mono * (0.05 / (np.sqrt(np.mean(mono**2)) + 1e-12))
+    size, window = 2048, np.hanning(2048)
+    starts = (np.arange(width) * (seconds * RATE / width)).astype(int)
+    padded = np.pad(mono, (size // 2, int(seconds * RATE) + size))
+    power = np.abs(np.fft.rfft(padded[starts[:, None] + np.arange(size)] * window, axis=1)) ** 2 / (window**2).sum()
+    # the mean power between the edges of each row, also where a row is narrower than a bin
+    edges = np.geomspace(20, 16000, height + 1) * size / RATE
+    total = np.pad(np.cumsum(power, axis=1), ((0, 0), (1, 0)))
+    rows = np.stack([np.diff(np.interp(edges, np.arange(total.shape[1]) - 0.5, column)) for column in total], axis=1) / np.diff(edges)[:, None]
+    level = np.clip((10 * np.log10(rows + 1e-20) + 72) / 70, 0, 1)
+    colours = [(0, 0, 0), (60, 10, 100), (180, 40, 80), (245, 130, 20), (255, 255, 200)]
+    picture = np.stack([np.interp(level, np.linspace(0, 1, len(colours)), channel) for channel in zip(*colours)], axis=2)
+    return picture[::-1].astype(np.uint8)
+
+
+def look(sounds: list[str], old: str | None) -> None:
+    """Spectrograms one below the other, all with the same time and frequency axes and level range."""
+    engine = version(old)
+    for sound in sounds:
+        with Renderer(engine) as renderer:
+            rows = [(f"engine {old or 'now'}, seed {seed}", renderer.render(sound, SETTINGS[sound]["fixed"], seed=seed)) for seed in SEEDS[:3]]
+        rows += [(f"{recording.user} {recording.id}", clips(recording)[0]) for recording in spread_out(recordings(sound))]
+        seconds = max(len(clip) for _, clip in rows) / RATE
+        pictures, texts, top = [], [], 0
+        for name, clip in rows:
+            picture = spectrogram(clip, seconds)
+            height, width, _ = picture.shape
+            pictures += [np.zeros((24, width, 3), np.uint8), picture]
+            label = "".join(c for c in name if c.isalnum() or c in " _-")
+            texts.append(f"drawtext=text='{label}':x=60:y={top + 4}:fontsize=16:fontcolor=white")
+            top += 24
+            for hz in (100, 1000, 10000):
+                y = top + round(height * (1 - np.log(hz / 20) / np.log(800)))
+                texts += [f"drawbox=x=50:y={y}:w=8:h=1:color=white", f"drawtext=text='{hz}':x=4:y={y - 7}:fontsize=13:fontcolor=white"]
+            top += height
+        for second in range(int(seconds) + 1):
+            texts.append(f"drawtext=text='{second}s':x={60 + round(second / seconds * width)}:y={top + 4}:fontsize=13:fontcolor=white")
+        image = np.pad(np.concatenate(pictures), ((0, 24), (60, 20), (0, 0)))
+        goal = CACHE / "look" / f"{sound}.png"
+        goal.parent.mkdir(parents=True, exist_ok=True)
+        command = ["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{image.shape[1]}x{image.shape[0]}", "-i", "-"]
+        subprocess.run([*command, "-vf", ",".join(texts), "-frames:v", "1", "-y", str(goal)], input=image.tobytes(), check=True)
+        print(goal)
+
+
 def page(sounds: list[str], old: str | None, host: str) -> None:
     entries = []
     for sound in sounds:
@@ -263,7 +313,7 @@ def prove() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("task", choices=["score", "fit", "page", "round", "prove"])
+    parser.add_argument("task", choices=["score", "fit", "page", "look", "round", "prove"])
     parser.add_argument("what", nargs="*", help="sounds, or the list for a quick round")
     parser.add_argument("--old", metavar="commit")
     parser.add_argument("--budget", type=int, default=300, help="tries per recording for fit")
@@ -277,6 +327,8 @@ if __name__ == "__main__":
             fits(chosen, given.budget)
         case "page":
             page(chosen, given.old, given.host)
+        case "look":
+            look(chosen, given.old)
         case "round":
             ask(Path(given.what[0]), given.host)
         case "prove":

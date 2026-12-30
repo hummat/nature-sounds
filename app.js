@@ -16,8 +16,8 @@ const SECTIONS = {
   ]],
   fire: ["Fire", [["campfire", "Campfire"]]],
   birds: ["Birds", [ // by name
-    ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["cuckoo", "Cuckoo"],
-    ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["raven", "Raven"],
+    ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["crane", "Cranes"], ["cuckoo", "Cuckoo"], ["curlew", "Curlew"],
+    ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["nightjar", "Nightjar"], ["raven", "Raven"],
     ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"], ["deer", "Red deer"], ["seals", "Grey seals"]]],
