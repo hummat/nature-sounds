@@ -555,7 +555,7 @@ class Strike {
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: -4, swell: 0, breakers: 0, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
+  original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -7, bees: -21.5, whales: 3.5,
 };
@@ -2108,10 +2108,15 @@ class Engine {
       const start = uniform(-0.8, 0.8);
       // a steady beat with small deviations
       kind.wait = clamp(1 + 0.08 * kind.beat + 0.07 * gauss(), 0.75, 1.3);
+      const height = (0.5 + 0.5 * tide) * uniform(0.7, 1) * size;
+      // The crest closes over its tube of air piece by piece: when (s after it tips over), the pitch at which each plume of air
+      // rings (lower from a bigger wave) and how strongly.
+      const thuds = [[0.15, 1], [uniform(0.35, 0.9), uniform(0.4, 0.9)], [uniform(1, 1.8), uniform(0.25, 0.7)]]
+        .map(([at, force]) => ({ at, force, pitch: clamp(75 / height, 70, 170) * logUniform([0.75, 1.3]) }));
       kind.breakers.push({
         soft: Math.random() * (swell + breakers) < swell,
         age: 0, up: uniform(1.4, 2), crash: logUniform([0.25, 0.7]), down: logUniform([0.45, 0.9]), foam: logUniform([0.9, 1.9]),
-        height: (0.5 + 0.5 * tide) * uniform(0.7, 1) * size, pan: start, travel: uniform(-0.12, 0.12),
+        height, thuds, pan: start, travel: uniform(-0.12, 0.12), run: uniform(2, 3.2) * Math.sqrt(height), // s for the broken water to cross the surf zone
         tilt: uniform(-3, 1), wash: uniform(-10, -5), flutter: new Flutter(kind.quick, this.dt),
       });
     }
@@ -2136,6 +2141,8 @@ class Engine {
       const body = 0.4 * clamp(w.age / w.up, 0, 1) ** 2 * (1 - hit) + hit * Math.exp(-Math.max(0, after - w.crash) / w.down);
       this.add(kind, h, h, loud - 2 + 20 * Math.log10(body + 1e-3), w.tilt - 3 + 7 * hit, pan, flutter);
       if (after <= 0) continue;
+      // a gentle wave only spills: little trapped air, which booms softly
+      this.depth(w, after, 0.5 * body, 0.25, 0.15, loud - 2, pan, flutter);
       // water running back
       const wash = hit * Math.exp(-after / w.foam);
       this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + 20 * Math.log10(wash + 1e-3), w.tilt + 4, 0.7 * pan, flutter, 250 + 400 * after);
@@ -2150,19 +2157,41 @@ class Engine {
     this.scatter(kind.gurgle, 30 * Math.sqrt(wash) * late, 0.027 * level * Math.sqrt(wash) * late, 0.7 * pan, 0.5, 0.5);
   }
 
-  /** One wave in clear stages: dark build-up, thump, bright crash, then water hissing back down the beach. */
+  /**
+   * The depth of one wave, which comes and goes with it. The air that the crest traps booms as each plume of it closes
+   * (Loewen and Melville 1994: 60 to 300 Hz), with a weaker ring an octave up, which small speakers can play. The broken water
+   * rumbles as long as its front (`front`, 0 to 1) runs up the beach. `force` is how much air is trapped, `attack` how
+   * fast a plume closes (s).
+   */
+  depth(w, after, front, force, attack, loud, pan, flutter) {
+    const power = w.height * 10 ** (loud / 10);
+    for (const thud of w.thuds) {
+      const t = after - thud.at, ring = t > 0 ? force * thud.force * Math.min(1, t / attack) * Math.exp(-t / (0.2 + 0.25 * w.height)) : 0;
+      if (ring < 0.02) continue;
+      const mid = Math.log(thud.pitch);
+      this.paint((x) => (Math.exp(-(((x - mid) / 0.35) ** 2)) + 0.5 * Math.exp(-(((x - mid - Math.LN2) / 0.35) ** 2))) / (0.05 * thud.pitch), 0.9 * ring * ring * power, 0.5 * pan);
+    }
+    if (front < 0.02) return;
+    const pitch = w.thuds[0].pitch, mid = Math.log(pitch);
+    this.paint((x) => Math.exp(-(((x - mid) / 0.8) ** 2)) / (0.078 * pitch), 0.5 * front * front * power * 10 ** (flutter[4] / 10), 0.6 * pan);
+  }
+
+  /** One wave in clear stages: dark build-up, deep booms as it plunges, crash, then water hissing back down the beach. */
   breaker(kind, w, hit, after, loud, pan, flutter) {
     const h = w.height, db = (x) => 20 * Math.log10(x + 1e-3);
     const rising = 0.35 * clamp(w.age / w.up, 0, 1) ** 3 * (1 - hit);
     this.add(kind, h, h, loud - 2 + db(rising), -14, pan, flutter);
     if (after <= 0) return;
     const crash = hit * Math.exp(-Math.max(0, after - w.crash) / (0.8 * w.down));
-    const thump = hit * Math.exp(-Math.max(0, after - 0.5 * w.crash) / 0.35);
+    // the front of broken water roars on while it runs up the beach, and fades when it gets there
+    const front = hit * (after < w.run ? 1 - (0.35 * after) / w.run : 0.65 * Math.exp((w.run - after) / 0.7));
     const back = hit * Math.exp(-after / w.foam);
-    this.add(kind, h, h, loud - 1 + db(crash), w.tilt + 3, pan, flutter);
+    this.add(kind, h, h, loud - 1 + db(Math.max(crash, 0.45 * front)), w.tilt, pan, flutter);
     this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + db(back), w.tilt + 2, 0.7 * pan, flutter, 300 + 400 * after);
     this.bubble(kind, back, after, 10 ** (loud / 20), pan, 1);
-    this.paint((x) => Math.exp(-(((x - Math.log(110)) / 0.7) ** 2)) / 6, 0.6 * h * thump * thump * 10 ** (loud / 10), 0.5 * pan);
+    // only a big wave curls over far enough to trap much air
+    const plunge = 0.3 + 0.7 * smoothstep(clamp((h - 0.45) / 0.4, 0, 1));
+    this.depth(w, after, front, plunge, 0.05, loud, pan, flutter);
   }
 
   /**
