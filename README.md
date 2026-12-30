@@ -99,6 +99,8 @@ uv run compare/compare.py page thunder     # listen to recordings and the app si
 
 To add a recording, put its Freesound number, or its address and page for other sites, and its clean parts into `compare/recordings.json`. Rumble below a bird's voice is cut from its recordings (`LOWEST` in `compare/sounds.py`).
 
+Where a sound comes from is heard through the shape of the outer ears, and a stranger's ears suit some listeners better than others. `uv run compare/ears.py --host 0.0.0.0` opens a short test for a phone with headphones: tap where each sound comes from. It tries five measured heads and the sphere the app uses now, takes about 3 minutes and keeps the answers in `compare/ears.jsonl`. `uv run compare/ears.py result` prints how often each head was right. The heads are in `heads.json`; `make` builds that file from the measurements and `check` shows how close it comes to them.
+
 ### Adding a bird
 
 A bird that sings in phrases needs no new code:
@@ -126,6 +128,8 @@ The code is under the [MIT license](LICENSE), so you can use it in your own proj
 The recordings below belong to the people who made them, and some may only be used non-commercially. None of their audio is in the app or in this repository, only measurements: how loud each pitch is, how gusts come and go, and how the pitch and loudness of some calls change.
 
 ## References
+
+The heads in `heads.json` come from the [HUTUBS HRTF database](https://doi.org/10.14279/depositonce-8487) by Fabian Brinkmann and others (TU Berlin), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): subjects 1 (the FABIAN dummy head), 14, 25, 54 and 78. The file holds them with the average over all directions taken out, smoothed and at fewer directions and pitches.
 
 The physics behind the sounds:
 

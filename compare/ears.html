@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ear test - Nature sounds</title>
+<link rel="icon" href="data:,">
+<script>
+  document.documentElement.dataset.theme = (() => { try { return localStorage.getItem("look"); } catch { return null; } })() ?? (matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night");
+</script>
+<style>
+@font-face { font-family: "National Park"; src: url(/*FONT*/) format("woff2"); font-weight: 200 800; font-display: block; }
+:root {
+  --ground: #0d1a20; --field: #14252c; --line: #2a4049; --text: #e2e9e3; --quiet: #9fb3b1; --main: #f1dfb6; --on-main: #1b1a12; color-scheme: dark;
+}
+[data-theme=day] {
+  --ground: #dbe6e4; --field: #ecf3f1; --line: #a9bdba; --text: #17282a; --quiet: #48605f; --main: #1d4742; --on-main: #f4f8f5; color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { background: var(--ground); }
+body { margin: 0; color: var(--text); font: 400 1rem/1.45 "National Park", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+h1, h2, p { margin: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+main { display: flex; flex-direction: column; gap: .75rem; max-width: 30rem; margin: 0 auto; padding: .75rem .75rem calc(.75rem + env(safe-area-inset-bottom)); text-align: center; }
+h1 { font-size: 1.25rem; }
+h2 { font-size: 1.5rem; line-height: 1.2; }
+button { font: inherit; font-weight: 600; min-height: 3.5rem; padding: 0 1rem; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: .5rem; cursor: pointer; touch-action: manipulation; user-select: none; }
+button:disabled { opacity: .45; cursor: default; }
+.primary { background: var(--main); border-color: var(--main); color: var(--on-main); }
+.quiet { color: var(--quiet); }
+#say { min-height: 3em; font-size: 1.125rem; }
+progress { width: 100%; height: .4rem; accent-color: var(--main); }
+#circle { position: relative; width: 100%; aspect-ratio: 1; container-type: inline-size; }
+#circle::before { content: ""; position: absolute; inset: 11%; border: 2px solid var(--line); border-radius: 50%; }
+#circle svg { position: absolute; left: 35%; top: 35%; width: 30%; height: 30%; fill: var(--field); stroke: var(--quiet); stroke-width: 2; }
+#circle button { position: absolute; width: 21%; aspect-ratio: 1; min-height: 0; padding: 0; transform: translate(-50%, -50%); border-width: 2px; border-radius: 50%; font-size: 4.2cqi; line-height: 1.1; }
+#circle button:active:enabled { background: var(--main); border-color: var(--main); color: var(--on-main); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .5rem .25rem; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+td:not(:first-child) { white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ear test</h1>
+  <p class="quiet" id="count"></p>
+  <progress id="bar" aria-label="Progress"></progress>
+  <p id="say" role="status"></p>
+  <button type="button" id="start" class="primary">Start</button>
+  <div id="circle" hidden>
+    <svg viewBox="0 0 100 100" role="img" aria-label="A head seen from above, nose to the front">
+      <path d="M42 24 50 8 58 24"/><ellipse cx="18" cy="52" rx="7" ry="13"/><ellipse cx="82" cy="52" rx="7" ry="13"/><ellipse cx="50" cy="52" rx="30" ry="33"/>
+    </svg>
+  </div>
+  <div class="pair" id="controls" hidden>
+    <button type="button" id="replay">Replay</button>
+    <button type="button" id="pause">Pause</button>
+  </div>
+  <section id="done" hidden>
+    <table>
+      <thead><tr><th>Head</th><th>Right</th><th>Front-back swaps</th><th>Mean miss</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+let state = /*STATE*/{};
+const DIRECTIONS = ["front", "front right", "right", "back right", "back", "back left", "left", "front left"];
+const $ = id => document.getElementById(id);
+const player = new Audio();
+let phase = "start", resume; // then "practice", "trial", "paused", "done"; `resume` is what a pause goes back to
+let side = Math.random() < 0.5 ? "left" : "right", replays = 0, busy = false, began = 0;
+
+function play() {
+  began = performance.now();
+  player.src = `clips/${phase === "practice" ? side : state.done}.wav`;
+  player.play().catch(error => { if (error.name !== "AbortError") $("say").textContent = `The sound does not play: ${error.message}. Press Replay.`; });
+}
+function show(text) {
+  const done = phase === "done";
+  $("say").textContent = text;
+  $("count").textContent = phase === "practice" ? "Practice, not counted" : done ? `All ${state.total} answered` : `${Math.min(state.done + 1, state.total)} of ${state.total}`;
+  $("bar").max = state.total; $("bar").value = state.done;
+  $("start").hidden = phase !== "start" && phase !== "paused";
+  $("start").textContent = phase === "paused" ? "Resume" : state.done ? "Continue" : "Start";
+  $("circle").hidden = $("controls").hidden = phase === "start" || done;
+  for (const button of $("circle").querySelectorAll("button")) button.disabled = phase === "paused";
+  $("replay").disabled = $("pause").disabled = phase === "paused";
+  $("done").hidden = !done;
+  if (!done) return;
+  $("rows").replaceChildren(...state.result.toSorted((a, b) => b.right - a.right || a.swaps - b.swaps).map(row => {
+    const line = document.createElement("tr");
+    for (const value of [row.head, `${row.right} of ${row.answered}`, `${row.swaps} of ${row.front_back}`, `${row.off}°`]) line.append(Object.assign(document.createElement("td"), { textContent: value }));
+    return line;
+  }));
+}
+function next() {
+  phase = "trial"; replays = 0;
+  show("Where does it come from?");
+  play();
+}
+async function tap(azimuth) {
+  // a second tap right after the first one would answer a sound that has not been heard
+  if (busy || phase === "paused" || performance.now() - began < 400) return;
+  if (phase === "practice") {
+    const right = azimuth > 0 && azimuth < 180, left = azimuth > 180;
+    if (side === "right" ? right : left) return next();
+    const swapped = side === "right" ? left : right;
+    show(swapped ? `That one came from the ${side}. Check that left and right of the headphones are not swapped. Now try this one.` : "That one came from the left or the right. Now try this one.");
+    side = side === "right" ? "left" : "right";
+    return play();
+  }
+  busy = true;
+  try {
+    const reply = await fetch("answer", { method: "POST", body: JSON.stringify({ trial: state.done, azimuth, replays }) });
+    if (!reply.ok) throw new Error(reply.statusText);
+    state = await reply.json();
+    if (state.result) { phase = "done"; player.pause(); show("Done, thanks."); } else next();
+  } catch {
+    show("That answer was not saved. Check that the program still runs, then tap again.");
+  } finally {
+    busy = false;
+  }
+}
+
+DIRECTIONS.forEach((name, i) => {
+  const angle = i * Math.PI / 4;
+  const button = Object.assign(document.createElement("button"), { type: "button", textContent: name, onclick: () => tap(i * 45) });
+  button.style.left = `${50 + 39 * Math.sin(angle)}%`;
+  button.style.top = `${50 - 39 * Math.cos(angle)}%`;
+  $("circle").append(button);
+});
+$("start").onclick = () => {
+  if (phase === "paused") { phase = resume; show("Where does it come from?"); play(); }
+  else if (state.done) next();
+  else { phase = "practice"; show("A practice sound from one side. Tap where it comes from."); play(); }
+};
+$("replay").onclick = () => { replays++; play(); };
+$("pause").onclick = () => { resume = phase; phase = "paused"; player.pause(); show("Paused."); };
+if (state.result) { phase = "done"; show("Done, thanks."); }
+else show(state.done ? "Your answers so far are saved." : "Put on headphones by cable, L on the left ear. Each sound comes from one of eight directions around you: tap it. About 3 minutes.");
+</script>
+</body>
+</html>
