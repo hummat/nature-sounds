@@ -17,10 +17,10 @@
 
 # Publishing
 
-- A push to `main` publishes the page. The build has no tests, so check locally first.
+- A push to `main` publishes the page if `check.mjs` and `speed.mjs` pass. Neither opens a browser, so look at the page yourself first.
 - `thumbnail.webp` is also the teaser on hummat.com and the preview for shared links. It is loaded from its published address, so replacing the file changes all of them.
 - Don't rename the repository casually: GitHub doesn't redirect Pages addresses, so shared links and installed apps would break.
 
 # Playback checks
 
-After changing sound generation, buffering, or presets, follow [Checking playback on a phone](README.md#checking-playback-on-a-phone). Use `node speed.mjs '<preset>'` for a quick comparison, then test the built page on a real phone: cold start, Evening lake to Summer storm, and playback with the screen off. Record the phone, browser, chunk timings, and any audible gaps or `GAP` lines. If no phone is available, report what remains unverified. The Node estimate does not substitute for listening on the phone.
+After changing sound generation, buffering, or presets, follow [Checking playback on a phone](README.md#checking-playback-on-a-phone). Use `node speed.mjs --old <folder with the version before>` for a comparison, then test the built page on a real phone: cold start, Evening lake to Summer storm, and playback with the screen off. Record the phone, browser, chunk timings, and any audible gaps or `GAP` lines. If no phone is available, report what remains unverified. The Node estimate does not substitute for listening on the phone.

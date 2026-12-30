@@ -3,19 +3,38 @@ name: Publish
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-concurrency:
-  group: pages
+concurrency: # one after the other, or an older page could replace a newer one
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
 
 jobs:
-  publish:
+  check:
     runs-on: ubuntu-latest
+    env:
+      OLD: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: node build.mjs
+      - run: node check.mjs
+      - name: Check the speed, if possible against the version before
+        run: |
+          if git worktree add --detach ../old "$OLD"; then node speed.mjs --old ../old; else node speed.mjs; fi
+
+  publish:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
