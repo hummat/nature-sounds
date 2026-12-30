@@ -24,11 +24,10 @@ REFS = {
     # in the shares that give the spectrum this sound has had from the start
     "wind": {724100: 0.35, 84735: 0.21, 463562: 0.19, 454092: 0.14, 215414: 0.11},
     "waves": dict.fromkeys([705548, 197714, 510236], 1),
-    "rain": dict.fromkeys([169031, 416227, 825592], 1),
 }
 # These winds are gustier than the sound has always been: the strength of its flutter is scaled back to what it was.
 FLUTTER = {"wind": 0.45}
-SMOOTH = {"wind": 3.0, "waves": 1.0, "rain": 3.0}  # seconds
+SMOOTH = {"wind": 3.0, "waves": 1.0}  # seconds
 
 WIN = np.sqrt(np.hanning(N + 1)[:-1]).astype(np.float32)
 FREQ = np.fft.rfftfreq(N, 1 / SR)
