@@ -1,7 +1,7 @@
 // Endless wind, waves, rain, thunder and animals, synthesised from random numbers.
 //
-// Every 512 samples the engine sums the left/right power of all active sources per frequency bin, draws
-// random numbers with exactly that stereo covariance and transforms them to audio. `model` holds the
+// Every 512 samples the engine sums the left/right power of all active sources at about 100 frequencies. For every
+// second sum it draws random numbers with that stereo covariance and transforms them to audio. `model` holds the
 // spectra (dB, by intensity and band), band fluctuations and stereo coherence measured from recordings.
 const N = 2048, HOP = 512, HALF = N / 2, BANDS = 32, LEVELS = 10, COMPS = 6, MODS = 12;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -332,14 +332,39 @@ const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
 /** Air, friction or a rough throat: random loudness changes, too fast to follow, up to `width` Hz. */
 class Breath {
   constructor(rate, width) {
-    this.follow = 1 - Math.exp((-2 * Math.PI * width) / rate);
+    this.skip = width < 600 ? 4 : 1; // slow changes need fewer random numbers, with straight lines in between
+    this.follow = 1 - Math.exp((-2 * Math.PI * width * this.skip) / rate);
     this.scale = Math.sqrt((4 - 2 * this.follow) / this.follow);
     this.first = this.low = 0;
+    this.out = new Float32Array(HOP);
   }
+  /** One value for each sample of the next block. */
   next() {
-    this.first += this.follow * (gauss() - this.first);
-    return (this.low += this.follow * (this.first - this.low)) * this.scale;
+    const { skip, follow, scale, out } = this;
+    let { first, low } = this;
+    for (let i = 0; i < HOP;) {
+      let value = low * scale;
+      first += follow * (gauss() - first);
+      low += follow * (first - low);
+      const slope = (low * scale - value) / skip;
+      for (const until = i + skip; i < until; i++) out[i] = value += slope;
+    }
+    this.first = first;
+    this.low = low;
+    return out;
   }
+}
+
+/** Sum of overtones, the first one at the angle `turns`, with the loudness `levels` (Clenshaw's method: only two sines for any number). */
+function overtones(levels, turns) {
+  const twice = 2 * sine(turns + 0.25);
+  let a = 0, b = 0;
+  for (let n = levels.length - 1; n >= 0; n--) {
+    const next = levels[n] + twice * a - b;
+    b = a;
+    a = next;
+  }
+  return a * sine(turns);
 }
 
 /**
@@ -357,39 +382,46 @@ class Note {
   }
   /** Add one block to `block`; returns false once the note is over. */
   play(block, rate) {
-    let step = 0, first = 0;
+    let i = 0;
     if (this.wait > 0) {
-      first = Math.min(block.length, Math.ceil(this.wait * rate));
-      this.wait -= first / rate;
+      i = Math.min(block.length, Math.ceil(this.wait * rate));
+      this.wait -= i / rate;
     }
     this.breath ??= new Breath(rate, this.rough[1]);
     if (this.alive) this.waver ??= [0.07, 0.05, 0.09].map((seconds) => new Smooth(seconds, 16 / rate));
-    let color = this.overtone;
-    for (let i = first; i < block.length; i++) {
+    const breath = this.breath.next(), rough = this.rough[0], end = Math.ceil(this.length * rate);
+    while (i < block.length) {
+      if (this.age >= end) return false;
       const t = this.age / rate, u = t / this.length;
-      if (u >= 1) return false;
-      if (step === 0 || (i & 15) === 0) {
-        this.beat += (2 * Math.PI * this.throb[1] * uniform(0.3, 1.7) * 16) / rate;
-        const dip = this.throb[0] * (0.5 + 0.5 * Math.cos(this.beat)) * (1 - 0.7 * u);
-        const bend = this.glide * u + this.arch * 4 * u * (1 - u) + this.trill[0] * Math.sin(2 * Math.PI * this.trill[1] * t) - 1.3 * dip;
-        const [pitch, loud, tone] = this.waver?.map((w) => clamp(w.next(), -2, 2)) ?? [0, 0, 0];
-        step = (this.pitch * 2 ** ((bend + this.alive * pitch) / 12)) / rate;
-        this.level = this.loud * (1 - dip) * (1 + 1.2 * this.alive * loud);
-        color = this.overtone * (1 + 3 * this.alive * tone);
-      }
-      const edge = smoothstep(Math.min(1, t / this.attack)) * smoothstep(Math.min(1, (this.length - t) / this.release));
-      this.phase += step;
+      this.beat += (2 * Math.PI * this.throb[1] * uniform(0.3, 1.7) * 16) / rate;
+      const dip = this.throb[0] * (0.5 + 0.5 * Math.cos(this.beat)) * (1 - 0.7 * u);
+      const bend = this.glide * u + this.arch * 4 * u * (1 - u) + this.trill[0] * Math.sin(2 * Math.PI * this.trill[1] * t) - 1.3 * dip;
+      const [pitch, loud, tone] = this.waver?.map((w) => clamp(w.next(), -2, 2)) ?? [0, 0, 0];
+      const step = (this.pitch * 2 ** ((bend + this.alive * pitch) / 12)) / rate, level = this.loud * (1 - dip) * (1 + 1.2 * this.alive * loud);
+      const color = this.overtone * (1 + 3 * this.alive * tone), third = 0.35 * color;
+      const size = Math.min(16, block.length - i, end - this.age), until = i + size, slope = (this.edge(t + size / rate) - this.edge(t)) / size;
+      let edge = this.edge(t), { phase } = this;
       if (this.scrape && t < 0.01) { // friction as the wings catch
-        this.low += 0.45 * (gauss() - this.low);
-        block[i] += this.loud * this.scrape * this.low * Math.min(1, t / 0.0006) * Math.exp(-t / 0.0018);
+        for (let k = 0; k < size; k++) {
+          const late = t + k / rate;
+          this.low += 0.45 * (gauss() - this.low);
+          block[i + k] += this.loud * this.scrape * this.low * Math.min(1, late / 0.0006) * Math.exp(-late / 0.0018);
+        }
       }
-      // more air than voice at both ends
-      const air = 1 + this.rough[0] * (2 - edge) * this.breath.next();
-      block[i] += this.level * edge * air * (sine(this.phase) + color * (sine(2 * this.phase) + 0.35 * sine(3 * this.phase)));
-      this.age++;
+      for (; i < until; i++) {
+        phase += step;
+        const s = sine(phase);
+        // more air than voice at both ends; the overtones follow from the first sine and cosine
+        block[i] += level * edge * (1 + rough * (2 - edge) * breath[i]) * s * (1 + 2 * color * sine(phase + 0.25) + third * (3 - 4 * s * s));
+        edge += slope;
+      }
+      this.phase = phase;
+      this.age += size;
     }
     return true;
   }
+  /** Soft start and end, from 0 to 1. */
+  edge(t) { return smoothstep(Math.min(1, t / this.attack)) * smoothstep(clamp((this.length - t) / this.release, 0, 1)); }
 }
 
 /**
@@ -416,6 +448,7 @@ class Call {
       this.wait -= first / rate;
     }
     const { pitch, level, last, partials, growl } = this, whirl = this.air[2] / rate, waves = this.waver.map((w, n) => partials[n] * 10 ** ((n ? 3 : 1) * clamp(w.next(), -2, 1.5) / 20));
+    const breath = this.breath.next(), wind = this.wind.next(), rough = this.rough[0], air = this.air[0];
     for (let i = first; i < block.length;) {
       const t = this.age / rate, u = (this.u = t / this.length);
       if (u >= 1) return false;
@@ -424,18 +457,19 @@ class Call {
       this.beat += (growl[1] * uniform(0.4, 1.6) * 16) / rate;
       const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, 20 * u, 14 * (1 - u)));
       const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16;
-      for (; i < until; i++, this.age++) {
-        const p = (this.phase += step);
-        this.now += slope;
-        let v = 0;
-        for (let n = 0; n < waves.length; n++) v += waves[n] * sine((n + 1) * p);
-        block[i] += this.now * (v * (1 + this.rough[0] * this.breath.next()) + this.air[0] * this.wind.next() * sine((this.turn += whirl)));
+      let { now, phase, turn } = this;
+      this.age += until - i;
+      for (; i < until; i++) {
+        now += slope;
+        block[i] += now * (overtones(waves, (phase += step)) * (1 + rough * breath[i]) + air * wind[i] * sine((turn += whirl)));
       }
+      Object.assign(this, { now, phase, turn });
     }
     return true;
   }
 }
 
+const RINGING = new Float32Array(HOP); // room for all Knocks to work in
 /**
  * Knocks that ring at the pitches `modes` ([Hz, loudness, seconds]); `strikes` holds the time and loudness of each.
  * `click` is the noise of the contact itself, `rough` as in Note, `loose` how much pitch and balance differ between strikes.
@@ -450,8 +484,9 @@ class Knocks {
     this.breath ??= new Breath(rate, this.rough[1]);
     this.age ??= -Math.round(this.wait * rate); // in samples, like `since` and `longest`
     this.longest ??= 7 * rate * Math.max(...modes.map((m) => m.fade));
-    const rise = Math.exp(-1 / rate / this.attack), snap = Math.exp(-1 / rate / 0.0012);
-    for (let i = 0; i < block.length; i++, this.age++, this.since++) {
+    const rise = Math.exp(-1 / rate / this.attack), snap = Math.exp(-1 / rate / 0.0012), rough = this.rough[0];
+    let breath;
+    for (let i = 0; i < block.length;) { // from one strike to the next
       if (this.next < strikes.length && this.age >= strikes[this.next].at * rate) {
         this.hit = this.loud * strikes[this.next++].loud;
         this.since = 0;
@@ -464,28 +499,39 @@ class Knocks {
           m.y = m.loud * uniform(1 - 5 * this.loose, 1 + 5 * this.loose);
         }
       }
-      if (this.since > this.longest) {
-        if (this.next >= strikes.length) return false;
-        const skip = Math.min(block.length - i, Math.ceil(strikes[this.next].at * rate - this.age)) - 1;
-        i += skip;
-        this.age += skip;
-        continue;
-      }
-      let v = 0;
-      for (let n = 0; n < modes.length; n++) {
-        const m = modes[n], x = m.x;
-        v += x;
-        m.x = x * m.cos + m.y * m.sin;
-        m.y = m.y * m.cos - x * m.sin;
-      }
-      v *= (1 - this.late) * (1 + (this.rough[0] && this.rough[0] * this.breath.next()));
-      this.late *= rise;
-      if (this.click && this.contact > 0.001) {
-        this.low += 0.35 * (gauss() - this.low); // bright, but not hissing
-        v += this.click * this.low * this.contact;
-        this.contact *= snap;
-      }
-      block[i] += this.hit * v;
+      const more = this.next < strikes.length, until = more ? Math.min(block.length, i + Math.max(1, Math.ceil(strikes[this.next].at * rate - this.age))) : block.length, size = until - i;
+      if (this.since <= this.longest) {
+        RINGING.fill(0, i, until);
+        for (const m of modes) {
+          if (this.since > 7 * rate * m.fade) continue; // short ones are over long before the others
+          const { cos, sin } = m;
+          let { x, y } = m;
+          for (let k = i; k < until; k++) {
+            RINGING[k] += x;
+            const before = x;
+            x = before * cos + y * sin;
+            y = y * cos - before * sin;
+          }
+          m.x = x;
+          m.y = y;
+        }
+        if (rough) breath ??= this.breath.next();
+        const { hit } = this;
+        let { late } = this;
+        for (let k = i; k < until; k++) {
+          block[k] += hit * RINGING[k] * (1 - late) * (rough ? 1 + rough * breath[k] : 1);
+          late *= rise;
+        }
+        this.late = late;
+        for (let k = i; this.click && this.contact > 0.001 && k < until; k++) {
+          this.low += 0.35 * (gauss() - this.low); // bright, but not hissing
+          block[k] += hit * this.click * this.low * this.contact;
+          this.contact *= snap;
+        }
+      } else if (!more) return false;
+      i = until;
+      this.age += size;
+      this.since += size;
     }
     return this.next < strikes.length || this.since < this.longest;
   }
@@ -505,8 +551,7 @@ class Howl {
       this.now = this.partials.map(() => 0);
       this.breath = new Breath(rate, 70);
     }
-    if (this.wait > block.length / rate) { this.wait -= block.length / rate; return true; }
-    const [slow, fast, ...levels] = this.waver.map((w) => w.next()), from = this.now;
+    const breath = this.breath.next(), [slow, fast, ...levels] = this.waver.map((w) => w.next()), from = this.now;
     this.now = levels.map((x, n) => this.partials[n] * 10 ** (((n ? 5 : 2.5) * clamp(x, -2, 1.5)) / 20));
     const now = from.map(() => 0), sway = 0.25 * slow + 0.08 * fast, before = this.sway ?? sway;
     this.sway = sway;
@@ -525,10 +570,7 @@ class Howl {
         const voice = this.loud * smoothstep(Math.min(1, t / this.attack)) * smoothstep(Math.min(1, (1 - u) / 0.3));
         for (let n = 0; n < now.length; n++) now[n] = voice * (from[n] + (this.now[n] - from[n]) * share);
       }
-      const p = (this.phase += step);
-      let v = 0;
-      for (let n = 0; n < now.length; n++) v += now[n] * sine((n + 1) * p);
-      block[i] += v * (1 + unsteady * this.breath.next());
+      block[i] += overtones(now, (this.phase += step)) * (1 + unsteady * breath[i]);
     }
     return true;
   }
@@ -542,7 +584,8 @@ class Howl {
 class Woods {
   constructor(rate, seconds = 0.6, near = 9, far = 14) {
     const size = 2 ** Math.ceil(Math.log2((seconds * rate) / 2 + HOP));
-    Object.assign(this, { data: new Float32Array(size), first: new Float32Array(size), mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
+    // everything is stored twice in a row, so that no reading has to wrap around
+    Object.assign(this, { data: new Float32Array(2 * size), first: new Float32Array(2 * size), size, mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
     this.wet = new Float32Array(HOP / 2);
     this.last = [0, 0];
     const echoes = (count, time) => {
@@ -551,42 +594,46 @@ class Woods {
         return { delay: Math.round((t * rate) / 2), loud: 10 ** ((-2.2 * t) / seconds) * (Math.random() < 0.5 ? -1 : 1) };
       });
       const energy = Math.sqrt(all.reduce((sum, e) => sum + e.loud ** 2, 0));
-      return all.map((e) => ({ ...e, loud: e.loud / energy }));
+      const even = all.map((e) => ({ ...e, loud: e.loud / energy }));
+      while (even.length % 4) even.push({ delay: 0, loud: 0 }); // `gather` takes four at once
+      return even;
     };
     this.near = echoes(near, () => 0.25 * seconds * Math.random() ** 2.5);
     this.ears = [0, 1].map(() => echoes(far, () => 0.012 + (0.75 * seconds - 0.02) * Math.random() ** 1.6));
   }
   /** Collect the `echoes` of `data` in `wet`. */
   gather(data, echoes) {
-    const { wet, at, mask } = this, size = wet.length;
+    const { wet, at, mask } = this;
     wet.fill(0);
-    for (const { delay, loud } of echoes) {
-      const from = (at - delay + data.length) & mask, until = Math.min(size, data.length - from);
-      for (let i = 0; i < until; i++) wet[i] += loud * data[from + i];
-      for (let i = until; i < size; i++) wet[i] += loud * data[from + i - data.length];
+    for (let n = 0; n < echoes.length; n += 4) {
+      const [{ loud: a }, { loud: b }, { loud: c }, { loud: d }] = [echoes[n], echoes[n + 1], echoes[n + 2], echoes[n + 3]];
+      let p = (at - echoes[n].delay) & mask, q = (at - echoes[n + 1].delay) & mask, r = (at - echoes[n + 2].delay) & mask, s = (at - echoes[n + 3].delay) & mask;
+      for (let i = 0; i < wet.length; i++) wet[i] += a * data[p++] + b * data[q++] + c * data[r++] + d * data[s++];
     }
   }
   /** Echo `input` into both channels, as loud as the input itself. */
   play(input, left, right) {
-    const { data, mask, at, wet, damp } = this, size = wet.length;
+    const { data, first, mask, at, wet, damp } = this, size = wet.length;
     let loudest = 0;
     for (let i = 0; i < size; i++) {
       const before = (this.low += damp * (input[2 * i] - this.low));
       this.low += damp * (input[2 * i + 1] - this.low);
-      data[(at + i) & mask] = 0.5 * (before + this.low);
+      data[at + i] = data[at + this.size + i] = 0.5 * (before + this.low);
       loudest = Math.max(loudest, Math.abs(this.low));
     }
     this.quiet = loudest > 1e-6 ? 0 : this.quiet + 1;
     if (this.quiet > this.tail) { // the last echo is over
-      this.first.fill(0, at, at + size);
+      first.fill(0, at, at + size);
+      first.fill(0, at + this.size, at + this.size + size);
       this.at = (at + size) & mask;
       return;
     }
     this.gather(data, this.near);
-    this.first.set(wet, at);
+    first.set(wet, at);
+    first.set(wet, at + this.size);
     for (let ear = 0; ear < 2; ear++) {
       const out = ear ? right : left;
-      this.gather(this.first, this.ears[ear]);
+      this.gather(first, this.ears[ear]);
       let last = this.last[ear];
       for (let i = 0; i < size; i++) {
         out[2 * i] += 0.5 * (last + wet[i]);
@@ -621,9 +668,6 @@ class Engine {
     this.binFrac = new Float32Array(HALF);
     this.binRoll = new Float32Array(HALF);
     this.binFreq = Float64Array.from({ length: HALF }, (_, k) => (k * sampleRate) / N);
-    this.binTint = new Float64Array(HALF); // tone balance for the `tintedFor` brightness
-    this.tintedFor = NaN;
-    this.echo = new Float64Array(HALF);
     this.held = [new Float32Array(HOP), new Float32Array(HOP)];
     this.heldPeak = 0;
     this.limit = 1;
@@ -634,33 +678,45 @@ class Engine {
       this.binFrac[k] = pos % 1;
       this.binRoll[k] = (1 / (1 + (70 / f) ** 4)) * (f > 14000 ? (14000 / f) ** 4 : 1);
     }
-    this.binWall = this.binFreq.map((f) => 0.5 / (1 + (f / 1500) ** 2) ** 2); // rock swallows high sounds
-    // Spectra are smooth: they're worked out at these bins, about 5% apart, with straight lines in between.
+    // Spectra are smooth: they're worked out and added up at these bins, about 5% apart, with straight lines in between.
     const knots = [1];
     while (knots.at(-1) < HALF - 1) knots.push(Math.min(HALF - 1, knots.at(-1) + Math.max(1, Math.floor(knots.at(-1) / 20))));
     this.knots = Int32Array.from(knots);
     this.knotPitch = Float64Array.from(knots, (k) => Math.log(this.binFreq[k]));
+    this.knotRoll = Float64Array.from(knots, (k) => this.binRoll[k]);
+    this.knotWall = Float64Array.from(knots, (k) => 0.5 / (1 + (this.binFreq[k] / 1500) ** 2) ** 2); // rock swallows high sounds
+    this.knotTint = new Float64Array(knots.length); // tone balance for the `tintedFor` brightness
+    this.tintedFor = NaN;
     this.knotPower = new Float64Array(knots.length);
     this.knotShared = new Float64Array(knots.length);
+    this.echo = new Float64Array(knots.length);
     // sound profiles, only worked out while someone looks at them
     this.watched = false;
     this.profile = Object.fromEntries(Object.keys(this.volume).map((layer) => [layer, new Float32Array(POINTS)]));
     this.tap = undefined; // the profile that the noise being added belongs to
     this.tracks = {}; // the last N samples of layers made without noise shaping
     this.points = Array.from({ length: POINTS }, (_, p) => {
-      const pitch = pointPitch(p), low = (pointPitch(p - 0.5) * N) / sampleRate, high = (pointPitch(p + 0.5) * N) / sampleRate, bin = Math.max(1, Math.floor((pitch * N) / sampleRate));
+      const pitch = pointPitch(p), low = (pointPitch(p - 0.5) * N) / sampleRate, high = (pointPitch(p + 0.5) * N) / sampleRate;
       const knot = clamp(knots.findIndex((k) => k > (pitch * N) / sampleRate), 1, knots.length - 1);
-      return { pitch, low, high, bin, part: Math.max(0, (pitch * N) / sampleRate - bin), knot, share: clamp(((pitch * N) / sampleRate - knots[knot - 1]) / (knots[knot] - knots[knot - 1]), 0, 1), bins: high - low };
+      return { low, high, knot, share: clamp(((pitch * N) / sampleRate - knots[knot - 1]) / (knots[knot] - knots[knot - 1]), 0, 1), bins: high - low };
     });
     this.flashes = []; // lightning since the last look
     this.window = Float32Array.from({ length: N }, (_, i) => Math.sin((Math.PI * i) / N));
-    this.cos = Float64Array.from({ length: HALF }, (_, i) => Math.cos((2 * Math.PI * i) / N));
-    this.sin = Float64Array.from({ length: HALF }, (_, i) => Math.sin((2 * Math.PI * i) / N));
+    this.cos = Float64Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N));
+    this.sin = Float64Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N));
+    const swaps = []; // pairs of places whose bits are in reverse order
+    for (let i = 1, j = 0; i < N; i++) {
+      let bit = N >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) swaps.push(i, j);
+    }
+    this.swaps = Uint16Array.from(swaps);
     this.re = new Float64Array(N);
     this.im = new Float64Array(N);
-    this.ll = new Float64Array(HALF);
-    this.rr = new Float64Array(HALF);
-    this.lr = new Float64Array(HALF);
+    this.ll = new Float64Array(knots.length); // power in the left ear, in the right one, and what both share
+    this.rr = new Float64Array(knots.length);
+    this.lr = new Float64Array(knots.length);
     this.db = new Float64Array(BANDS);
     this.tail = [new Float32Array(2 * N), new Float32Array(2 * N)];
     this.out = [new Float32Array(HOP), new Float32Array(HOP)];
@@ -668,7 +724,7 @@ class Engine {
     for (const [name, stats] of Object.entries(model)) this.kinds[name] = this.prepare(stats);
     this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 13, 20), over: new Float32Array(HOP) };
     this.kinds.storm = {
-      tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false,
+      tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false, near: [0, 1].map(() => new Float32Array(HOP / 8 + 3)),
       waves: shocks(sampleRate / 8), shapes: [], // thunder is so dull that an eighth of the samples will do
     };
     this.setupScene();
@@ -1034,21 +1090,23 @@ class Engine {
         whale.wait = at + logUniform([5, 25]);
       }
     }
-    const [left, right] = this.tail;
+    const [left, right] = this.tail, { block } = kind;
     kind.send.fill(0);
     kind.over.fill(0);
     kind.voices = kind.voices.filter((v) => {
-      kind.block.fill(0);
-      const alive = v.note.play(kind.block, this.rate);
+      if (v.note.wait > this.dt) { v.note.wait -= this.dt; return true; }
+      block.fill(0);
+      const alive = v.note.play(block, this.rate);
       const { path, u } = v.note, pan = path ? path[0] + (path[1] - path[0]) * u : v.pan;
       const angle = ((clamp(pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, gain = Math.SQRT2 * this.volume[v.layer];
-      const l = gain * Math.cos(angle), r = gain * Math.sin(angle), wet = this.volume[v.layer] * v.wet;
+      const l = gain * Math.cos(angle), r = gain * Math.sin(angle), wet = this.volume[v.layer] * v.wet, { send } = v;
       for (let i = 0; i < HOP; i++) {
-        left[i] += kind.block[i] * l;
-        right[i] += kind.block[i] * r;
-        v.send[i] += kind.block[i] * wet;
+        const x = block[i];
+        left[i] += x * l;
+        right[i] += x * r;
+        send[i] += x * wet;
       }
-      if (this.watched) this.track(v.layer, kind.block, this.volume[v.layer]);
+      if (this.watched) this.track(v.layer, block, this.volume[v.layer]);
       return alive;
     });
     kind.woods.play(kind.send, left, right);
@@ -1072,13 +1130,13 @@ class Engine {
     }
     const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4;
     const left = Math.SQRT2 * Math.cos(angle), right = Math.SQRT2 * Math.sin(angle);
-    const { knots, knotPower, knotShared } = this;
+    const { knots, knotPower, knotShared, knotRoll } = this;
     for (let n = 0; n < knots.length; n++) {
       const b = this.binBand[knots[n]], t = this.binFrac[knots[n]];
-      knotPower[n] = Math.exp((this.db[b] * (1 - t) + this.db[b + 1] * t) * 0.2302585);
+      knotPower[n] = knotRoll[n] * Math.exp((this.db[b] * (1 - t) + this.db[b + 1] * t) * 0.2302585);
       knotShared[n] = left * right * (1 - (1 - kind.coherence[b]) * Math.min(1, width));
     }
-    this.lay(left * left, right * right, this.binRoll, false);
+    this.lay(left * left, right * right);
   }
 
   /** Remember what a layer without noise shaping adds, for its profile. */
@@ -1096,14 +1154,7 @@ class Engine {
       for (let i = 0; i < N; i++) { re[i] = a[i] * window[i]; im[i] = b ? b[i] * window[i] : 0; }
       this.transform();
       pair.forEach((layer, second) => {
-        const sums = (this.sums ??= new Float64Array(HALF + 1)), target = this.profile[layer];
-        for (let k = 1; k < HALF; k++) {
-          const x = second ? im[k] + im[N - k] : re[k] + re[N - k], y = second ? re[N - k] - re[k] : im[k] - im[N - k];
-          sums[k + 1] = sums[k] + (x * x + y * y) / (N * N);
-        }
-        const until = (bin) => { const k = Math.min(HALF - 1, Math.floor(bin + 0.5)); return sums[k] + (sums[k + 1] - sums[k]) * (bin + 0.5 - k); };
-        this.points.forEach(({ low, high }, p) => { target[p] = blocks * Math.max(0, until(high) - until(low)); });
-        if (sums[HALF] < 1e-12) delete this.tracks[layer]; // silent again
+        if (this.spectrum(this.profile[layer], second, blocks / (N * N)) < 1e-12 * blocks) delete this.tracks[layer]; // silent again
       });
     }
     Object.values(this.profile).forEach((profile, n) => {
@@ -1113,43 +1164,51 @@ class Engine {
     return out;
   }
 
-  /** Add noise with the power `knotPower` (times `tone` of each bin), of which `knotShared` is the same in both ears. */
-  lay(left, right, tone, echo) {
-    const { knots, knotPower, knotShared, ll, rr, lr, tap } = this;
+  /**
+   * After a transform, write the power of the signal that was in `re` (or in `im`, as the `second` one) at the pitches of a profile
+   * into `target`, times `scale`. `zoom` is how much lower than usual its sample rate is. Returns the whole power.
+   */
+  spectrum(target, second, scale, zoom = 1) {
+    const { re, im } = this, sums = (this.sums ??= new Float64Array(HALF + 1));
+    for (let k = 1; k < HALF; k++) {
+      const x = second ? im[k] + im[N - k] : re[k] + re[N - k], y = second ? re[N - k] - re[k] : im[k] - im[N - k];
+      sums[k + 1] = sums[k] + scale * (x * x + y * y);
+    }
+    const until = (bin) => { const at = Math.min(HALF - 0.5, bin + 0.5), k = Math.min(HALF - 1, Math.floor(at)); return sums[k] + (sums[k + 1] - sums[k]) * (at - k); };
+    this.points.forEach(({ low, high }, p) => { target[p] = Math.max(0, until(zoom * high) - until(zoom * low)); });
+    return sums[HALF];
+  }
+
+  /** Add noise with the power `knotPower`, of which `knotShared` is the same in both ears. */
+  lay(left, right) {
+    const { knotPower, knotShared, ll, rr, lr, tap } = this;
     if (tap) {
       for (let p = 0; p < POINTS; p++) {
-        const { knot, share, bins, bin, part } = this.points[p];
-        tap[p] += 0.5 * (left + right) * bins * (tone[bin] * (1 - part) + tone[bin + 1] * part) * (knotPower[knot - 1] * (1 - share) + knotPower[knot] * share);
+        const { knot, share, bins } = this.points[p];
+        tap[p] += 0.5 * (left + right) * bins * (knotPower[knot - 1] * (1 - share) + knotPower[knot] * share);
       }
     }
-    for (let n = 1; n < knots.length; n++) {
-      const from = knots[n - 1], to = knots[n], shared = knotShared[n - 1];
-      let value = knotPower[n - 1];
-      const slope = (knotPower[n] - value) / (to - from);
-      if (value < 1e-13 && knotPower[n] < 1e-13) continue;
-      for (let k = from; k < to; k++) {
-        const p = value * tone[k];
-        ll[k] += p * left;
-        rr[k] += p * right;
-        lr[k] += p * shared;
-        if (echo) this.echo[k] += p * 0.0567; // steady level equals the direct sound at the decay below
-        value += slope;
-      }
+    for (let n = 0; n < knotPower.length; n++) {
+      const p = knotPower[n];
+      ll[n] += p * left;
+      rr[n] += p * right;
+      lr[n] += p * knotShared[n];
     }
   }
 
   /** Add noise whose power at the pitch x (logarithm of Hz) is `power(x)`; `echo` also sends it to the rock walls. */
   paint(power, gain, pan, echo = false) {
-    const { width, brightness } = this.params, { binFreq, binTint, knotPower, knotPitch } = this;
+    const { width, brightness } = this.params, { knotTint, knotPower, knotPitch } = this;
     if (brightness !== this.tintedFor) {
       this.tintedFor = brightness;
-      for (let k = 1; k < HALF; k++) binTint[k] = this.binRoll[k] * (binFreq[k] / 700) ** brightness;
+      for (let n = 0; n < knotTint.length; n++) knotTint[n] = this.knotRoll[n] * Math.exp(brightness * (knotPitch[n] - Math.log(700)));
     }
     const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4;
     const left = 2 * Math.cos(angle) ** 2, right = 2 * Math.sin(angle) ** 2;
-    for (let n = 0; n < knotPower.length; n++) knotPower[n] = gain * power(knotPitch[n]);
+    for (let n = 0; n < knotPower.length; n++) knotPower[n] = gain * knotTint[n] * power(knotPitch[n]);
+    if (echo) for (let n = 0; n < knotPower.length; n++) this.echo[n] += knotPower[n] * 0.0567; // steady level equals the direct sound at the decay in `mountainWind`
     this.knotShared.fill(Math.sqrt(left * right) * (1 - 0.75 * width));
-    this.lay(left, right, binTint, echo);
+    this.lay(left, right);
   }
 
   /** Wind speed at one place, about 0.5 (calm) to 2 (gale). */
@@ -1171,7 +1230,7 @@ class Engine {
   /** Gaps between rocks: hollow tones whose pitch follows the wind speed, with a long echo. */
   mountainWind(kind, gain, direction, dt) {
     const keep = 1 - 0.0567; // power falls 60 dB in about 2.8 s
-    for (let k = 1; k < HALF; k++) this.echo[k] *= keep;
+    for (let n = 0; n < this.echo.length; n++) this.echo[n] *= keep;
     for (const s of kind.gaps) {
       const v = this.speed(kind, s, direction, dt);
       const pitch = Math.log(s.pitch * v ** 0.6) + 0.03 * s.wobble.next(), second = pitch + Math.log(2.1), low = Math.log(150), high = Math.log(900);
@@ -1182,13 +1241,9 @@ class Engine {
         return tone * (Math.exp(-a * a) + 0.06 * Math.exp(-b * b)) + 0.0144 * between(x, low, high, 1);
       }, gain * v ** 5, s.pan, true);
     }
-    for (let k = 1; k < HALF; k++) {
-      const p = this.echo[k] * this.binWall[k];
-      this.ll[k] += p;
-      this.rr[k] += p;
-      this.lr[k] += p * (1 - this.params.width);
-    }
-    if (this.tap) this.points.forEach(({ bin, bins }, p) => { this.tap[p] += bins * this.echo[bin] * this.binWall[bin]; });
+    for (let n = 0; n < this.echo.length; n++) this.knotPower[n] = this.echo[n] * this.knotWall[n];
+    this.knotShared.fill(1 - this.params.width);
+    this.lay(1, 1);
   }
 
   /** Leaves start moving above a certain speed, keep moving a little after a gust and brush in swishes. */
@@ -1233,10 +1288,12 @@ class Engine {
 
   /** Add the thunder of all strikes on their way. */
   roll(kind, audible) {
-    const { width, brightness } = this.params, [left, right] = this.tail, size = HOP / 8;
+    const { width, brightness } = this.params, [left, right] = this.tail, size = HOP / 8, [nearLeft, nearRight] = kind.near;
+    let rolling = false;
     this.tapInto("thunder");
     kind.strikes = kind.strikes.filter((strike) => {
-      strike.work.next();
+      strike.pause = !strike.pause && strike.wait > 0.6; // while there's time, only work in every other block
+      if (!strike.pause) strike.work.next();
       if (strike.wait > 0) { strike.wait -= this.dt; return true; }
       while (!strike.sound) strike.work.next();
       const { sound: [l, r], at } = strike;
@@ -1244,26 +1301,30 @@ class Engine {
       if (strike.at + 2 >= l.length) return false;
       if (!audible) return true;
       const gain = 1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), same = (gain * (1 + width)) / 2, other = (gain * (1 - width)) / 2;
+      if (!rolling) { nearLeft.fill(0); nearRight.fill(0); }
+      rolling = true;
       let power = 0;
-      for (let k = 0; k < size; k++) {
-        const n = at + k, curve = (x) => { // smooth curve through the samples
-          const a = x[n - 1] ?? 0, b = x[n], c = x[n + 1], d = x[n + 2];
-          return [b, 0.5 * (c - a), a - 2.5 * b + 2 * c - 0.5 * d, 0.5 * (3 * (b - c) + d - a)];
-        };
-        const [l0, l1, l2, l3] = curve(l), [r0, r1, r2, r3] = curve(r);
-        power += l0 * l0 + r0 * r0;
-        for (let i = 0; i < 8; i++) {
-          const t = i / 8, x = l0 + t * (l1 + t * (l2 + t * l3)), y = r0 + t * (r1 + t * (r2 + t * r3));
-          left[8 * k + i] += same * x + other * y;
-          right[8 * k + i] += same * y + other * x;
-        }
+      for (let k = at ? 0 : 1; k < size + 3; k++) { // one sample before and two after are for the curve below
+        const x = l[at + k - 1], y = r[at + k - 1];
+        nearLeft[k] += same * x + other * y;
+        nearRight[k] += same * y + other * x;
+        if (k > 0 && k <= size) power += x * x + y * y;
       }
       if (this.tap) {
-        const n = clamp(Math.round(strike.dull + (0.35 * at) / strike.rate), 0, kind.waves.length - 1), shape = (kind.shapes[n] ??= this.shape(kind.waves[n], strike.rate, 1));
+        const n = clamp(Math.round(strike.dull + (0.35 * at) / strike.rate), 0, kind.waves.length - 1), shape = (kind.shapes[n] ??= this.shape(kind.waves[n], strike.rate));
         for (let p = 0; p < POINTS; p++) this.tap[p] += ((gain * gain * power) / (2 * size)) * shape[p];
       }
       return true;
     });
+    if (rolling) for (const [x, out] of [[nearLeft, left], [nearRight, right]]) {
+      for (let k = 0; k < size; k++) { // smooth curve through the samples
+        const a = x[k], b = x[k + 1], c = x[k + 2], d = x[k + 3], one = 0.5 * (c - a), two = a - 2.5 * b + 2 * c - 0.5 * d, three = 0.5 * (3 * (b - c) + d - a);
+        for (let i = 0; i < 8; i++) {
+          const t = i / 8;
+          out[8 * k + i] += b + t * (one + t * (two + t * three));
+        }
+      }
+    }
   }
 
   wind(kind, dt) {
@@ -1396,18 +1457,12 @@ class Engine {
   }
 
   /** How the energy of `grain` is spread over the pitches of a profile. */
-  shape(grain, rate = this.rate, step = 2) {
-    const shape = new Float32Array(POINTS);
-    this.points.forEach(({ pitch }, p) => {
-      if (pitch > rate / 2) return;
-      let x = 0, y = 0;
-      for (let i = 0; i < grain.length; i += step) { // the drops hold nothing above a quarter of the sample rate
-        const turns = (i * pitch) / rate;
-        x += grain[i] * sine(turns + 0.25);
-        y += grain[i] * sine(turns);
-      }
-      shape[p] = (x * x + y * y) * pitch;
-    });
+  shape(grain, rate = this.rate) {
+    const { re, im } = this, shape = new Float32Array(POINTS);
+    re.fill(0); im.fill(0);
+    for (let i = 0; i < grain.length; i++) re[i & (N - 1)] += grain[i]; // folding what is longer keeps the values at whole bins
+    this.transform();
+    this.spectrum(shape, 0, 1, this.rate / rate);
     const sum = shape.reduce((a, b) => a + b, 0);
     return shape.map((v) => v / sum);
   }
@@ -1425,24 +1480,62 @@ class Engine {
       bank.shape = bank.shape?.map((v, p) => v + (shape[p] - v) / bank.shaped) ?? shape;
       this.spare = false;
     }
+    let energy = 0;
     for (; n > 0; n--) {
       const grain = bank.pick();
       const amp = each * Math.exp(variety * clamp(gauss(), -2, 2));
       const angle = ((clamp((pan + uniform(-spread, spread)) * this.params.width, -1, 1) + 1) * Math.PI) / 4;
       const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
       const start = Math.floor(Math.random() * HOP);
-      if (tap && bank.shape) for (let p = 0; p < POINTS; p++) tap[p] += ((amp * amp) / HOP) * bank.shape[p];
+      energy += amp * amp;
       for (let i = 0; i < grain.length; i++) {
-        left[start + i] += grain[i] * l;
-        right[start + i] += grain[i] * r;
+        const x = grain[i];
+        left[start + i] += x * l;
+        right[start + i] += x * r;
       }
+    }
+    if (tap && bank.shape) for (let p = 0; p < POINTS; p++) tap[p] += (energy / HOP) * bank.shape[p];
+  }
+
+  /**
+   * Turn the collected power into noise. Left is `a` times a random number, right is `b` times the same one plus `c` times another
+   * one: that gives both their power and what they share. The three are worked out at the knots, with straight lines in between.
+   */
+  hiss() {
+    const { ll, rr, lr, re, im, knots, window, tail: [left, right] } = this;
+    re.fill(0); im.fill(0);
+    let a = 0, b = 0, c = 0, silent = true;
+    gauss();
+    let random = state; // from here on through the table in equal steps, which is faster
+    const skip = (state >>> 16) | 1;
+    for (let n = 0, k = 1; n < knots.length; n++) {
+      const some = ll[n] > 0, a1 = some ? Math.sqrt(ll[n] / 2) : 0, b1 = some ? (lr[n] / ll[n]) * a1 : 0, c1 = some ? Math.sqrt(Math.max(0, rr[n] - (lr[n] * lr[n]) / ll[n]) / 2) : 0;
+      const to = knots[n], size = to - k, da = (a1 - a) / size, db = (b1 - b) / size, dc = (c1 - c) / size;
+      if (!some && a === 0) k = to;
+      else silent = false;
+      for (; k < to; k++) {
+        const x = GAUSS[random & 65535], y = GAUSS[(random += skip) & 65535], u = GAUSS[(random += skip) & 65535], v = GAUSS[(random += skip) & 65535];
+        random = (random + skip) & 65535;
+        const lx = a * x, ly = a * y, rx = b * x + c * u, ry = b * y + c * v;
+        re[k] = lx - ry; im[k] = ly + rx;
+        re[N - k] = lx + ry; im[N - k] = rx - ly;
+        a += da; b += db; c += dc;
+      }
+      a = a1; b = b1; c = c1;
+    }
+    ll.fill(0); rr.fill(0); lr.fill(0);
+    if (silent) return;
+    this.transform();
+    for (let i = 0; i < N; i++) {
+      const w = 0.5 * window[i];
+      left[i] += re[i] * w;
+      right[i] += im[i] * w;
     }
   }
 
   /** Compute the next 512 stereo samples into `this.out`. */
   next() {
-    const { ll, rr, lr, re, im, tail, out } = this;
-    ll.fill(0); rr.fill(0); lr.fill(0);
+    const { tail, out } = this;
     this.spare = true;
     for (const track of Object.values(this.tracks)) { track.copyWithin(0, HOP); track.fill(0, N - HOP); }
     const dt = this.dt * this.params.pace;
@@ -1457,45 +1550,40 @@ class Engine {
       if (name === "storm" && this.volume.thunder <= AUDIBLE) kind.heard = false;
       if (layers.some((layer) => this.volume[layer] > AUDIBLE) || (name === "storm" && (this.params.lightning > 0 || kind.strikes.length))) this[name](kind, name === "waves" ? this.dt : dt);
     }
-    re.fill(0); im.fill(0);
-    for (let k = 1; k < HALF; k++) {
-      if (ll[k] <= 0) continue;
-      const a = Math.sqrt(ll[k] / 2), b = lr[k] / ll[k] * a, c = Math.sqrt(Math.max(0, rr[k] - (lr[k] * lr[k]) / ll[k]) / 2);
-      const x = gauss(), y = gauss();
-      const lx = a * x, ly = a * y, rx = b * x + c * gauss(), ry = b * y + c * gauss();
-      re[k] = lx - ry; im[k] = ly + rx;
-      re[N - k] = lx + ry; im[N - k] = rx - ly;
-    }
-    this.transform();
-    for (let i = 0; i < N; i++) {
-      tail[0][i] += 0.5 * re[i] * this.window[i];
-      tail[1][i] += 0.5 * im[i] * this.window[i];
-    }
+    this.pause = !this.pause; // the windows overlap by half, so every other block brings new noise, with the power of both
+    if (this.pause) this.hiss();
     // Limiter: one block of look-ahead, so the gain is already down when a loud drop arrives.
     let peak = 0;
-    for (const channel of tail) for (let i = 0; i < HOP; i++) peak = Math.max(peak, Math.abs(MASTER * channel[i]));
+    for (const channel of tail) {
+      for (let i = 0; i < HOP; i++) {
+        const v = channel[i];
+        if (v > peak) peak = v;
+        else if (-v > peak) peak = -v;
+      }
+    }
+    peak *= MASTER;
     const from = this.limit;
     this.limit = Math.min(0.9 / Math.max(0.9, peak, this.heldPeak), from + (1 - from) * this.dt * 2);
     this.heldPeak = peak;
     for (let ch = 0; ch < 2; ch++) {
+      const held = this.held[ch], now = out[ch], coming = tail[ch], slope = (this.limit - from) / HOP;
       for (let i = 0; i < HOP; i++) {
-        out[ch][i] = this.held[ch][i] * (from + ((this.limit - from) * i) / HOP);
-        this.held[ch][i] = MASTER * tail[ch][i];
+        now[i] = held[i] * (from + slope * i);
+        held[i] = MASTER * coming[i];
       }
-      tail[ch].copyWithin(0, HOP);
-      tail[ch].fill(0, tail[ch].length - HOP);
+      coming.copyWithin(0, HOP);
+      coming.fill(0, coming.length - HOP);
     }
     return out;
   }
 
   /** In-place inverse FFT (unscaled): left ends up in `re`, right in `im`. */
   transform() {
-    const { re, im, cos, sin } = this;
-    for (let i = 1, j = 0; i < N; i++) {
-      let bit = N >> 1;
-      for (; j & bit; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    const { re, im, cos, sin, swaps } = this;
+    for (let n = 0; n < swaps.length; n += 2) {
+      const i = swaps[n], j = swaps[n + 1];
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
     }
     for (let a = 0; a < N; a += 4) { // the first two rounds need no multiplication
       const b = a + 1, c = a + 2, d = a + 3;
@@ -1506,14 +1594,27 @@ class Engine {
       re[c] = sr - tr; im[c] = si - ti;
       re[d] = dr + ei; im[d] = di - er;
     }
-    for (let size = 8; size <= N; size <<= 1) {
-      const half = size >> 1, step = N / size;
-      for (let start = 0; start < N; start += size) {
-        for (let j = 0; j < half; j++) {
-          const a = start + j, b = a + half, wr = cos[j * step], wi = sin[j * step];
-          const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
-          re[b] = re[a] - xr; im[b] = im[a] - xi;
-          re[a] += xr; im[a] += xi;
+    for (let j = 0; j < 4; j++) { // one round on its own, because the number of rounds is odd
+      const wr = cos[(j * N) / 8], wi = sin[(j * N) / 8];
+      for (let a = j; a < N; a += 8) {
+        const b = a + 4, xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi;
+        re[a] += xr; im[a] += xi;
+      }
+    }
+    for (let size = 32; size <= N; size <<= 2) { // two rounds at once save a quarter of the multiplications and half of the memory access
+      const part = size >> 2, step = N / size;
+      for (let j = 0; j < part; j++) {
+        const at = j * step, wr = cos[at], wi = sin[at], vr = cos[2 * at], vi = sin[2 * at], ur = cos[3 * at], ui = sin[3 * at];
+        for (let a = j; a < N; a += size) {
+          const b = a + part, c = b + part, d = c + part;
+          const ar = re[a], ai = im[a], bx = re[b], by = im[b], cx = re[c], cy = im[c], dx = re[d], dy = im[d];
+          const br = bx * vr - by * vi, bi = bx * vi + by * vr, cr = cx * wr - cy * wi, ci = cx * wi + cy * wr, dr = dx * ur - dy * ui, di = dx * ui + dy * ur;
+          const pr = ar + br, pi = ai + bi, mr = ar - br, mi = ai - bi, sr = cr + dr, si = ci + di, tr = cr - dr, ti = ci - di;
+          re[a] = pr + sr; im[a] = pi + si;
+          re[b] = mr - ti; im[b] = mi + tr;
+          re[c] = pr - sr; im[c] = pi - si;
+          re[d] = mr + ti; im[d] = mi - tr;
         }
       }
     }
