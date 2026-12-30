@@ -536,18 +536,18 @@ class Note {
 /**
  * A call that follows measured curves: `call` holds its length, pitch (Hz) and loudness (dB) at evenly spaced moments and
  * the loudness of its overtones. Every time it is stretched, shifted and bent a little differently.
- * `shift` as factor, `bright` in dB per overtone, `growl` as [depth, per second] of uneven dips, `rough` as in Note, `path` as place
- * at each moment from 0 to 1, `through` as in `way`, `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice.
+ * `shift` as factor, `bright` in dB per overtone, `growl` as [depth, per second] of uneven dips, `rough` as in Note,
+ * `through` as in `way`, `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice.
  */
 class Call {
-  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], path, through = () => 1 }) {
+  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], through = () => 1 }) {
     const last = call.pitch.length - 1, bend = uniform(-0.03, 0.03), arch = uniform(-0.02, 0.02);
     this.pitch = call.pitch.map((f, n) => Math.log2(f * shift) + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last));
     this.level = call.level.map((db) => db + uniform(-1.5, 1.5));
     const main = call.pitch[call.pitch.length >> 1] * shift, ground = through(main);
     this.partials = call.overtones.map((db, n) => (10 ** ((db + bright * n) / 20) * through(main * (n + 1))) / ground);
     if (air[2]) air = [(air[0] * through(air[2])) / ground, air[1], air[2]];
-    Object.assign(this, { wait, loud: loud * 10 ** ((call.loud ?? 0) / 20), length: call.seconds * stretch, growl, rough, air, path, last, age: 0, phase: 0, turn: 0.25, beat: Math.random(), u: 0, now: 0 });
+    Object.assign(this, { wait, loud: loud * 10 ** ((call.loud ?? 0) / 20), length: call.seconds * stretch, growl, rough, air, last, age: 0, phase: 0, turn: 0.25, beat: Math.random(), now: 0 });
   }
   play(block, rate) {
     this.breath ??= new Breath(rate, this.rough[1]);
@@ -561,7 +561,7 @@ class Call {
     const { pitch, level, last, partials, growl } = this, whirl = this.air[2] / rate, waves = this.waver.map((w, n) => partials[n] * 10 ** ((n ? 3 : 1) * clamp(w.next(), -2, 1.5) / 20));
     const breath = this.breath.next(), wind = this.wind.next(), rough = this.rough[0], air = this.air[0];
     for (let i = first; i < block.length;) {
-      const t = this.age / rate, u = (this.u = t / this.length);
+      const t = this.age / rate, u = t / this.length;
       if (u >= 1) return false;
       const at = u * last, k = Math.min(last - 1, Math.floor(at)), x = at - k, a = pitch[Math.max(0, k - 1)], b = pitch[k], c = pitch[k + 1], d = pitch[Math.min(last, k + 2)];
       const step = 2 ** (b + 0.5 * x * (c - a + x * (2 * a - 5 * b + 4 * c - d + x * (3 * (b - c) + d - a)))) / rate;
@@ -576,6 +576,131 @@ class Call {
       }
       Object.assign(this, { now, phase, turn });
     }
+    return true;
+  }
+}
+
+/** Loudness in dB of the partials of a hovering bumblebee's wings, from the wingbeat upwards, after the recordings; their phases are spread so that they never add up to one sharp pulse per beat. */
+const WING = [0, -3, -9, -13, -16, -20, -23, -26].map((db, n) => ({ level: 10 ** (db / 20), cos: Math.cos((-Math.PI * n * (n + 1)) / 8), sin: Math.sin((-Math.PI * n * (n + 1)) / 8) }));
+/** Bumblebees buzz in a flower to shake the pollen out: flight muscles without wings, so higher (De Luca et al. 2013: 324 Hz) and muffled by the petals. */
+const PETALS = [0.3, 0.1, 0.03], BUZZ = 2.1; // times the wingbeat
+
+/**
+ * A bumblebee on its way over a few flowers: it comes, hovers, lands, sits in silence or buzzes, takes off and leaves.
+ * Its way is a chain of smooth moves, and how hard the wings push (`thrust`, in body weights: what it carries times gravity
+ * and speeding up together) sets everything else. Pitch rises a little with thrust: stroke amplitude takes most of a load
+ * (Combes et al. 2020), pitch only thrust ** 0.09, here 0.2 to be heard. Loudness follows the wing speed (thrust ** 1.5),
+ * higher partials gain on top with the longer stroke (amplitude ~ thrust ** 0.4, the n-th partial ~ amplitude ** (n - 1)).
+ * The odd partials come from drag, which pushes fore and aft, so they are loudest ahead and behind, the even ones all round
+ * (Sueur et al. 2005); in fast flight that evens out, and the noise of the vortices grows (Bae and Moon 2008).
+ */
+class Bee {
+  constructor({ bee, pitch, loud }) {
+    let at, load = 0, seconds = 0;
+    const legs = (this.legs = []), far = () => spot(uniform(-0.9, 0.9), uniform(9, 14), uniform(0.8, 2)), apart = (a, b) => Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    const near = ({ x, y, z }, reach, up) => ({ x: x + uniform(-reach, reach), y: y + uniform(-reach, reach), z: z + up + uniform(-reach, reach) / 2 });
+    /** Move to `to`; `wings`: 1 flying, 0 still, 2 buzzing in a flower. */
+    const go = (to, long, wings = 1) => {
+      legs.push({ from: at, to, seconds: long, wings, load });
+      at = to;
+      seconds += long;
+    };
+    const start = (at = far());
+    let flower = { x: uniform(-2.5, 2.5), y: uniform(0.8, 3), z: uniform(0.25, 0.7) };
+    go(near(flower, 0.1, 0.25), apart(at, flower) / uniform(2, 3));
+    for (let n = 2 + Math.floor(3 * Math.random()); n > 0; n--) {
+      for (let k = Math.floor(3 * Math.random()); k >= 0; k--) go(near(flower, 0.08, 0.2), uniform(0.4, 0.9));
+      go(flower, uniform(0.45, 0.7));
+      go(flower, logUniform([0.5, 3]), 0);
+      if (Math.random() < 0.25) {
+        for (let k = Math.floor(3 * Math.random()); k >= 0; k--) {
+          go(flower, logUniform([0.2, 1.2]), 2);
+          go(flower, uniform(0.15, 0.6), 0);
+        }
+      }
+      load += uniform(0.03, 0.09); // heavier with nectar, so every take-off hums a little higher
+      go(near(flower, 0.05, 0.3), uniform(0.4, 0.55));
+      if (n === 1) break;
+      const next = { x: clamp(flower.x + uniform(-1.5, 1.5), -3, 3), y: clamp(flower.y + uniform(-1.2, 1.2), 0.6, 4), z: uniform(0.25, 0.7) };
+      go(near(next, 0.1, 0.25), 0.4 + apart(flower, next) * uniform(0.6, 0.9));
+      flower = next;
+    }
+    const away = far();
+    go(away, apart(at, away) / uniform(2, 3));
+    Object.assign(bee, { x: start.x, y: start.y, z: start.z });
+    Object.assign(this, {
+      bee, pitch, loud, seconds, place: { ...start }, wait: 0, leg: 0, age: 0, phase: 0, wings: 0, angle: Math.atan2(flower.y - start.y, flower.x - start.x),
+      step: 0, hiss: 0, high: 0, low: 0, lower: 0, sin: new Float64Array(WING.length), cos: new Float64Array(WING.length), add: new Float64Array(2 * WING.length),
+    });
+  }
+  play(block, rate) {
+    const dt = block.length / rate;
+    let leg = this.legs[this.leg];
+    for (this.age += dt; leg && this.age >= leg.seconds; leg = this.legs[++this.leg]) this.age -= leg.seconds;
+    if (!leg) return false;
+    // where it is, how fast and how much it speeds up: a move without jerks
+    const { from, to } = leg, long = leg.seconds, s = this.age / long, place = this.place;
+    const done = s * s * s * (10 - 15 * s + 6 * s * s), speed = (30 * s * s * (1 - s) * (1 - s)) / long, speedUp = (60 * s * (1 - s) * (1 - 2 * s)) / (long * long);
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, vx = dx * speed, vy = dy * speed, fast = Math.hypot(vx, vy, dz * speed);
+    place.x = from.x + dx * done;
+    place.y = from.y + dy * done;
+    place.z = from.z + dz * done;
+    this.shake ??= [0.08, 0.5, 0.15, 0.9, ...WING.map(() => 0.12)].map((seconds) => new Smooth(seconds, dt));
+    const shake = this.shake.map((w) => clamp(w.next(), -2, 2)), [quick, slow, waver, turn] = shake;
+    const thrust = clamp(((1 + leg.load) * Math.hypot(dx * speedUp, dy * speedUp, dz * speedUp + 9.81)) / 9.81 * (1 + 0.07 * quick + 0.05 * slow), 0.6, 1.8);
+    // it heads where it flies, and turns about while it hovers
+    if (fast > 0.3) this.angle += Math.atan2(Math.sin(Math.atan2(vy, vx) - this.angle), Math.cos(Math.atan2(vy, vx) - this.angle)) * Math.min(1, dt / 0.15);
+    else this.angle += 2.5 * turn * dt;
+    const buzzing = leg.wings === 2;
+    this.wings += ((leg.wings ? 1 : 0) - this.wings) * (1 - Math.exp(-dt / 0.035));
+    if (!leg.wings && this.wings < 0.001) {
+      this.sin.fill(0);
+      this.cos.fill(0);
+      this.hiss = 0;
+      return true;
+    }
+    const ahead = -(Math.cos(this.angle) * place.x + Math.sin(this.angle) * place.y) / Math.hypot(place.x, place.y, HEAD - place.z);
+    const advance = fast / 7.8; // flight speed over the speed of the wing tips
+    const round = Math.min(1, 0.2 + 1.6 * advance), odd = Math.sqrt(round + (1 - round) * ahead * ahead);
+    const fade = (this.leg ? 1 : Math.min(1, this.age / 1.2)) * (this.leg < this.legs.length - 1 ? 1 : Math.min(1, (long - this.age) / 1.5));
+    const loud = this.loud * this.wings * fade * (buzzing ? 1 : thrust ** 1.5), stroke = thrust ** 0.4;
+    const step = (this.pitch * (buzzing ? BUZZ : thrust ** 0.2) * 2 ** ((0.25 * waver + 0.1 * quick) / 12)) / rate;
+    const pieces = 8, size = block.length / pieces, { sin, cos, add } = this, count = WING.length;
+    for (let n = 0, longer = 1; n < count; n++, longer *= stroke) {
+      const partial = WING[n], level = buzzing ? (PETALS[n] ?? 0) * loud : partial.level * longer * (n & 1 ? 1 : odd) * loud * 10 ** (0.08 * shake[4 + n]);
+      add[n] = (level * partial.cos - sin[n]) / pieces;
+      add[count + n] = (level * partial.sin - cos[n]) / pieces;
+    }
+    // noise of the vortices, most of it as the wings turn at both ends of the stroke; behind the bee also their wind
+    const hiss = buzzing ? 0 : 0.8 * this.loud * this.wings * fade * thrust ** 1.25 * (1 + 2 * advance) * (1 + Math.max(0, -ahead));
+    const pole = (f) => 1 - Math.exp((-2 * Math.PI * f) / rate), up = pole(180), down = pole(450), top = pole(1800);
+    const rise = (hiss - this.hiss) / block.length, turnUp = (step - (this.step || step)) / block.length;
+    let { phase, high, low, lower } = this, hissing = this.hiss, pace = this.step || step;
+    for (let i = 0; i < block.length;) {
+      for (let n = 0; n < count; n++) {
+        sin[n] += add[n];
+        cos[n] += add[count + n];
+      }
+      for (const until = i + size; i < until; i++) {
+        phase += (pace += turnUp);
+        const half = sine(phase + 0.25), twice = 2 * half;
+        let a = 0, b = 0, c = 0, d = 0;
+        for (let n = count - 1; n >= 0; n--) {
+          let next = sin[n] + twice * a - b;
+          b = a;
+          a = next;
+          next = cos[n] + twice * c - d;
+          d = c;
+          c = next;
+        }
+        const white = gauss();
+        high += up * (white - high);
+        low += down * (white - high - low);
+        lower += top * (low - lower);
+        block[i] = a * sine(phase) + c * half - d + (hissing += rise) * lower * (1 + 0.6 * sine(2 * phase));
+      }
+    }
+    Object.assign(this, { phase: phase - Math.floor(phase), high, low, lower, step, hiss });
     return true;
   }
 }
@@ -984,26 +1109,10 @@ class Engine {
     animals.gulls = [{ ...spot(-0.4, 60, 15), wait: 2 }, { ...spot(0.6, 100, 25), wait: uniform(8, 30) }, { ...spot(0.1, 150, 30), wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.86, 1) }));
     animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
     animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 40], [-0.2, 60]].map(([pan, far], n) => ({ ...spot(pan, far, 1.2), pitch: [410, 345, 520, 465][n] * uniform(0.95, 1.05), ring: [1.018, 1.52, 2.55, 3.41, 4.75, 7.28].map((ratio) => ratio * uniform(0.94, 1.06)), wait: uniform(0, 3), singing: uniform(20, 60) }));
-    animals.bee = { ...spot(0.3, 3, 0.8), wait: 0.5 };
+    animals.bee = { ...spot(0.3, 3, 0.8), pitch: logUniform([140, 165]), wait: 0.5 }; // `pitch`: its wingbeat in Hz
     animals.whales = [{ ...spot(-0.3, 400, -30), wait: 1 }, { ...spot(0.6, 1200, -50), wait: uniform(10, 25) }]; // far under water
     animals.loons = [{ ...spot(-0.25, 60), wait: 2 }, { ...spot(0.7, 180), wait: uniform(20, 50) }].map((bird) => ({ ...bird, pitch: uniform(0.93, 1.04) })); // on the lake
     animals.owls = [{ ...spot(0.4, 40, 10), pitch: uniform(0.96, 1.04), wait: 2 }, { ...spot(-0.8, 120, 12), pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
-  }
-
-  /** A bumblebee's way from one side past the listener to the other; with `stop` it rests at a flower there for a while. */
-  flight(side, stop) {
-    const from = spot(-side * uniform(0.5, 0.95), uniform(18, 28), uniform(0.8, 2)), to = spot(side * uniform(0.3, 0.95), uniform(15, 28), uniform(0.8, 2));
-    const near = spot(uniform(-0.6, 0.6), uniform(1, 2.5), uniform(0.4, 1.5)), rest = 2 / 23;
-    return (u) => {
-      const mix = (a, b, c, t) => ({ x: (1 - t) ** 2 * a.x + 2 * t * (1 - t) * b.x + t * t * c.x, y: (1 - t) ** 2 * a.y + 2 * t * (1 - t) * b.y + t * t * c.y, z: (1 - t) ** 2 * a.z + 2 * t * (1 - t) * b.z + t * t * c.z });
-      if (stop === undefined) { // a curve through the nearest place half way
-        const bend = { x: 2 * near.x - (from.x + to.x) / 2, y: 2 * near.y - (from.y + to.y) / 2, z: 2 * near.z - (from.z + to.z) / 2 };
-        return mix(from, bend, to, u);
-      }
-      if (u < stop - rest) { const t = smoothstep(u / (stop - rest)); return mix(from, { x: (from.x + near.x) / 2, y: (from.y + near.y) / 2, z: (from.z + near.z) / 2 }, near, t); }
-      const t = smoothstep(clamp((u - stop - rest) / (1 - stop - rest), 0, 1));
-      return mix(near, { x: (near.x + to.x) / 2, y: (near.y + to.y) / 2, z: (near.z + to.z) / 2 }, to, t);
-    };
   }
 
   /** A blackbird phrase: a few fluted, sliding notes, sometimes with a faint squeaky end. */
@@ -1036,11 +1145,11 @@ class Engine {
     const { crickets, blackbirds, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales } = this.volume, { brightness, lively } = this.params;
     // `wet` of a note is how much its surroundings throw back: open grass little, rock, forest and water much
     const call = (layer, animal, note, Voice = Note) => {
-      const from = way(animal), gain = note.path ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
+      const from = way(animal), moving = Voice === Bee, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
       const loud = gain * (note.pitch / 1500) ** (brightness / 2) * note.loud;
       const voice = {
         layer, pan: from.pan, ear: direction(from.side), wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,
-        place: animal, gain: from.gain, path: note.path, note: new Voice({ overtone: 0.025, ...note, loud, through: from.through }),
+        place: animal, gain: from.gain, moving, note: new Voice({ overtone: 0.025, ...note, loud, through: from.through }),
       };
       kind.voices.push(voice);
       return voice;
@@ -1269,19 +1378,10 @@ class Engine {
       }
     }
     if (bees > AUDIBLE && due("bees", kind.bee)) {
-      // one bumblebee flies by, sometimes with a stop at a flower
-      const long = uniform(6, 13), side = Math.random() < 0.5 ? -1 : 1, stop = Math.random() < 0.6 ? 6 + Math.floor(12 * Math.random()) : -9, points = Array.from({ length: 24 }, (_, n) => n / 23);
-      let hum = uniform(165, 200);
-      const measured = {
-        seconds: long, overtones: [-12, -4, 0, -12, -13, -14, -20, -20, -25, -26],
-        pitch: points.map((_, n) => (hum += uniform(-11, 11) + 0.25 * (182 - hum)) * (Math.abs(n - stop) < 2 ? 1.12 : 1)),
-        level: points.map((_, n) => -(Math.abs(n - stop) < 2 ? 16 : 0) + uniform(-1.5, 1.5)),
-      };
-      const path = this.flight(side, stop < 0 ? undefined : stop / 23);
-      Object.assign(kind.bee, path(0)); // its distance is heard from the path, moment by moment
-      const bee = voice("bees", { ...kind.bee, pitch: 1 }, measured, { stretch: 1, loud: 1.5, rough: [0.35, 35], air: [0.3, 250, 550], path, wet: 0.1 });
-      tell(bee, long);
-      kind.bee.wait = long + logUniform([5, 40]);
+      // one bumblebee makes its way over a few flowers
+      const bee = call("bees", kind.bee, { bee: kind.bee, pitch: kind.bee.pitch, loud: 0.67, wet: 0.1 }, Bee);
+      tell(bee, bee.note.seconds);
+      kind.bee.wait = bee.note.seconds + logUniform([8, 60]);
     }
     if (whales > AUDIBLE) {
       for (const whale of kind.whales) {
@@ -1310,8 +1410,8 @@ class Engine {
       if (v.event) { this.calls.push(v.event); v.event = undefined; }
       block.fill(0);
       const alive = v.note.play(block, this.rate);
-      if (this.watched) this.track(v.layer, block, this.volume[v.layer] * (v.path ? v.gain : 1));
-      if (v.path) return this.fly(v, block, kind.bee, alive);
+      if (this.watched) this.track(v.layer, block, this.volume[v.layer] * (v.moving ? v.gain : 1));
+      if (v.moving) return this.fly(v, block, kind.bee, alive);
       const angle = ((clamp(v.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, gain = Math.SQRT2 * this.volume[v.layer];
       const l = gain * Math.cos(angle), r = gain * Math.sin(angle), wet = this.volume[v.layer] * v.wet, { send } = v;
       if (!turning) {
@@ -1338,12 +1438,12 @@ class Engine {
   }
 
   /**
-   * A voice on its way, at `v.path`: what it sends now arrives after as long as the way takes, so its pitch shifts as it passes.
+   * A voice on its way, at `v.note.place`: what it sends now arrives after as long as the way takes, so its pitch shifts as it passes.
    * Writes into `block`; tells whether there is more to come.
    */
   fly(v, block, bee, alive) {
     const { rate, worn, before } = this, [left, right] = this.tail, size = 8192, mask = size - 1;
-    const place = v.path(Math.min(1, v.note.u)), from = way(place), angle = Math.acos(clamp(from.side, -1, 1));
+    const { place } = v.note, from = way(place), angle = Math.acos(clamp(from.side, -1, 1));
     Object.assign(bee, place);
     const pan = ((clamp(from.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, volume = this.volume[v.layer], late = from.delay * rate;
     const k = 2 * rate, scale = 1 / (BETA + k), goal = {
