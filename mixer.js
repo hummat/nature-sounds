@@ -109,6 +109,8 @@ const daily = (before, day, dusk, after) => (h) => above(h, SUNRISE - before / 6
  * `level` in a mix: soft fluty voices lead, busy ones stay behind. `often`: chance to be there at a fitting place and
  * time. `months`: first and last one, `lull`: months in which it is half as vocal. `warm`: how warm it has to be. `rain`
  * and `wind`: what silences it.
+ * When blackbird, song thrush, great tit, chaffinch and robin start before sunrise and stop after sunset follows the
+ * mean times measured by Da Silva et al. (2015); those of the other birds are set by hand.
  * Season and time of day of cuckoo, wood pigeon and curlew follow Kayser (1999), of the tawny owl Hansen (1952), of the
  * woodpecker's drumming the Lithuanian counts (Naturalit 2021), of the cranes Budka and Kokociński (2021), of the loon
  * Mennill (2014).
