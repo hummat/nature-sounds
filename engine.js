@@ -815,19 +815,22 @@ const BELLS = [
 /** From this bell on they are large: their heavy clappers swing slowly, stay longer on the metal and click less. */
 const DEEP = 3;
 /**
- * The birds that sing phrases of measured notes. Their notes are `calls` of model.json (measure_calls.py), so that a new
- * one is mostly a row here. Of each bird there is one close by and one or two farther off, which answer each other.
+ * The birds that sing phrases. They make up their songs from the measured phrases in `calls` of model.json
+ * (measure_calls.py), so that a new one is mostly a row here. Of each bird there is one close by and one or two farther
+ * off, which answer each other.
  * `places` [pan, metres, height], the first one close; `bout` [seconds of singing, of silence];
  * `answer` how often another bird takes over, instead of the same one going on.
- * A bird draws `types` songs once and keeps them; it sings `strophes` of one type, then another. A strophe is its
- * `stages` one after the other: a phrase of the bird's measured calls `repeats` times, `gap` seconds apart, or `every`
- * so many seconds from start to start. `slow` widens the gaps towards the end (under 1: narrows them), `once` sings a
- * trill within a phrase once, `notes` takes single notes instead of phrases, `mixed` draws each repeat from that many
- * of them. `splice` puts a type together from the start of one phrase and the end of another, `shorten` leaves up to
- * that many notes out of the trill of a long one, `join` is how many of the types are built up to at least three notes,
- * `flip` starts every other two-note type with its second note; `loose` notes waver in pitch, loudness and timing.
- * `tune` is how many semitones a type may lie above or below the recordings, `shift` moves the whole bird, `voice` goes
- * to Call. `alternate` takes a high song and a low one by turns.
+ * A bird knows `types` songs, makes up each when it first needs it and keeps it until a new bird takes its place after a
+ * longer silence; it sings `strophes` of one type, then another. A strophe is its `stages` one after the other: a new
+ * phrase `repeats` times, `gap` seconds apart, or `every` so many seconds from start to start. `slow` widens the gaps
+ * towards the end (under 1: narrows them), `once` sings a trill within a phrase once, `notes` makes single notes instead
+ * of phrases, `mixed` draws each repeat from that many of them. `single` phrases are put together note by note instead of
+ * in their parts, `ending` is the share of a phrase from where on its parts stay in their order, `flourish` is how many
+ * seconds the last part of a phrase lasts at least for it to give the plan (the others break off before the flourish),
+ * `shorten` leaves up to that many notes out of the trill of a long one, `join` is how many of the types are built up to
+ * at least three notes, `flip` starts every other two-note type with its second note; `loose` notes waver in pitch,
+ * loudness and timing. `tune` is how many semitones a type may lie above or below the recordings, `shift` moves the
+ * whole bird, `voice` goes to Call. `alternate` takes a high song and a low one by turns.
  */
 const BIRDS = {
   greattit: {
@@ -838,7 +841,7 @@ const BIRDS = {
   chaffinch: {
     places: [[0.55, 12, 7], [-0.75, 40, 10], [0.05, 75, 12]], bout: [[40, 120], [30, 90]], answer: 0.45,
     // buzzy notes, much of which the trees throw back
-    types: [2, 3], strophes: [3, 8], pause: [8, 15], tune: 0.7, splice: true, voice: { rough: [0.35, 250], wet: 0.6 },
+    types: [2, 3], strophes: [3, 8], pause: [8, 15], tune: 0.7, ending: 0.6, flourish: 0.12, voice: { rough: [0.35, 250], wet: 0.6 },
     stages: [{ repeats: [1, 1] }],
   },
   thrush: {
@@ -853,22 +856,22 @@ const BIRDS = {
   },
   oriole: {
     places: [[-0.7, 60, 18], [0.5, 140, 20]], bout: [[45, 120], [30, 100]], answer: 0.5,
-    types: [8, 14], strophes: [1, 2], pause: [15, 40], tune: 1.5, voice: { wet: 0.12 },
+    types: [8, 14], strophes: [1, 2], pause: [15, 40], tune: 1.5, single: true, voice: { wet: 0.12 },
     stages: [{ repeats: [1, 1] }],
   },
   curlew: {
     places: [[0.4, 70, 8], [-0.6, 180, 15]], bout: [[60, 150], [30, 100]], answer: 0.3,
-    types: [3, 5], strophes: [1, 2], pause: [18, 45], tune: 0.7, shorten: 3, voice: { wet: 0.3 },
+    types: [3, 5], strophes: [1, 2], pause: [18, 45], tune: 0.7, single: true, shorten: 3, voice: { wet: 0.3 },
     stages: [{ repeats: [1, 1] }],
   },
   nightingale: {
     places: [[-0.5, 22, 2], [0.7, 70, 3]], bout: [[90, 300], [20, 60]], answer: 0.3,
-    types: [120, 200], strophes: [1, 1], pause: [0.8, 3.5], tune: 0.6, splice: true, voice: { rough: [0.15, 250], wet: 0.12 },
+    types: [120, 200], strophes: [1, 1], pause: [0.8, 3.5], tune: 0.6, voice: { rough: [0.15, 250], wet: 0.12 },
     stages: [{ repeats: [1, 1] }],
   },
   robin: {
     places: [[0.45, 14, 3], [-0.6, 45, 6]], bout: [[60, 200], [20, 80]], answer: 0.3,
-    types: [80, 120], strophes: [1, 1], pause: [1.8, 5], tune: 1, splice: true, alternate: true, voice: { rough: [0.2, 300], wet: 0.1 },
+    types: [80, 120], strophes: [1, 1], pause: [1.8, 5], tune: 1, alternate: true, voice: { rough: [0.2, 300], wet: 0.1 },
     stages: [{ repeats: [1, 1] }],
   },
   wren: {
@@ -879,13 +882,109 @@ const BIRDS = {
   // high up over open ground, where little throws the song back; one goes on for minutes
   skylark: {
     places: [[0.15, 30, 60], [-0.7, 90, 70]], bout: [[120, 400], [30, 90]], answer: 0.02,
-    types: [60, 90], strophes: [1, 1], pause: [0.03, 0.15], tune: 0.5, splice: true, voice: { rough: [0.2, 300], wet: 0.06 },
+    types: [60, 90], strophes: [1, 1], pause: [0.03, 0.15], tune: 0.5, voice: { rough: [0.2, 300], wet: 0.06 },
     stages: [{ repeats: [1, 1] }],
   },
   swift: { sing: "screamingParty", places: [[0, 18, 12]], bout: [[30, 100], [20, 90]], pause: [3, 18], shift: -4 },
   crane: { sing: "flock", places: [[0, 200, 130]], bout: [[200, 500], [60, 200]] },
   nightjar: { sing: "churr", places: [[-0.45, 90, 5], [0.65, 170, 8]], bout: [[60, 200], [20, 90]] },
 };
+/** Points of a note's curves that are compared. */
+const COMPARED = 8;
+
+/** `values` at `n` evenly spaced moments. */
+function resample(values, n) {
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * (values.length - 1)) / (n - 1), k = Math.min(values.length - 2, Math.floor(x));
+    out[i] = values[k] + (values[k + 1] - values[k]) * (x - k);
+  }
+  return out;
+}
+
+/** What tells a note of a bird from another: height (semitones), length (octaves), course of pitch and loudness. */
+function traits(note) {
+  if (note.traits) return note.traits;
+  const pitch = resample(note.pitch.map((f) => 12 * Math.log2(f)), COMPARED), height = pitch.reduce((a, b) => a + b, 0) / COMPARED;
+  return (note.traits = { height, long: Math.log2(note.seconds), pitch: pitch.map((p) => p - height), level: resample(note.level, COMPARED) });
+}
+
+/** How different two notes are: 1 is 4 semitones higher, or 1.7 times as long, or a pitch curve 2 semitones off, or loudness 6 dB. */
+function notesApart(a, b) {
+  let pitch = 0, level = 0;
+  for (let i = 0; i < COMPARED; i++) {
+    pitch += (a.pitch[i] - b.pitch[i]) ** 2;
+    level += (a.level[i] - b.level[i]) ** 2;
+  }
+  return Math.sqrt(((a.height - b.height) / 4) ** 2 + ((a.long - b.long) / 0.8) ** 2 + pitch / (4 * COMPARED) + level / (36 * COMPARED));
+}
+
+/** Whether a bird would take two notes for the same syllable. */
+function alike(a, b) {
+  if (Math.abs(a.long - b.long) > 0.7) return false;
+  let apart = 0;
+  for (let i = 0; i < COMPARED; i++) apart += Math.abs(a.height + a.pitch[i] - b.height - b.pitch[i]);
+  return apart < 2 * COMPARED;
+}
+
+/** A part of a phrase: its notes, `times` over, `every` so many seconds. */
+function songPart({ at, notes, times = 1, every = 0 }) {
+  const span = Math.max(...notes.map((n) => n.at + n.seconds)), mean = (of) => notes.reduce((sum, n) => sum + of(n), 0) / notes.length;
+  return { at, notes, times, every, span, end: at + (times - 1) * every + span, height: mean((n) => traits(n).height), loud: mean((n) => n.loud ?? 0) };
+}
+
+/** How badly the part `a` would stand in for `b`. */
+const unitsApart = (a, b) => Math.abs(a.height - b.height) / 4 + Math.abs(Math.log2(a.span / b.span)) + 0.7 * Math.abs(Math.log2((a.notes.length * a.times) / (b.notes.length * b.times)));
+
+const sameUnit = (a, b) => a.notes.length === b.notes.length && a.notes.every((n, i) => alike(traits(n), traits(b.notes[i])));
+
+/**
+ * How a kind of note is made new: the most similar of some other notes, how much of it, and how far to move it in height,
+ * range and length. The same for every repeat of the note.
+ */
+function kinship(note, notes) {
+  const own = traits(note), tries = Math.min(40, notes.length);
+  let partner = note, least = Infinity;
+  for (let k = 0; k < tries; k++) {
+    const next = notes.length > tries ? any(notes) : notes[k], apart = notesApart(own, traits(next));
+    // the same sound again would change nothing
+    if (apart > 0.25 && apart < least) [partner, least] = [next, apart];
+  }
+  const between = Math.abs(traits(partner).height - own.height);
+  return {
+    partner, weight: uniform(0.25, 0.75) * Math.min(1, 1.2 / least),
+    shift: uniform(-0.6, 0.6) * Math.min(3, between) + uniform(-0.5, 0.5), range: Math.exp(uniform(-0.15, 0.15)), stretch: Math.exp(uniform(-0.12, 0.12)),
+  };
+}
+
+const blur = (v) => v.map((x, i) => (v[Math.max(0, i - 1)] + 2 * x + v[Math.min(v.length - 1, i + 1)]) / 4);
+
+/**
+ * A note between `note` and its partner. Only the smooth course of their curves is mixed: the fine irregularity stays
+ * that of `note`, or the song sounds like a siren.
+ */
+function mixNote(note, { partner, weight, shift, range, stretch }) {
+  const n = note.pitch.length, keep = 1 - weight;
+  const own = note.pitch.map((f) => 12 * Math.log2(f)), other = resample(partner.pitch.map((f) => 12 * Math.log2(f)), n);
+  const mean = (v) => v.reduce((a, b) => a + b, 0) / n, ownMean = mean(own), otherMean = mean(other);
+  const coarse = blur(own), theirs = blur(other);
+  const mixed = coarse.map((p, i) => keep * (p - ownMean) + weight * (theirs[i] - otherMean));
+  // two curves that run against each other would leave a flat one: give it back the range of the two
+  const width = (v, centre) => Math.sqrt(v.reduce((sum, p) => sum + (p - centre) ** 2, 0) / n);
+  const full = range * Math.min(1.3, (keep * width(coarse, ownMean) + weight * width(theirs, otherMean) + 0.01) / (width(mixed, mean(mixed)) + 0.01));
+  const height = keep * ownMean + weight * otherMean + shift;
+  const soft = blur(note.level), softer = blur(resample(partner.level, n));
+  const level = note.level.map((db, i) => db + weight * (softer[i] - soft[i]));
+  const top = Math.max(...level);
+  return {
+    at: note.at, loud: note.loud,
+    seconds: note.seconds * (partner.seconds / note.seconds) ** weight * stretch,
+    pitch: own.map((p, i) => 2 ** ((height + full * mixed[i] + p - coarse[i]) / 12)),
+    level: level.map((db) => db - top),
+    overtones: note.overtones.map((db, k) => db + weight * ((partner.overtones[k] ?? db) - db)),
+  };
+}
+
 /** Where the rain lands: metres away over the ground and height. */
 const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
 const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
@@ -2056,43 +2155,118 @@ class Engine {
     return notes ? phrases.flatMap((p) => p.sections.flatMap((s) => s.notes.map((n) => ({ sections: [{ at: 0, notes: [{ ...n, at: 0 }] }] })))) : phrases;
   }
 
-  /** The songs a bird knows: drawn once, without repeating a phrase until all of them are used. */
-  repertoire(name) {
-    const def = BIRDS[name], bags = def.stages.map(() => []);
-    const draw = (s) => {
-      const pool = this.phrases(name, def.stages[s].notes);
-      if (!bags[s].length) bags[s] = pool.slice();
-      return bags[s].splice(Math.floor(bags[s].length * Math.random()), 1)[0];
+  /** The measured phrases of a bird taken apart into what new ones are put together from, worked out once. */
+  material(name, single) {
+    const bank = ((this.banks ??= new Map()).get(`${name} ${!!single}`));
+    if (bank) return bank;
+    const def = BIRDS[name];
+    const phrases = this.phrases(name, single).map(({ sections }) => {
+      const units = def.single && !single ? sections.flatMap((s) => s.notes.map((n) => songPart({ at: n.at, notes: [{ ...n, at: 0 }] }))) : sections.map(songPart);
+      const height = units.reduce((sum, u) => sum + u.height, 0) / units.length;
+      return { units, height, seconds: units.at(-1).end };
+    });
+    phrases.sort((a, b) => a.height - b.height);
+    const all = phrases.flatMap((p) => p.units), inner = phrases.flatMap((p) => p.units.slice(1, -1));
+    const made = {
+      plans: def.flourish ? phrases.filter((p) => p.units.at(-1).span >= def.flourish) : phrases, notes: all.flatMap((u) => u.notes),
+      first: phrases.map((p) => p.units[0]), middle: inner.length ? inner : all, last: phrases.map((p) => p.units.at(-1)),
     };
-    const songs = Array.from({ length: count(def.types) }, () => ({
+    this.banks.set(`${name} ${!!single}`, made);
+    return made;
+  }
+
+  /**
+   * A new phrase of a bird. A measured one gives the plan: how many parts, how high and long each, the silences between
+   * them and which are the same. Each part is filled with one like it from any phrase, and every kind of note in it is
+   * blended with a similar one, moved in pitch and range within how far those two differ. `high` picks the plan from the
+   * higher or lower half.
+   */
+  compose(name, single, high) {
+    const def = BIRDS[name], bank = this.material(name, single), half = bank.plans.length >> 1;
+    const plan = high === undefined ? any(bank.plans) : bank.plans[(high ? bank.plans.length - half : 0) + Math.floor(half * Math.random())];
+    const kinds = [], sections = [];
+    const change = (note) => {
+      const trait = traits(note);
+      let kind = kinds.find((k) => alike(k.trait, trait));
+      if (!kind) kinds.push((kind = { trait, how: kinship(note, bank.notes) }));
+      return mixNote(note, kind.how);
+    };
+    let end = 0, donor, before;
+    plan.units.forEach((slot, i) => {
+      if (before && sameUnit(slot, before)) {
+        // a series goes on with the same part, as it was sung another time
+        donor = any(bank.middle.filter((u) => sameUnit(u, donor))) ?? donor;
+      } else if (plan.units.length === 1 || (def.ending && slot.at >= def.ending * plan.seconds)) donor = slot;
+      else {
+        const pool = i === 0 ? bank.first : i === plan.units.length - 1 ? bank.last : bank.middle;
+        let fit = 1.4; // a part that is less like the planned one would change the song: then that one stays
+        donor = slot;
+        for (let tries = 0; tries < 5; tries++) {
+          const next = any(pool);
+          if (next !== slot && unitsApart(next, slot) < fit) [donor, fit] = [next, unitsApart(next, slot)];
+        }
+      }
+      const at = before ? end + Math.max(0.004, slot.at - before.end) * uniform(0.85, 1.2) : 0;
+      before = slot;
+      // a quick run of the same note, one more or one fewer of them each time
+      const source = donor.notes.slice();
+      for (let k = 0, run = 1; k < source.length; k++) {
+        if (k + 1 < source.length && alike(traits(source[k]), traits(source[k + 1]))) run++;
+        else {
+          const more = run >= 4 ? count([-1, 1]) : 0, mid = k - (run >> 1);
+          if (more) {
+            const step = source[mid + 1].at - source[mid].at;
+            source.splice(mid, more < 0 ? 1 : 0, ...(more > 0 ? [source[mid]] : []));
+            for (let j = mid + (more > 0 ? 1 : 0); j < source.length; j++) source[j] = { ...source[j], at: source[j].at + more * step };
+            k += more;
+          }
+          run = 1;
+        }
+      }
+      // the new notes keep the silences between the old ones; how loud the part is follows the plan
+      let old = 0, now = 0, longest = 0;
+      const notes = source.map((note) => {
+        const made = change(note);
+        made.at = Math.max(0, now + note.at - old);
+        made.loud = clamp(note.loud + slot.loud - donor.loud, -20, 3);
+        old = note.at + note.seconds;
+        now = made.at + made.seconds;
+        longest = Math.max(longest, now);
+        return made;
+      });
+      const times = donor.times > 1 ? Math.max(2, donor.times + count([-1, 1])) : 1;
+      const every = donor.times > 1 ? (donor.every * longest) / donor.span : 0;
+      sections.push({ at, notes, times, every });
+      end = at + (times - 1) * every + longest;
+    });
+    // `shorten` needs the whole song in one piece
+    return { seconds: end, sections: def.single ? [{ at: 0, notes: sections.flatMap((s) => s.notes.map((n) => ({ ...n, at: s.at + n.at }))) }] : sections };
+  }
+
+  /** A new song of a bird: what it sings in each stage of a strophe. */
+  song(name, high) {
+    const def = BIRDS[name];
+    return {
       key: uniform(-def.tune, def.tune), stretch: uniform(0.94, 1.06),
-      stages: def.stages.map((stage, s) => {
+      stages: def.stages.map((stage) => {
+        const draw = () => this.compose(name, stage.notes, def.alternate ? high : undefined);
         if (stage.mixed) {
           // notes of clearly different pitch, such as a chiff and a chaff
-          const chosen = [draw(s)];
+          const chosen = [draw()];
           for (let tries = 0; tries < 30 && chosen.length < stage.mixed; tries++) {
-            const next = draw(s);
+            const next = draw();
             if (chosen.every((p) => Math.abs(Math.log2(middlePitch(p.sections[0].notes[0]) / middlePitch(next.sections[0].notes[0]))) > 1 / 12)) chosen.push(next);
           }
           return chosen;
         }
-        let phrase = draw(s);
-        if (def.splice) {
-          // the start of one song and the end of another
-          const other = draw(s), cut = phrase.seconds * uniform(0.45, 0.7), from = other.seconds * uniform(0.45, 0.7);
-          const head = phrase.sections.filter((p) => p.at < cut), tail = other.sections.filter((p) => p.at >= from);
-          if (head.length && tail.length) {
-            const last = head.at(-1), end = last.at + ((last.times ?? 1) - 1) * (last.every ?? 0) + Math.max(...last.notes.map((n) => n.at + n.seconds));
-            phrase = { sections: [...head, ...tail.map((p) => ({ ...p, at: end + 0.03 + p.at - tail[0].at }))] };
-          }
-        }
+        let phrase = draw();
         if (Math.random() < (def.join ?? 0)) {
           // more notes, one after the other, each at its own height
           const notes = (p) => p.sections.flatMap((section) => section.notes);
           const height = (note) => 12 * Math.log2(middlePitch(note));
           const heights = () => notes(phrase).reduce((all, note) => (all.some((h) => Math.abs(h - height(note)) < 2) ? all : [...all, height(note)]), []);
           for (let tries = 0; tries < 20 && heights().length < 3; tries++) {
-            const next = draw(s), last = phrase.sections.at(-1);
+            const next = draw(), last = phrase.sections.at(-1);
             if (heights().some((h) => Math.abs(h - height(notes(next)[0])) < 2)) continue;
             const end = last.at + ((last.times ?? 1) - 1) * (last.every ?? 0) + Math.max(...last.notes.map((n) => n.at + n.seconds));
             phrase = { sections: [...phrase.sections, ...next.sections.map((p) => ({ ...p, at: end + uniform(0.04, 0.1) + p.at }))] };
@@ -2109,18 +2283,9 @@ class Engine {
           const skipped = gone ? notes[from + gone].at - notes[from].at : 0;
           phrase = { sections: [{ at: 0, notes: [...notes.slice(0, from), ...notes.slice(from + gone).map((n) => ({ ...n, at: n.at - skipped }))] }] };
         }
-        return [{ sections: phrase.sections.map((p) => (p.times ? { ...p, times: Math.max(2, p.times + count([-1, 1])) } : p)) }];
+        return [phrase];
       }),
-    }));
-    if (def.alternate) {
-      // from low to high, so that the next song can be taken from the other half
-      const height = (song) => {
-        const notes = song.stages[0][0].sections.flatMap((section) => section.notes);
-        return song.key / 12 + notes.reduce((sum, note) => sum + Math.log2(middlePitch(note)), 0) / notes.length;
-      };
-      songs.sort((a, b) => height(a) - height(b));
-    }
-    return songs;
+    };
   }
 
   /**
@@ -2129,15 +2294,19 @@ class Engine {
    */
   strophe(name, bird) {
     const def = BIRDS[name];
-    bird.songs ??= this.repertoire(name);
+    bird.songs ??= new Array(count(def.types)).fill(null);
     if (bird.left <= 0) { // on to another song
-      const next = Math.floor(Math.random() * (bird.songs.length - 1)), half = bird.songs.length >> 1;
-      if (!def.alternate) bird.song = next < bird.song ? next : next + 1;
-      else bird.song = bird.song < half ? half + (next % (bird.songs.length - half)) : next % half;
+      const length = bird.songs.length;
+      // with `alternate`, the even songs are low and the odd ones high
+      if (def.alternate) bird.song = 2 * Math.floor((length >> 1) * Math.random()) + 1 - (bird.song % 2);
+      else {
+        const next = Math.floor(Math.random() * (length - 1));
+        bird.song = next < bird.song ? next : next + 1;
+      }
       bird.left = count(def.strophes);
     }
     bird.left--;
-    const song = bird.songs[bird.song], out = [];
+    const song = (bird.songs[bird.song] ??= this.song(name, bird.song % 2 === 1)), out = [];
     let at = 0;
     def.stages.forEach((stage, s) => {
       const choices = song.stages[s], repeats = count(stage.repeats);
@@ -2183,9 +2352,12 @@ class Engine {
       if (state.moved) { // a new bout has begun: the silence before it is no part of it
         state.moved = false;
         state.singing += state.wait;
+        // after a longer silence it is another bird, which knows other songs
+        const other = state.wait > Math.sqrt(def.bout[1][0] * def.bout[1][1]);
         if (!state.flight) state.birds.forEach((bird, i) => {
           const [pan, far, z] = def.places[i];
           Object.assign(bird, spot(clamp(pan + uniform(-0.25, 0.25), -0.9, 0.9), far * uniform(0.75, 1.35), z * uniform(0.8, 1.25)));
+          if (other) Object.assign(bird, { songs: null, left: 0 });
         });
       }
       if (!now) continue;
@@ -2207,13 +2379,16 @@ class Engine {
     state.busy = seconds;
     if (first) tell(first, seconds);
     if (Math.random() < def.answer && state.birds.length > 1) {
-      // the neighbour answers, with the same phrase if it knows it
       let next = Math.floor(Math.random() * (state.birds.length - 1));
       if (next >= state.turn) next++;
-      const other = state.birds[next], phrase = bird.songs[bird.song].stages[0][0];
-      other.songs ??= this.repertoire(name);
-      const same = other.songs.findIndex((song) => song.stages[0][0].sections[0].notes[0].pitch === phrase.sections[0].notes[0].pitch);
-      if (same >= 0 && Math.random() < 0.6) { other.song = same; other.left = count(def.strophes); }
+      const other = state.birds[next];
+      // where each bird has only a few songs, neighbours share some and answer with the same one
+      if (def.types[1] < 20 && Math.random() < 0.4) {
+        other.songs ??= new Array(count(def.types)).fill(null);
+        other.song %= other.songs.length;
+        other.songs[other.song] = bird.songs[bird.song];
+        other.left = count(def.strophes);
+      }
       state.turn = next;
       state.wait = uniform(0.3, 1.6);
     } else state.wait = logUniform(def.pause);
