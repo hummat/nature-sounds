@@ -3,6 +3,10 @@
 // Every 512 samples the engine sums the left/right power of all active sources at about 100 frequencies. For every
 // second sum it draws random numbers with that stereo covariance and transforms them to audio. `model` holds the
 // spectra (dB, by intensity and band), band fluctuations and stereo coherence measured from recordings.
+//
+// Every source has a place in metres: x to the right, y ahead, z up, the listener at the origin with the head `HEAD` above it.
+// `way` tells what arrives from there. Two channels are made from it for loudspeakers (only loudness differs) or, with
+// `params.ears`, for headphones (a sphere as a head: each ear has its own delay and shadow).
 const N = 2048, HOP = 512, HALF = N / 2, BANDS = 32, LEVELS = 10, COMPS = 6, MODS = 12;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const uniform = (lo, hi) => lo + (hi - lo) * Math.random();
@@ -22,6 +26,88 @@ const SINE = Float32Array.from({ length: 4097 }, (_, i) => Math.sin((2 * Math.PI
 function sine(turns) {
   const at = turns * 4096, i = Math.floor(at), low = SINE[i & 4095];
   return low + (SINE[(i & 4095) + 1] - low) * (at - i);
+}
+
+const HEAD = 1.6, SPEED = 343, HEAD_RADIUS = 0.0875; // m, m/s, m
+
+/** The place `far` metres away over the ground at height `z`; `pan` is the sine of its direction (-1 left, 1 right), `side` the same seen from the head. */
+function spot(pan, far, z = 0) {
+  const x = far * pan;
+  return { x, y: far * Math.sqrt(Math.max(0, 1 - pan * pan)), z, pan, side: x / Math.hypot(far, z - HEAD) };
+}
+
+/**
+ * Spreading takes 6 dB per doubling of the distance. From a cricket to a thunderstorm that would leave far sounds inaudible,
+ * so this is the one compromise: the loss counted from 1 m is squeezed, the more the greater it is (`SOFT` dB sets how soon).
+ * 1 means as loud as from `REFERENCE` metres.
+ */
+const SOFT = 30, REFERENCE = 30;
+const squeezed = (metres) => SOFT * Math.log(1 + (20 * Math.log10(metres)) / SOFT);
+const spread = (metres) => 10 ** ((squeezed(REFERENCE) - squeezed(Math.max(0.5, metres))) / 20);
+
+// Absorption of sound by air after ISO 9613-1 at 15 °C, 70 % humidity and sea level.
+const KELVIN = 288.15, WARMTH = KELVIN / 293.15;
+const VAPOUR = 70 * 10 ** (-6.8346 * (273.16 / KELVIN) ** 1.261 + 4.6151); // water molecules in percent of all
+const OXYGEN = 24 + (4.04e4 * VAPOUR * (0.02 + VAPOUR)) / (0.391 + VAPOUR); // relaxation pitches in Hz
+const NITROGEN = WARMTH ** -0.5 * (9 + 280 * VAPOUR * Math.exp(-4.17 * (WARMTH ** (-1 / 3) - 1)));
+const resonance = (strength, kelvin, relax, f) => (strength * Math.exp(-kelvin / KELVIN)) / (relax + (f * f) / relax);
+/** dB per metre at the pitch `f`. */
+const absorption = (f) => 8.686 * f * f * (1.84e-11 * Math.sqrt(WARMTH)
+  + WARMTH ** -2.5 * (resonance(0.01275, 2239.1, OXYGEN, f) + resonance(0.1068, 3352, NITROGEN, f)));
+
+/** Which shock wave (see `shocks`) is left after a way through air, every 250 m: by the pitch at which the air has taken 10 dB. */
+const DULL = Float32Array.from({ length: 161 }, (_, n) => {
+  let low = 10, high = 50000;
+  for (let k = 0; k < 30; k++) {
+    const f = Math.sqrt(low * high);
+    if (absorption(f) * 250 * n > 10) high = f;
+    else low = f;
+  }
+  return 2 * Math.log2(1 + (1150 / low) ** 2); // 1150 Hz: where the sharpest shock wave begins to fade
+});
+const dullness = (metres) => DULL[Math.min(DULL.length - 1, Math.round(metres / 250))];
+
+/**
+ * The way from a place to the listener: how much arrives (`gain`), how late (`delay`, s), how much the ground and the things
+ * around throw back on top, relative to the direct sound (`echo`), and what is left of the pitch `f` (`through`). Water
+ * swallows next to nothing at these pitches.
+ */
+function way({ x, y, z }) {
+  const flat = Math.hypot(x, y), metres = Math.hypot(flat, z - HEAD);
+  return {
+    pan: flat ? x / flat : 0, side: x / metres, gain: spread(metres), delay: metres / SPEED, echo: Math.min(1.5, Math.sqrt(metres / 40)),
+    through: z < 0 ? () => 1 : (f) => 10 ** ((-absorption(f) * metres) / 20),
+  };
+}
+
+// The head. Angles count from the axis of one ear (0: the source is right beside that ear), directions are kept every 5 degrees.
+const STEP = Math.PI / 36, TURNS = 37;
+const direction = (side) => Math.round(Math.acos(clamp(side, -1, 1)) / STEP); // of the right ear; the left one has TURNS - 1 - that
+const BETA = (2 * SPEED) / HEAD_RADIUS; // rad/s, the corner of the head's shadow
+/** Gain at high pitches after Brown and Duda (1998): 2 beside the ear, 0.1 at 150 degrees. */
+const alpha = (angle) => 1.05 + 0.95 * Math.cos(angle * 1.2);
+/** Seconds by which the sound reaches the ear after Woodworth, counted from the ear beside the source, so never negative. */
+const lag = (angle) => (HEAD_RADIUS / SPEED) * (angle < Math.PI / 2 ? 1 - Math.cos(angle) : 1 + angle - Math.PI / 2);
+/** One ear at `rate`: the filter y = b0 x + b1 x1 - a y1 for the shadow, and the delay in whole and part samples. */
+function earAt(angle, rate) {
+  const k = 2 * rate, gain = alpha(angle), late = lag(angle) * rate;
+  return { b0: (BETA + gain * k) / (BETA + k), b1: (BETA - gain * k) / (BETA + k), a: (BETA - k) / (BETA + k), nearest: Math.round(late), whole: Math.floor(late), part: late % 1 };
+}
+
+/** The shock wave `wave` as the ear at `angle` hears it, `at` samples later. */
+function shadowed(wave, angle, rate) {
+  const { b0, b1, a, whole, part } = earAt(angle, rate), late = 1 + part; // a curve through four samples shifts by a part of one
+  const h = [0, 1, 2, 3].map((k) => [0, 1, 2, 3].reduce((h, j) => (j === k ? h : (h * (late - j)) / (k - j)), 1));
+  const data = new Float32Array(wave.length + 16), past = [0, 0, 0, 0];
+  let before = 0, y = 0;
+  for (let i = 0; i < data.length; i++) {
+    const x = wave[i] ?? 0;
+    y = b0 * x + b1 * before - a * y;
+    before = x;
+    past[i & 3] = y;
+    data[i] = h[0] * y + h[1] * past[(i - 1) & 3] + h[2] * past[(i - 2) & 3] + h[3] * past[(i - 3) & 3];
+  }
+  return { at: whole, data };
 }
 
 /** Random walk that is pulled back to 0, with unit spread and a memory of `seconds`. */
@@ -220,8 +306,11 @@ function shocks(rate) {
  * ones; without that it sounds like wind hitting a microphone. Hills and clouds throw them back, ever duller. Lengths in km.
  */
 class Strike {
-  /** `waves`: the `shocks` at `rate`, which is also the sample rate of the finished `sound`. */
-  constructor({ waves, rate, distance, power, pan, brightness }) {
+  /**
+   * `waves`: the `shocks` at `rate`, which is also the sample rate of the finished `sound`. `pan` is the sine of the direction.
+   * `ears`: for headphones, with `turned` to keep the waves of each direction.
+   */
+  constructor({ waves, rate, distance, power, pan, brightness, ears = false, turned = [] }) {
     const inCloud = Math.random() < 0.25 + 0.02 * distance; // never reaches the ground: a glow and a soft roll
     const top = [uniform(-1, 1) * (0.3 + 0.6 * power), distance + uniform(-0.4, 0.4), uniform(2.2, 3.6)];
     const lines = []; // [points, loudness]
@@ -239,13 +328,15 @@ class Strike {
     }
     const strokes = [[0, 1]]; // the same channel often lights up again
     while (strokes.length < 4 && Math.random() < 0.35 + 0.25 * power) strokes.push([strokes.at(-1)[0] + uniform(0.04, 0.13), uniform(0.3, 0.8)]);
-    const delay = Math.min(...lines.flatMap(([points]) => points.map((point) => Math.hypot(...point)))) / 0.343; // seconds until it is heard
-    this.flash = { distance, power, pan, inCloud, strokes, delay, lines: lines.map(([points, loud]) => ({ loud, points: points.map(([x, , z]) => [x, z]) })) };
+    const delay = Math.min(...lines.flatMap(([points]) => points.map((point) => Math.hypot(...point)))) / (SPEED / 1000); // seconds until it is heard
+    const across = Math.sqrt(1 - pan * pan), world = lines.map(([points, loud]) => [points.map(([x, y, z]) => [x * across + y * pan, y * across - x * pan, z]), loud]);
+    // `points` are seen from where the flash is, in km from the side; `metres` are places around the listener
+    this.flash = { distance, power, pan, inCloud, strokes, delay, lines: lines.map(([points, loud], n) => ({ loud, points: points.map(([x, , z]) => [x, z]), metres: world[n][0].map((point) => point.map((v) => 1000 * v)) })) };
 
     // the air swallows high tones on the way
-    const dull = 1.5 * Math.log2(1 + distance) - 3 * brightness, hits = []; // [seconds after the first, loudness, pan, dullness]
+    const dull = dullness(1000 * distance) - 3 * brightness, hits = []; // [seconds after the first, loudness, side, dullness]
     let energy = 0;
-    for (const [points, loud] of lines) {
+    for (const [points, loud] of world) {
       for (let n = 1; n < points.length; n++) {
         const from = points[n - 1], step = points[n].map((v, i) => v - from[i]), long = Math.hypot(...step);
         for (let k = 0; k < 3; k++) {
@@ -253,23 +344,34 @@ class Strike {
           const along = point.reduce((sum, v, i) => sum + v * step[i], 0) / (far * long); // loudest at right angles to the channel
           const level = (loud * (1.15 - along * along) * Math.exp(0.5 * gauss())) / far;
           energy += level * level;
-          hits.push([Math.max(0, far / 0.343 - delay), level, pan + (0.7 * point[0]) / far, dull + 0.8 * (far - distance)]);
+          hits.push([Math.max(0, far / (SPEED / 1000) - delay), level, point[0] / far, dullness(1000 * far) - 3 * brightness]);
         }
       }
     }
-    // far thunder is quieter, but by less than in reality, or one would never hear it next to the rain
-    this.loud = (inCloud ? 0.8 : 1) * (0.4 + 0.6 * power) * (1 + distance / 1.5) ** -0.3;
-    Object.assign(this, { rate, dull, wait: delay, at: 0, work: this.build(waves, rate, dull, hits, energy) });
+    this.loud = (inCloud ? 0.8 : 1) * (0.4 + 0.6 * power) * spread(1000 * distance);
+    Object.assign(this, { rate, dull, ears, turned, wait: delay, at: 0, work: this.build(waves, rate, dull, hits, energy, distance, brightness) });
+  }
+  /** Add one shock wave to `sound` from the direction `side` (-1 left, 1 right). */
+  place(sound, waves, seconds, loud, side, dull) {
+    const n = clamp(Math.round(dull + uniform(-2.5, 2.5)), 0, waves.length - 1), start = Math.floor(seconds * this.rate);
+    if (this.ears) {
+      const right = direction(side), soft = loud * Math.SQRT1_2;
+      for (let ear = 0; ear < 2; ear++) {
+        const turn = ear ? right : TURNS - 1 - right, { at, data } = (this.turned[n * TURNS + turn] ??= shadowed(waves[n], turn * STEP, this.rate));
+        const out = sound[ear], from = start + at, end = Math.min(data.length, out.length - from);
+        for (let i = 0; i < end; i++) out[from + i] += soft * data[i];
+      }
+      return;
+    }
+    const wave = waves[n], angle = ((clamp(side, -1, 1) + 1) * Math.PI) / 4, end = Math.min(wave.length, sound[0].length - start);
+    const l = loud * Math.cos(angle), r = loud * Math.sin(angle);
+    for (let i = 0; i < end; i++) { sound[0][start + i] += l * wave[i]; sound[1][start + i] += r * wave[i]; }
   }
   /** Compute the `sound` in small steps, one per `work.next()`, so that slow phones can do it while the thunder is on its way. */
-  *build(waves, rate, dull, hits, energy) {
+  *build(waves, rate, dull, hits, energy, distance, brightness) {
     const count = Math.floor(26 * rate), sound = [new Float32Array(count), new Float32Array(count)];
-    const add = (seconds, loud, side, dullness) => {
-      const wave = waves[clamp(Math.round(dullness + uniform(-2.5, 2.5)), 0, waves.length - 1)], start = Math.floor(seconds * rate);
-      const angle = ((clamp(side, -1, 1) + 1) * Math.PI) / 4, end = Math.min(wave.length, count - start);
-      const l = loud * Math.cos(angle), r = loud * Math.sin(angle);
-      for (let i = 0; i < end; i++) { sound[0][start + i] += l * wave[i]; sound[1][start + i] += r * wave[i]; }
-    };
+    const add = (seconds, loud, side, dullness) => this.place(sound, waves, seconds, loud, side, dullness);
+    const echoing = clamp(Math.sqrt(distance / 2), 0.5, 2); // what hills and clouds throw back gains on the direct sound with distance
     // big strikes have thousands of pieces: beyond a certain density, fewer but louder ones sound the same
     const small = clamp(Math.round(6000 / hits.length), 3, 8), every = Math.max(1, Math.floor(hits.length / 700));
     for (const [n, [at, loud, side, dullness]] of hits.entries()) {
@@ -283,10 +385,11 @@ class Strike {
     }
     for (let late = 0.25; late < 21; late += uniform(0.4, 2.2)) { // one echo after another
       yield;
-      const loud = 1.1 * Math.sqrt(every) * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
+      const loud = echoing * 1.1 * Math.sqrt(every) * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
+      const soft = dullness(1000 * distance + SPEED * late) - 3 * brightness + 2;
       for (let n = Math.floor(every * Math.random()); n < hits.length; n += every) {
         const [at, level] = hits[n];
-        add(at + late + 0.4 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), dull + 2 + 0.35 * late);
+        add(at + late + 0.4 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), soft);
       }
     }
     for (let at = 0.1, n = 1; at < 23; at += uniform(0, 0.006), n++) { // and from everywhere
@@ -319,12 +422,17 @@ class Strike {
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
-/** Makes equal levels about equally loud to the ear, in dB. */
+/** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -5, mountain: -9, forest: -6, swell: 0, breakers: 0, distant: -1, drops: 4, plinks: 6, heavy: 3, leaves: 3, tent: 3, roof: 4, metal: 4,
-  thunder: 1, blackbirds: 5, cuckoo: 6, pigeon: 2, woodpecker: 10, loon: 3, owl: 5, crickets: -3, frogs: 2, wolves: 7,
-  raven: 4, gulls: 8, toads: 4, cowbells: 1, bees: -2, whales: 2,
+  original: -6, open: -5, mountain: -8, forest: -6, swell: 0, breakers: 0, distant: 0.7, drops: 4, plinks: 6, heavy: 3, leaves: 3, tent: 3, roof: 4, metal: 4,
+  thunder: 13, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
+  raven: -2, gulls: -2.5, toads: -10, cowbells: -8.5, bees: -22, whales: 3.5,
 };
+/** Where the rain lands: metres away over the ground and height. */
+const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
+const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
+/** How much a sound at a place high or low is closer to straight ahead for the ears. */
+const narrow = ([far, z]) => far / Math.hypot(far, z - HEAD);
 const AUDIBLE = 0.003, MASTER = 0.17;
 /** Sound profiles hold the power of a layer at this many pitches, evenly spaced by ear between 35 and 12000 Hz. */
 const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
@@ -375,6 +483,7 @@ function overtones(levels, turns) {
 class Note {
   constructor(options) {
     Object.assign(this, { wait: 0, glide: 0, arch: 0, trill: [0, 1], throb: [0, 1], attack: 0.02, release: 0.04, overtone: 0.04, rough: [0.08, 120], alive: 0 }, options);
+    if (this.through) this.overtone *= this.through(2 * this.pitch) / this.through(this.pitch);
     this.phase = 0;
     this.beat = 0;
     this.low = 0;
@@ -427,15 +536,17 @@ class Note {
 /**
  * A call that follows measured curves: `call` holds its length, pitch (Hz) and loudness (dB) at evenly spaced moments and
  * the loudness of its overtones. Every time it is stretched, shifted and bent a little differently.
- * `shift` as factor, `bright` in dB per overtone, `growl` as [depth, per second] of uneven dips, `rough` as in Note, `path` as pan from and to,
- * `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice.
+ * `shift` as factor, `bright` in dB per overtone, `growl` as [depth, per second] of uneven dips, `rough` as in Note, `path` as place
+ * at each moment from 0 to 1, `through` as in `way`, `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice.
  */
 class Call {
-  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], path }) {
+  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], path, through = () => 1 }) {
     const last = call.pitch.length - 1, bend = uniform(-0.03, 0.03), arch = uniform(-0.02, 0.02);
     this.pitch = call.pitch.map((f, n) => Math.log2(f * shift) + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last));
     this.level = call.level.map((db) => db + uniform(-1.5, 1.5));
-    this.partials = call.overtones.map((db, n) => 10 ** ((db + bright * n) / 20));
+    const main = call.pitch[call.pitch.length >> 1] * shift, ground = through(main);
+    this.partials = call.overtones.map((db, n) => (10 ** ((db + bright * n) / 20) * through(main * (n + 1))) / ground);
+    if (air[2]) air = [(air[0] * through(air[2])) / ground, air[1], air[2]];
     Object.assign(this, { wait, loud: loud * 10 ** ((call.loud ?? 0) / 20), length: call.seconds * stretch, growl, rough, air, path, last, age: 0, phase: 0, turn: 0.25, beat: Math.random(), u: 0, now: 0 });
   }
   play(block, rate) {
@@ -476,8 +587,10 @@ const RINGING = new Float32Array(HOP); // room for all Knocks to work in
  */
 class Knocks {
   constructor(options) {
-    Object.assign(this, { attack: 0.001, loose: 0, click: 0, rough: [0, 500] }, options, { next: 0, since: Infinity, hit: 0, low: 0 });
-    this.modes = this.modes.map(([pitch, loud, fade]) => ({ pitch, loud, fade, x: 0, y: 0, cos: 0, sin: 0 }));
+    Object.assign(this, { attack: 0.001, loose: 0, click: 0, rough: [0, 500], through: () => 1 }, options, { next: 0, since: Infinity, hit: 0, low: 0 });
+    const ground = this.through(this.pitch);
+    this.modes = this.modes.map(([pitch, loud, fade]) => ({ pitch, loud: (loud * this.through(pitch)) / ground, fade, x: 0, y: 0, cos: 0, sin: 0 }));
+    this.click *= this.through(4000) / ground;
   }
   play(block, rate) {
     const { modes, strikes } = this;
@@ -543,6 +656,8 @@ class Knocks {
 class Howl {
   constructor(options) {
     Object.assign(this, options, { age: 0, phase: 0 });
+    const { through, pitch } = this;
+    if (through) this.partials = this.partials.map((v, n) => (v * through(pitch * (n + 1))) / through(pitch));
   }
   play(block, rate) {
     if (!this.waver) { // voice, pitch and overtones never hold still
@@ -587,7 +702,10 @@ class Woods {
     // everything is stored twice in a row, so that no reading has to wrap around
     Object.assign(this, { data: new Float32Array(2 * size), first: new Float32Array(2 * size), size, mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
     this.wet = new Float32Array(HOP / 2);
+    this.other = new Float32Array(HOP / 2);
     this.last = [0, 0];
+    // for headphones: what differs between the ears fades below this pitch, as in a diffuse field (1 / (1 + 2 (f / 360 Hz)²))
+    Object.assign(this, { both: 0, follow: 1 - Math.exp((-2 * Math.PI * 360) / rate) });
     const echoes = (count, time) => {
       const all = Array.from({ length: count }, () => {
         const t = time();
@@ -611,8 +729,8 @@ class Woods {
       for (let i = 0; i < wet.length; i++) wet[i] += a * data[p++] + b * data[q++] + c * data[r++] + d * data[s++];
     }
   }
-  /** Echo `input` into both channels, as loud as the input itself. */
-  play(input, left, right) {
+  /** Echo `input` into both channels, as loud as the input itself. `from` and `to` tell how much it is for headphones at both ends of the block. */
+  play(input, left, right, from = 0, to = from) {
     const { data, first, mask, at, wet, damp } = this, size = wet.length;
     let loudest = 0;
     for (let i = 0; i < size; i++) {
@@ -631,6 +749,11 @@ class Woods {
     this.gather(data, this.near);
     first.set(wet, at);
     first.set(wet, at + this.size);
+    if (from || to) {
+      this.alike(left, right, from, (to - from) / HOP);
+      this.at = (at + size) & mask;
+      return;
+    }
     for (let ear = 0; ear < 2; ear++) {
       const out = ear ? right : left;
       this.gather(first, this.ears[ear]);
@@ -643,6 +766,24 @@ class Woods {
     }
     this.at = (at + size) & mask;
   }
+  /** Like the end of `play`, with the two ears alike at low pitches: `share` of that, changing by `slope` per sample. */
+  alike(left, right, share, slope) {
+    const { wet, other, first, follow } = this, size = wet.length;
+    this.gather(first, this.ears[0]);
+    other.set(wet);
+    this.gather(first, this.ears[1]);
+    let [lastLeft, lastRight] = this.last, { both } = this;
+    for (let i = 0; i < 2 * size; i++) {
+      const n = i >> 1, l = i & 1 ? other[n] : 0.5 * (lastLeft + other[n]), r = i & 1 ? wet[n] : 0.5 * (lastRight + wet[n]);
+      if (i & 1) { lastLeft = other[n]; lastRight = wet[n]; }
+      both += follow * (0.5 * (l - r) - both);
+      const cut = (share + slope * i) * both;
+      left[i] += l - cut;
+      right[i] += r + cut;
+    }
+    this.last = [lastLeft, lastRight];
+    this.both = both;
+  }
 }
 
 /** Power passed between the pitches `low` and `high`; all pitches are logarithms of Hz. */
@@ -650,13 +791,15 @@ const between = (x, low, high, steep) => 1 / ((1 + Math.exp(2 * steep * (low - x
 
 class Engine {
   constructor({ calls, ...model }, sampleRate) {
-    this.calls = calls; // measured animal calls
+    this.measured = calls; // animal calls
+    this.calls = []; // {layer, x, y, z, seconds, loud} of every call and breaking wave since the caller last emptied it
     this.rate = sampleRate;
     this.dt = HOP / sampleRate;
     const silent = () => Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0]));
     this.params = {
       ...silent(),
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
+      ears: 0, // 0: loudspeakers, where `width` sets how far apart the channels are; 1: headphones
       lightning: 0, strikes: 2, distance: 4, power: 0.5, // strikes per minute, distance in km; lightning is only seen, never heard
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
@@ -719,6 +862,15 @@ class Engine {
     this.rr = new Float64Array(knots.length);
     this.lr = new Float64Array(knots.length);
     this.db = new Float64Array(BANDS);
+    // Headphones: `headphones` for noise, drops and new thunder; `worn` moves there over a few blocks, for what plays on.
+    Object.assign(this, { headphones: false, worn: 0, before: 0, skewed: false });
+    this.li = new Float64Array(knots.length); // imaginary part of what both ears share
+    this.buses = []; // mono sound per direction, on its way to the two ears
+    Object.assign(this, { ahead: [new Float32Array(2 * HOP), new Float32Array(2 * HOP)], pole: [0, 0], ringing: 0 });
+    this.side = Array.from({ length: TURNS }, (_, n) => earAt(n * STEP, sampleRate));
+    this.heads = []; // noise weights per direction, filled when needed
+    this.everywhere = this.weights((n, f) => [1, 1, this.diffuse(f), 0]);
+    this.airs = {}; // what air leaves of the power at each knot, for far noise
     this.tail = [new Float32Array(2 * N), new Float32Array(2 * N)];
     this.out = [new Float32Array(HOP), new Float32Array(HOP)];
     this.kinds = {};
@@ -726,7 +878,7 @@ class Engine {
     this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 13, 20), over: new Float32Array(HOP) };
     this.kinds.storm = {
       tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false, near: [0, 1].map(() => new Float32Array(HOP / 8 + 3)),
-      waves: shocks(sampleRate / 8), shapes: [], // thunder is so dull that an eighth of the samples will do
+      waves: shocks(sampleRate / 8), shapes: [], turned: [], place: spot(0, 4000, 2500), // thunder is so dull that an eighth of the samples will do
     };
     this.setupScene();
     this.setupAnimals();
@@ -750,25 +902,32 @@ class Engine {
   setupScene() {
     const slow = [[10, 150], [8, 90], [6, 40]];
     const { wind, waves, rain } = this.kinds;
-    const source = (kind, pan, tilt, gain, local, mods = kind.mods) => ({
-      pan, tilt, gain, local: new Tide(...local), wander: new Drift(4, this.dt), roar: new Drift(9, this.dt), rustle: new Drift(3, this.dt), sway: new Drift(25, this.dt), flutter: new Flutter(mods, this.dt),
+    const source = (kind, place, tilt, gain, local, mods = kind.mods) => ({
+      ...place, tilt, gain, local: new Tide(...local), wander: new Drift(4, this.dt), roar: new Drift(9, this.dt), rustle: new Drift(3, this.dt), sway: new Drift(25, this.dt), flutter: new Flutter(mods, this.dt),
     });
+    /** Give nearer sources of one layer more of its power, without changing the whole. */
+    const share = (sources) => {
+      const powers = sources.map((s) => way(s).gain ** 2), mean = powers.reduce((a, b) => a + b) / powers.length;
+      sources.forEach((s, n) => { s.near = powers[n] / mean; });
+      return sources;
+    };
     const gusts = [[4, 25], [3, 12], [2, 7]], showers = [[10, 60], [8, 40], [5, 20]];
     wind.tide = new Tide(...slow);
     wind.direction = new Drift(60, this.dt);
     wind.past = new Float32Array(Math.ceil(12 / this.dt)); // gusts reach each group of trees at a different time
     wind.at = 0;
     wind.past.fill(wind.tide.next(0));
-    wind.sources = [source(wind, -0.85, 0, -4, gusts), source(wind, -0.3, -5, -5, gusts), source(wind, 0.35, -2, -4, gusts), source(wind, 0.9, -4, -4, gusts)];
-    const place = (pan, more = {}) => ({
-      pan, ...more, local: new Tide(...gusts), gust: new Smooth(2.5, this.dt), flurry: new Smooth(0.6, this.dt), eddy: new Smooth(1.2, this.dt),
+    wind.sources = [[-0.85, 0, -4], [-0.3, -5, -5], [0.35, -2, -4], [0.9, -4, -4]].map(([pan, tilt, gain]) => source(wind, spot(pan, 10, 3), tilt, gain, gusts));
+    for (const s of [wind.sources[0], wind.sources[3]]) s.y = -s.y; // the outer two blow from behind, which the ears can't tell
+    const place = (where, more = {}) => ({
+      ...where, ...more, local: new Tide(...gusts), gust: new Smooth(2.5, this.dt), flurry: new Smooth(0.6, this.dt), eddy: new Smooth(1.2, this.dt),
       wobble: new Smooth(0.8, this.dt), turn: new Smooth(5, this.dt), swish: new Smooth(0.12, this.dt), brush: new Smooth(0.4, this.dt), moving: 0,
     });
-    wind.open = [place(-0.7), place(0), place(0.7)];
-    wind.gaps = [[-0.9, 210], [-0.5, 340], [0.1, 270], [0.5, 460], [0.9, 610]].map(([pan, pitch]) => place(pan, { pitch, narrow: uniform(0.09, 0.14) }));
-    wind.trees = [[-0.95, 1], [-0.55, 0.7], [-0.15, 1.2], [0.25, 0.8], [0.6, 1.1], [0.95, 0.75]].map(([pan, size]) => place(pan, { size }));
+    wind.open = [-0.7, 0, 0.7].map((pan) => place(spot(pan, 0.3, HEAD))); // around the ears
+    wind.gaps = share([[-0.9, 25, 4, 210], [-0.5, 45, 12, 340], [0.1, 18, 2, 270], [0.5, 60, 20, 460], [0.9, 35, 8, 610]].map(([pan, far, z, pitch]) => place(spot(pan, far, z), { pitch, narrow: uniform(0.09, 0.14) })));
+    wind.trees = share([[-0.95, 12, 1], [-0.55, 25, 0.7], [-0.15, 30, 1.2], [0.25, 15, 0.8], [0.6, 10, 1.1], [0.95, 20, 0.75]].map(([pan, far, size]) => place(spot(pan, far, 7 * size), { size })));
     waves.tide = new Tide(...slow);
-    waves.far = source(waves, 0, -6, -23, showers, waves.quick);
+    waves.far = source(waves, spot(0, SEA), -6, -23, showers, waves.quick);
     waves.wait = 0;
     waves.period = new Smooth(60, this.dt); // the beat itself slowly speeds up and slows down
     waves.groups = new Smooth(50, this.dt); // several bigger waves in a row, then smaller ones
@@ -802,33 +961,49 @@ class Engine {
   /** Pitches and rhythms follow the measured recordings; which animal sings what is drawn at random. */
   setupAnimals() {
     const animals = this.kinds.animals;
-    // `far` from 0 (close) to 1 (distant) makes an animal quieter, duller and more echoing
+    // each `spot` is [pan, metres over the ground, height]
     // one species, so all crickets sing at nearly the same pitch; different ones would form chords
     const chirp = logUniform([3700, 4200]);
-    animals.crickets = [[0.3, 0.35], [-0.6, 0.8], [0.85, 1.2], [-0.95, 1.4], [-0.2, 1.6], [0.6, 1.8]].map(([pan, far]) => ({
-      pan, far, pitch: chirp * uniform(0.975, 1.025), pulses: 3 + Math.floor(2 * Math.random()),
+    animals.crickets = [[0.3, 3], [-0.6, 7], [0.85, 14], [-0.95, 20], [-0.2, 28], [0.6, 40]].map(([pan, far]) => ({
+      ...spot(pan, far, 0.1), pitch: chirp * uniform(0.975, 1.025), pulses: 3 + Math.floor(2 * Math.random()),
       beat: uniform(0.04, 0.05), every: uniform(0.45, 0.8), wait: uniform(0, 3), singing: uniform(10, 40),
     }));
-    animals.blackbirds = [[-0.45, 0.4], [0.75, 0.9]].map(([pan, far], i) => ({
-      pan, far, songs: Array.from({ length: 12 }, () => this.motif()), last: -1, wait: 1 + 4 * i, singing: uniform(60, 180),
+    animals.blackbirds = [[-0.45, 18, 8], [0.75, 45, 12]].map(([pan, far, z], i) => ({
+      ...spot(pan, far, z), songs: Array.from({ length: 12 }, () => this.motif()), last: -1, wait: 1 + 4 * i, singing: uniform(60, 180),
     }));
-    animals.woodpeckers = [{ pan: -0.5, far: 0.5, pitch: logUniform([820, 1000]), wait: 1.5 }, { pan: 0.7, far: 0.95, pitch: logUniform([780, 1050]), wait: uniform(8, 25) }];
-    animals.frogs = [[-0.85, 0.8], [-0.45, 0.35], [-0.1, 0.9], [0.25, 0.55], [0.55, 1], [0.9, 0.7]].map(([pan, far]) => ({
-      pan, far, pitch: logUniform([680, 880]), mouth: [uniform(1.7, 2.4), uniform(0.3, 0.7), uniform(2.9, 3.7), uniform(0.05, 0.15)], beat: uniform(70, 105), every: uniform(0.17, 0.23), wait: uniform(0, 5), singing: uniform(15, 60),
+    animals.woodpeckers = [{ ...spot(-0.5, 25, 7), pitch: logUniform([820, 1000]), wait: 1.5 }, { ...spot(0.7, 55, 10), pitch: logUniform([780, 1050]), wait: uniform(8, 25) }];
+    animals.frogs = [[-0.85, 14], [-0.45, 6], [-0.1, 18], [0.25, 9], [0.55, 22], [0.9, 12]].map(([pan, far]) => ({ // along the shore
+      ...spot(pan, far), pitch: logUniform([680, 880]), mouth: [uniform(1.7, 2.4), uniform(0.3, 0.7), uniform(2.9, 3.7), uniform(0.05, 0.15)], beat: uniform(70, 105), every: uniform(0.17, 0.23), wait: uniform(0, 5), singing: uniform(15, 60),
     }));
     animals.pack = { wait: 2 };
-    animals.wolves = [-0.6, 0.1, 0.5, -0.2].map((pan, i) => ({ pan, far: [0.75, 1, 0.9, 1][i], pitch: [390, 460, 330, 540][i] * uniform(0.94, 1.06),
+    animals.wolves = [[-0.6, 250, 20], [0.1, 600, 40], [0.5, 400, 30], [-0.2, 550, 35]].map(([pan, far, z], i) => ({ ...spot(pan, far, z), pitch: [390, 460, 330, 540][i] * uniform(0.94, 1.06),
       voice: [1, uniform(0.22, 0.34), uniform(0.16, 0.28), uniform(0.03, 0.06)] }));
-    animals.cuckoos = [{ pan: 0.5, far: 0.65, wait: 2 }, { pan: -0.8, far: 1, wait: uniform(20, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.97, 1.04), step: uniform(3.7, 4.9), every: uniform(1.25, 1.6), singing: uniform(15, 40) }));
-    animals.pigeons = [{ pan: -0.35, far: 0.4, wait: 1 }, { pan: 0.75, far: 0.85, wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.95, 1.12) }));
-    animals.ravens = [{ pan: 0.3, far: 0.7, wait: 1.5 }, { pan: -0.7, far: 1, wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.85, 1) }));
-    animals.gulls = [{ pan: -0.4, far: 0.95, wait: 2 }, { pan: 0.6, far: 1.15, wait: uniform(8, 30) }, { pan: 0.1, far: 1.3, wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.86, 1) }));
-    animals.toads = [[-0.7, 0.5], [0.15, 0.3], [0.6, 0.8], [-0.25, 1], [0.95, 0.7]].map(([pan, far], n) => ({ pan, far, pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
-    animals.cows = [[-0.6, 0.6], [0.2, 0.35], [0.7, 0.8], [-0.2, 1]].map(([pan, far], n) => ({ pan, far, pitch: [410, 345, 520, 465][n] * uniform(0.95, 1.05), ring: [1.018, 1.52, 2.55, 3.41, 4.75, 7.28].map((ratio) => ratio * uniform(0.94, 1.06)), wait: uniform(0, 3), singing: uniform(20, 60) }));
-    animals.bee = { far: 0.5, wait: 0.5 };
-    animals.whales = [{ pan: -0.3, far: 0.5, wait: 1 }, { pan: 0.6, far: 1, wait: uniform(10, 25) }];
-    animals.loons = [{ pan: -0.25, far: 0.65, wait: 2 }, { pan: 0.7, far: 1, wait: uniform(20, 50) }].map((bird) => ({ ...bird, pitch: uniform(0.93, 1.04) }));
-    animals.owls = [{ pan: 0.4, far: 0.75, pitch: uniform(0.96, 1.04), wait: 2 }, { pan: -0.8, far: 1, pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
+    animals.cuckoos = [{ ...spot(0.5, 80, 12), wait: 2 }, { ...spot(-0.8, 180, 15), wait: uniform(20, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.97, 1.04), step: uniform(3.7, 4.9), every: uniform(1.25, 1.6), singing: uniform(15, 40) }));
+    animals.pigeons = [{ ...spot(-0.35, 20, 9), wait: 1 }, { ...spot(0.75, 60, 11), wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.95, 1.12) }));
+    animals.ravens = [{ ...spot(0.3, 70, 30), wait: 1.5 }, { ...spot(-0.7, 180, 50), wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.85, 1) }));
+    animals.gulls = [{ ...spot(-0.4, 60, 15), wait: 2 }, { ...spot(0.6, 100, 25), wait: uniform(8, 30) }, { ...spot(0.1, 150, 30), wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.86, 1) }));
+    animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
+    animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 40], [-0.2, 60]].map(([pan, far], n) => ({ ...spot(pan, far, 1.2), pitch: [410, 345, 520, 465][n] * uniform(0.95, 1.05), ring: [1.018, 1.52, 2.55, 3.41, 4.75, 7.28].map((ratio) => ratio * uniform(0.94, 1.06)), wait: uniform(0, 3), singing: uniform(20, 60) }));
+    animals.bee = { ...spot(0.3, 3, 0.8), wait: 0.5 };
+    animals.whales = [{ ...spot(-0.3, 400, -30), wait: 1 }, { ...spot(0.6, 1200, -50), wait: uniform(10, 25) }]; // far under water
+    animals.loons = [{ ...spot(-0.25, 60), wait: 2 }, { ...spot(0.7, 180), wait: uniform(20, 50) }].map((bird) => ({ ...bird, pitch: uniform(0.93, 1.04) })); // on the lake
+    animals.owls = [{ ...spot(0.4, 40, 10), pitch: uniform(0.96, 1.04), wait: 2 }, { ...spot(-0.8, 120, 12), pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
+  }
+
+  /** A bumblebee's way from one side past the listener to the other; with `stop` it rests at a flower there for a while. */
+  flight(side, stop) {
+    const from = spot(-side * uniform(0.5, 0.95), uniform(18, 28), uniform(0.8, 2)), to = spot(side * uniform(0.3, 0.95), uniform(15, 28), uniform(0.8, 2));
+    const near = spot(uniform(-0.6, 0.6), uniform(1, 2.5), uniform(0.4, 1.5)), rest = 2 / 23;
+    return (u) => {
+      const mix = (a, b, c, t) => ({ x: (1 - t) ** 2 * a.x + 2 * t * (1 - t) * b.x + t * t * c.x, y: (1 - t) ** 2 * a.y + 2 * t * (1 - t) * b.y + t * t * c.y, z: (1 - t) ** 2 * a.z + 2 * t * (1 - t) * b.z + t * t * c.z });
+      if (stop === undefined) { // a curve through the nearest place half way
+        const bend = { x: 2 * near.x - (from.x + to.x) / 2, y: 2 * near.y - (from.y + to.y) / 2, z: 2 * near.z - (from.z + to.z) / 2 };
+        return mix(from, bend, to, u);
+      }
+      if (u < stop - rest) { const t = smoothstep(u / (stop - rest)); return mix(from, { x: (from.x + near.x) / 2, y: (from.y + near.y) / 2, z: (from.z + near.z) / 2 }, near, t); }
+      const t = smoothstep(clamp((u - stop - rest) / (1 - stop - rest), 0, 1));
+      return mix(near, { x: (near.x + to.x) / 2, y: (near.y + to.y) / 2, z: (near.z + to.z) / 2 }, to, t);
+    };
   }
 
   /** A blackbird phrase: a few fluted, sliding notes, sometimes with a faint squeaky end. */
@@ -859,16 +1034,27 @@ class Engine {
   /** Every animal rests, sings for a while and moves on; `pace` stretches the pauses, never the calls. */
   animals(kind, dt) {
     const { crickets, blackbirds, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales } = this.volume, { brightness, lively } = this.params;
+    // `wet` of a note is how much its surroundings throw back: open grass little, rock, forest and water much
     const call = (layer, animal, note, Voice = Note) => {
-      const { far } = animal;
-      const loud = 10 ** ((-14 * far) / 20) * (note.pitch / 1500) ** (brightness / 2) * note.loud;
-      kind.voices.push({ layer, pan: animal.pan, wet: note.wet ?? 0.12 + 0.45 * far, send: note.water ? kind.over : kind.send, note: new Voice({ overtone: 0.05 * (1 - far), ...note, loud }) });
+      const from = way(animal), gain = note.path ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
+      const loud = gain * (note.pitch / 1500) ** (brightness / 2) * note.loud;
+      const voice = {
+        layer, pan: from.pan, ear: direction(from.side), wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,
+        place: animal, gain: from.gain, path: note.path, note: new Voice({ overtone: 0.025, ...note, loud, through: from.through }),
+      };
+      kind.voices.push(voice);
+      return voice;
+    };
+    /** Tell the page about the call that `voice` begins, as soon as it sounds. */
+    const tell = (voice, seconds) => {
+      const { place: { x, y, z }, gain, layer } = voice;
+      voice.event = { layer, x, y, z, seconds, loud: this.params[layer] * gain };
     };
     const any = (list) => list[Math.floor(list.length * Math.random())];
     /** A measured call, or one of a list, with everything Call understands. */
     const voice = (layer, animal, calls, more) => {
       const measured = Array.isArray(calls) ? any(calls) : calls;
-      call(layer, animal, { call: measured, shift: animal.pitch * uniform(0.985, 1.015), bright: -2.5 * animal.far, pitch: measured.pitch[measured.pitch.length >> 1], ...more }, Call);
+      return call(layer, animal, { call: measured, shift: animal.pitch * uniform(0.985, 1.015), bright: -1.5, pitch: measured.pitch[measured.pitch.length >> 1], ...more }, Call);
     };
     /** Count down to the next call; between bouts the animal stays silent for `rest` seconds. */
     const due = (layer, animal, song, rest) => {
@@ -886,10 +1072,11 @@ class Engine {
         const pitch = c.pitch * 2 ** (uniform(-0.1, 0.1) / 12), effort = uniform(0.8, 1), pulses = c.pulses - (Math.random() < 0.15 ? 1 : 0);
         for (let p = 0; p < pulses; p++) {
           const length = c.beat * uniform(0.42, 0.55) * (p ? 1 : 0.8);
-          call("crickets", c, {
+          const chirped = call("crickets", c, {
             wait: 0.002 + p * c.beat * uniform(0.97, 1.03), length, pitch: pitch * uniform(0.997, 1.003), glide: uniform(-1.6, -1),
-            loud: 1.8 * effort * (p ? uniform(0.85, 1) : uniform(0.45, 0.65)), attack: 0.2 * length, release: 0.7 * length, overtone: 0.05, rough: [0.1, 120], scrape: 0.35 * Math.max(0, 1 - c.far), wet: 0.1,
+            loud: 1.8 * effort * (p ? uniform(0.85, 1) : uniform(0.45, 0.65)), attack: 0.2 * length, release: 0.7 * length, overtone: 0.05, rough: [0.1, 120], scrape: 0.2, wet: 0.12,
           });
+          if (!p) tell(chirped, pulses * c.beat);
         }
         c.wait = c.pulses * c.beat + c.every * uniform(0.88, 1.16) * (Math.random() < 0.06 ? uniform(2, 5) : 1);
       }
@@ -897,7 +1084,7 @@ class Engine {
     if (blackbirds > AUDIBLE) {
       for (const bird of kind.blackbirds) {
         if (!due("blackbirds", bird, [60, 240], [15, 90])) continue;
-        if (bird.moved) { bird.moved = false; bird.pan = uniform(-0.9, 0.9); bird.far = uniform(0.3, 1); }
+        if (bird.moved) { bird.moved = false; Object.assign(bird, spot(uniform(-0.9, 0.9), logUniform([15, 60]), uniform(6, 14))); }
         let pick = Math.floor(Math.random() * (bird.songs.length - 1));
         if (pick >= bird.last) pick++; // never the same phrase twice in a row
         if (Math.random() < 0.08) bird.songs[pick] = this.motif();
@@ -907,10 +1094,11 @@ class Engine {
         let late = 0; // the phrase stays recognisable, but is never sung the same way twice
         for (const n of notes.slice(0, until)) {
           const own = n.length * uniform(0.9, 1.1);
-          call("blackbirds", bird, {
+          const sung = call("blackbirds", bird, {
             rough: [uniform(0.02, 0.06), 90], ...n, wait: 0.002 + n.at + late, length: own, pitch: n.pitch * shift * uniform(0.985, 1.015), loud: 0.9 * n.loud * uniform(0.75, 1),
             attack: Math.min(uniform(0.015, 0.035), 0.35 * own), release: Math.min(0.08, 0.55 * own),
           });
+          if (!n.at) tell(sung, length);
           late += own - n.length + uniform(-0.008, 0.015);
         }
         bird.wait = length + logUniform([3, 8]);
@@ -919,9 +1107,10 @@ class Engine {
     if (cuckoo > AUDIBLE) {
       for (const bird of kind.cuckoos) {
         if (!due("cuckoo", bird, [12, 50], [15, 70])) continue;
-        if (bird.moved) { bird.moved = false; bird.pan = uniform(-0.9, 0.9); bird.far = uniform(0.5, 1); }
-        const high = 705 * bird.pitch * uniform(0.995, 1.005), note = { overtone: 0.03, rough: [0.1, 110], alive: 0.12, wet: 0.35 + 0.4 * bird.far }, effort = uniform(0.75, 1);
-        call("cuckoo", bird, { ...note, wait: 0.002, length: uniform(0.13, 0.16), pitch: high, glide: uniform(-1.4, -0.6), arch: uniform(1.2, 2.2), loud: 1.3 * effort, attack: 0.05, release: 0.06 });
+        if (bird.moved) { bird.moved = false; Object.assign(bird, spot(uniform(-0.9, 0.9), logUniform([50, 200]), uniform(8, 18))); }
+        const high = 705 * bird.pitch * uniform(0.995, 1.005), note = { overtone: 0.03, rough: [0.1, 110], alive: 0.12, wet: 0.45 }, effort = uniform(0.75, 1);
+        const first = call("cuckoo", bird, { ...note, wait: 0.002, length: uniform(0.13, 0.16), pitch: high, glide: uniform(-1.4, -0.6), arch: uniform(1.2, 2.2), loud: 1.3 * effort, attack: 0.05, release: 0.06 });
+        tell(first, 0.55);
         call("cuckoo", bird, { ...note, wait: uniform(0.26, 0.3), length: uniform(0.18, 0.24), pitch: 1.035 * high * 2 ** (-(bird.step + uniform(-0.15, 0.15)) / 12), glide: uniform(0, 0.4), loud: 1.15 * effort * uniform(0.85, 1.1), attack: 0.045, release: 0.1 });
         bird.wait = bird.every * uniform(0.88, 1.2) * (Math.random() < 0.08 ? 2 : 1);
       }
@@ -929,15 +1118,20 @@ class Engine {
     if (pigeon > AUDIBLE) {
       for (const bird of kind.pigeons) {
         if (!due("pigeon", bird)) continue;
-        if (Math.random() < 0.2) { bird.pan = uniform(-0.9, 0.9); bird.far = uniform(0.35, 1); }
+        if (Math.random() < 0.2) Object.assign(bird, spot(uniform(-0.9, 0.9), logUniform([15, 70]), uniform(6, 14)));
         // the same phrase again and again, cut short at the end; three of them were measured
-        const coos = this.calls.pigeon, times = 2 + Math.floor(4 * Math.random());
-        const coo = (n, at) => voice("pigeon", bird, coos[n], { wait: 0.002 + at + uniform(0, 0.08), shift: bird.pitch * uniform(0.96, 1.04), stretch: uniform(0.88, 1.1), loud: 1.7 * uniform(0.75, 1), rough: [0.14, 45], air: [0.12, 90, 430], wet: 0.2 + 0.3 * bird.far });
+        const coos = this.measured.pigeon, times = 2 + Math.floor(4 * Math.random());
+        const coo = (n, at) => voice("pigeon", bird, coos[n], { wait: 0.002 + at + uniform(0, 0.08), shift: bird.pitch * uniform(0.96, 1.04), stretch: uniform(0.88, 1.1), loud: 1.7 * uniform(0.75, 1), rough: [0.14, 45], air: [0.12, 90, 430], wet: 0.4 });
+        let first;
         for (let n = 0; n < times; n++) {
           const phrase = any([[0, 1, 2, 3], [0, 1, 2, 3], [5, 6, 7], [8, 9, 10]]);
-          for (const k of phrase) coo(k, 2.9 * n + coos[k].at - coos[phrase[0]].at);
+          for (const k of phrase) {
+            const cooed = coo(k, 2.9 * n + coos[k].at - coos[phrase[0]].at);
+            first ??= cooed;
+          }
         }
         coo(6, 2.9 * times);
+        tell(first, 2.9 * times + 1);
         bird.wait = 2.9 * times + logUniform([8, 40]);
       }
     }
@@ -945,8 +1139,9 @@ class Engine {
       kind.loons.forEach((bird, i) => {
         if (!due("loon", bird)) return;
         // a wail: slides up, leaps to a long high note and often falls back
-        const first = uniform(0.4, 0.7), long = uniform(1.1, 1.8), wail = (wait, length, pitch, more) => call("loon", bird, { wait, length, pitch: pitch * bird.pitch * uniform(0.99, 1.01), overtone: 0.05, rough: [0.1, 80], alive: 0.14, wet: 1.1, water: true, ...more });
-        wail(0.002, first + 0.05, 690, { glide: 1.2, loud: 0.8, attack: 0.18, release: 0.06 });
+        const first = uniform(0.4, 0.7), long = uniform(1.1, 1.8), wail = (wait, length, pitch, more) => call("loon", bird, { wait, length, pitch: pitch * bird.pitch * uniform(0.99, 1.01), overtone: 0.05, rough: [0.1, 80], alive: 0.14, wet: 0.75, water: true, ...more });
+        const rising = wail(0.002, first + 0.05, 690, { glide: 1.2, loud: 0.8, attack: 0.18, release: 0.06 });
+        tell(rising, first + long);
         wail(0.002 + first, long, 925, { glide: -0.8, arch: 0.2, loud: 1.4, attack: 0.06, release: 0.3 });
         if (Math.random() < 0.6) wail(first + long - 0.12, uniform(0.35, 0.55), 700, { glide: -0.5, loud: 0.7, attack: 0.06, release: 0.28 });
         bird.wait = first + long + logUniform([12, 50]);
@@ -968,16 +1163,17 @@ class Engine {
           at += long ? length + uniform(0.2, 0.45) : f.every * uniform(0.93, 1.08);
         }
         const pitch = f.pitch * uniform(0.96, 1.04);
-        call("frogs", f, { wait: 0.002, strikes, pitch, 
-          modes: [[pitch, 1, 0.003], [f.mouth[0] * pitch, f.mouth[1] * (1.2 - 0.6 * f.far), 0.0025], [f.mouth[2] * pitch, f.mouth[3] * (1 - 0.8 * f.far), 0.002], [0.55 * pitch, 0.35, 0.004]],
-          loose: 0.09, attack: 0.0008, rough: [0.4, 350], loud: 1.9 }, Knocks);
+        const croak = call("frogs", f, { wait: 0.002, strikes, pitch,
+          modes: [[pitch, 1, 0.003], [f.mouth[0] * pitch, 0.85 * f.mouth[1], 0.0025], [f.mouth[2] * pitch, 0.5 * f.mouth[3], 0.002], [0.55 * pitch, 0.35, 0.004]],
+          loose: 0.09, attack: 0.0008, rough: [0.4, 350], loud: 1.9, wet: 0.6 }, Knocks);
+        tell(croak, at);
         f.wait = at + logUniform([0.8, 5]);
       }
     }
     if (woodpecker > AUDIBLE) {
       for (const w of kind.woodpeckers) {
         if (!due("woodpecker", w)) continue;
-        if (Math.random() < 0.15) { w.pitch = logUniform([780, 1050]); w.pan = uniform(-0.9, 0.9); } // on to another tree
+        if (Math.random() < 0.15) { w.pitch = logUniform([780, 1050]); Object.assign(w, spot(uniform(-0.9, 0.9), logUniform([20, 60]), uniform(4, 12))); } // on to another tree
         // the strikes come faster and faster, swell quickly and fade away
         const count = 10 + Math.floor(5 * Math.random()), speed = uniform(0.92, 1.08), strikes = [];
         for (let n = 0, at = 0; n < count; n++) {
@@ -986,9 +1182,10 @@ class Engine {
           at += speed * (0.038 + 0.022 * (1 - u) ** 1.4) * uniform(0.97, 1.03);
         }
         const { pitch } = w;
-        call("woodpecker", w, { wait: 0.002, strikes, pitch, 
+        const drum = call("woodpecker", w, { wait: 0.002, strikes, pitch,
           modes: [[pitch, 1, 0.007], [1.07 * pitch, 0.5, 0.009], [1.38 * pitch, 0.5, 0.005], [1.9 * pitch, 0.25, 0.003], [0.55 * pitch, 0.15, 0.008]],
-          loose: 0.03, attack: 0.0007, click: 0.7 * (1.2 - w.far), wet: 0.6, loud: 1.6 }, Knocks);
+          loose: 0.03, attack: 0.0007, click: 0.35, wet: 0.6, loud: 1.6 }, Knocks);
+        tell(drum, strikes.at(-1).at + 0.05);
         w.wait = 1 + logUniform([5, 30]);
       }
     }
@@ -998,10 +1195,11 @@ class Engine {
       let at = 0.002, last = 0;
       for (let n = 0; n < count + (Math.random() < 0.5 ? 1 : 0); n++) {
         const w = kind.wolves[(first + (n % count)) % 4], length = logUniform(Math.random() < 0.12 ? [5.5, 7] : [2, 5.5]), crack = Math.random() < 0.45 ? uniform(0.35, 1) : 0;
-        call("wolves", w, {
+        const howl = call("wolves", w, {
           wait: at, length, pitch: w.pitch * uniform(0.93, 1.07), rise: uniform(3, 7), climb: uniform(0.07, 0.22), sag: uniform(1.5, 4.5), drop: uniform(1, 5),
-          crack, jump: uniform(3, 6), attack: uniform(0.12, 0.35), partials: w.voice.map((v, n) => (n ? v * (1.1 - 0.5 * w.far) : v)), loud: 1.7 * uniform(0.7, 1),
+          crack, jump: uniform(3, 6), attack: uniform(0.12, 0.35), partials: w.voice.map((v, n) => (n ? 0.65 * v : v)), loud: 1.7 * uniform(0.7, 1), wet: 0.35,
         }, Howl);
+        tell(howl, length);
         last = at + length;
         at += count === 1 ? length + uniform(2, 5) : uniform(2.5, 7);
       }
@@ -1010,8 +1208,9 @@ class Engine {
     if (owl > AUDIBLE) {
       for (const o of kind.owls) {
         if (!due("owl", o)) continue;
-        const height = o.pitch * 2 ** (this.params.hoot / 12), pause = uniform(3.2, 4.6), hoot = (wait, length, pitch, more) => call("owl", o, { wait, length, pitch: pitch * height, attack: 0.06, release: 0.18, loud: 1.4, overtone: 0.16, rough: [0.09, 80], ...more });
-        hoot(0.002, uniform(0.8, 0.95), 915, { glide: -3.4, arch: 1.1 });
+        const height = o.pitch * 2 ** (this.params.hoot / 12), pause = uniform(3.2, 4.6), hoot = (wait, length, pitch, more) => call("owl", o, { wait, length, pitch: pitch * height, attack: 0.06, release: 0.18, loud: 1.4, overtone: 0.16, rough: [0.09, 80], wet: 0.4, ...more });
+        const first = hoot(0.002, uniform(0.8, 0.95), 915, { glide: -3.4, arch: 1.1 });
+        tell(first, 3 + pause);
         hoot(0.9 + pause, 0.13, 750, { glide: -1.5, arch: 0.8, loud: 0.8, attack: 0.03, release: 0.06 });
         hoot(1.65 + pause, uniform(1.15, 1.4), 850, { glide: -2.2, arch: 1, throb: [0.7, uniform(4.5, 7)] });
         o.wait = 3 + pause + logUniform([7, 30]);
@@ -1020,33 +1219,37 @@ class Engine {
     if (raven > AUDIBLE) {
       for (const bird of kind.ravens) {
         if (!due("raven", bird)) continue;
-        if (Math.random() < 0.4) { bird.pan = uniform(-0.9, 0.9); bird.far = uniform(0.6, 1.1); }
+        if (Math.random() < 0.4) Object.assign(bird, spot(uniform(-0.9, 0.9), logUniform([50, 250]), uniform(10, 60)));
         const every = uniform(0.6, 1);
-        let at = 0.002;
+        let at = 0.002, first;
         for (let n = 1 + Math.floor(3.4 * Math.random()); n > 0; n--) {
-          voice("raven", bird, this.calls.raven, { wait: at, loud: 1.3 * uniform(0.7, 1), shift: bird.pitch * uniform(0.94, 1.06), bright: -1 - bird.far, growl: [0.4, 55], rough: [0.5, 140], air: [1.3, 260, 930], wet: 0.8 });
+          const croak = voice("raven", bird, this.measured.raven, { wait: at, loud: 1.3 * uniform(0.7, 1), shift: bird.pitch * uniform(0.94, 1.06), bright: -1.7, growl: [0.4, 55], rough: [0.5, 140], air: [1.3, 260, 930], wet: 0.55 });
+          first ??= croak;
           at += every * uniform(0.8, 1.25);
         }
+        tell(first, at);
         bird.wait = at + logUniform([7, 35]);
       }
     }
     if (gulls > AUDIBLE) {
       for (const bird of kind.gulls) {
         if (!due("gulls", bird)) continue;
-        bird.pan = clamp(bird.pan + uniform(-0.4, 0.4), -0.9, 0.9);
-        bird.far = uniform(0.85, 1.4); // always some way off
-        let at = 0.002; // long, drawn-out calls only: the short laughing ones sounded like a small dog
+        Object.assign(bird, spot(clamp(bird.pan + uniform(-0.4, 0.4), -0.9, 0.9), uniform(50, 180), uniform(8, 35))); // up in the air, always some way off
+        let at = 0.002, first; // long, drawn-out calls only: the short laughing ones sounded like a small dog
         for (let n = 1 + Math.floor(2.5 * Math.random()); n > 0; n--) {
-          voice("gulls", bird, this.calls.gull, { wait: at, loud: 1.7, stretch: uniform(0.95, 1.3), bright: -4, growl: [0.5, 55], rough: [0.45, 260], air: [0.2, 1500, 0], wet: 0.8 });
+          const cry = voice("gulls", bird, this.measured.gull, { wait: at, loud: 1.7, stretch: uniform(0.95, 1.3), bright: -4, growl: [0.5, 55], rough: [0.45, 260], air: [0.2, 1500, 0], wet: 0.5 });
+          first ??= cry;
           at += uniform(1, 2);
         }
+        tell(first, at);
         bird.wait = at + logUniform([14, 70]);
       }
     }
     if (toads > AUDIBLE) {
       for (const toad of kind.toads) {
         if (!due("toads", toad, [30, 120], [8, 50])) continue;
-        voice("toads", toad, this.calls.toad, { wait: 0.002, loud: uniform(0.7, 1.1), air: [0.05, 900, 0], stretch: uniform(1.15, 1.45), rough: [0.04, 90], water: true, wet: 0.3 });
+        const trill = voice("toads", toad, this.measured.toad, { wait: 0.002, loud: uniform(0.7, 1.1), air: [0.05, 900, 0], stretch: uniform(1.15, 1.45), rough: [0.04, 90], water: true, wet: 0.5 });
+        tell(trill, trill.note.length);
         toad.wait = toad.every * uniform(0.85, 1.2);
       }
     }
@@ -1054,12 +1257,14 @@ class Engine {
       for (const cow of kind.cows) {
         if (!due("cowbells", cow, [30, 120], [5, 40])) continue;
         // the clapper swings when the cow pulls at the grass or takes a step
-        let at = 0.002;
+        let at = 0.002, first;
         for (let n = 1 + Math.floor(6 * Math.random() ** 1.5); n > 0; n--) {
-          const { pitch, far, ring } = cow, loud = 0.95 * Math.exp(0.5 * clamp(gauss(), -2, 1));
-          call("cowbells", cow, { wait: at, pitch, strikes: [{ at: 0, loud }], modes: [[pitch, 0.75, 0.24], ...[[0.4, 0.2], [0.25, 0.1], [0.4, 0.13], [0.3 * (1.2 - far), 0.09], [0.4 * (1.2 - far), 0.12], [0.25 * (1.2 - far), 0.1]].map(([loud, fade], n) => [ring[n] * pitch, loud, fade])], loose: 0.006, attack: 0.0008, click: 0.4 * (1.1 - far), loud: 1.1, wet: 0.6 }, Knocks);
+          const { pitch, ring } = cow, loud = 0.95 * Math.exp(0.5 * clamp(gauss(), -2, 1));
+          const clank = call("cowbells", cow, { wait: at, pitch, strikes: [{ at: 0, loud }], modes: [[pitch, 0.75, 0.24], ...[[0.4, 0.2], [0.25, 0.1], [0.4, 0.13], [0.2, 0.09], [0.26, 0.12], [0.16, 0.1]].map(([loud, fade], n) => [ring[n] * pitch, loud, fade])], loose: 0.006, attack: 0.0008, click: 0.2, loud: 1.1, wet: 0.6 }, Knocks);
+          first ??= clank;
           at += Math.random() < 0.5 ? uniform(0.13, 0.3) : uniform(0.35, 0.7);
         }
+        tell(first, at);
         cow.wait = at + logUniform([0.8, 7]);
       }
     }
@@ -1067,51 +1272,162 @@ class Engine {
       // one bumblebee flies by, sometimes with a stop at a flower
       const long = uniform(6, 13), side = Math.random() < 0.5 ? -1 : 1, stop = Math.random() < 0.6 ? 6 + Math.floor(12 * Math.random()) : -9, points = Array.from({ length: 24 }, (_, n) => n / 23);
       let hum = uniform(165, 200);
-      const flight = {
+      const measured = {
         seconds: long, overtones: [-12, -4, 0, -12, -13, -14, -20, -20, -25, -26],
         pitch: points.map((_, n) => (hum += uniform(-11, 11) + 0.25 * (182 - hum)) * (Math.abs(n - stop) < 2 ? 1.12 : 1)),
-        level: points.map((u, n) => -26 * (1 - Math.sin(Math.PI * u)) ** 1.5 - (Math.abs(n - stop) < 2 ? 16 : 0) + uniform(-1.5, 1.5)),
+        level: points.map((_, n) => -(Math.abs(n - stop) < 2 ? 16 : 0) + uniform(-1.5, 1.5)),
       };
-      voice("bees", { pan: 0, far: kind.bee.far, pitch: 1 }, flight, { stretch: 1, loud: 1.5, rough: [0.35, 35], air: [0.3, 250, 550], path: [-side * uniform(0.5, 0.95), side * uniform(0.3, 0.95)], wet: 0.03 });
+      const path = this.flight(side, stop < 0 ? undefined : stop / 23);
+      Object.assign(kind.bee, path(0)); // its distance is heard from the path, moment by moment
+      const bee = voice("bees", { ...kind.bee, pitch: 1 }, measured, { stretch: 1, loud: 1.5, rough: [0.35, 35], air: [0.3, 250, 550], path, wet: 0.1 });
+      tell(bee, long);
       kind.bee.wait = long + logUniform([5, 40]);
     }
     if (whales > AUDIBLE) {
       for (const whale of kind.whales) {
         if (!due("whales", whale)) continue;
         // a theme of two or three calls, sung again and again
-        const theme = Array.from({ length: 2 + Math.floor(2 * Math.random()) }, () => [any(this.calls.whale), uniform(1, 3.2)]);
-        let at = 0.002;
+        const theme = Array.from({ length: 2 + Math.floor(2 * Math.random()) }, () => [any(this.measured.whale), uniform(1, 3.2)]);
+        let at = 0.002, first;
         for (let n = 2 + Math.floor(2 * Math.random()); n > 0; n--) {
           for (const [measured, pause] of theme) {
             const stretch = uniform(1.1, 1.6);
-            voice("whales", { ...whale, pitch: 0.92 }, measured, { wait: at, loud: 1.4, stretch, bright: -0.5, growl: [0.3, 33], rough: [0.3, 60], air: [0.06, 900, 0], water: true, wet: 0.8 });
+            const song = voice("whales", { ...whale, pitch: 0.92 }, measured, { wait: at, loud: 1.4, stretch, bright: -0.5, growl: [0.3, 33], rough: [0.3, 60], air: [0.06, 900, 0], water: true, wet: 0.55 });
+            first ??= song;
             at += measured.seconds * stretch + pause * uniform(0.8, 1.2);
           }
         }
+        tell(first, at);
         whale.wait = at + logUniform([5, 25]);
       }
     }
     const [left, right] = this.tail, { block } = kind;
     kind.send.fill(0);
     kind.over.fill(0);
+    const { worn, before } = this, turning = worn || before;
     kind.voices = kind.voices.filter((v) => {
       if (v.note.wait > this.dt) { v.note.wait -= this.dt; return true; }
+      if (v.event) { this.calls.push(v.event); v.event = undefined; }
       block.fill(0);
       const alive = v.note.play(block, this.rate);
-      const { path, u } = v.note, pan = path ? path[0] + (path[1] - path[0]) * u : v.pan;
-      const angle = ((clamp(pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, gain = Math.SQRT2 * this.volume[v.layer];
+      if (this.watched) this.track(v.layer, block, this.volume[v.layer] * (v.path ? v.gain : 1));
+      if (v.path) return this.fly(v, block, kind.bee, alive);
+      const angle = ((clamp(v.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, gain = Math.SQRT2 * this.volume[v.layer];
       const l = gain * Math.cos(angle), r = gain * Math.sin(angle), wet = this.volume[v.layer] * v.wet, { send } = v;
+      if (!turning) {
+        for (let i = 0; i < HOP; i++) {
+          const x = block[i];
+          left[i] += x * l;
+          right[i] += x * r;
+          send[i] += x * wet;
+        }
+        return alive;
+      }
+      const bus = this.bus(v.ear, HOP), { data } = bus, volume = this.volume[v.layer], slope = (worn - before) / HOP;
       for (let i = 0; i < HOP; i++) {
-        const x = block[i];
-        left[i] += x * l;
-        right[i] += x * r;
+        const x = block[i], share = before + slope * i;
+        left[i] += x * l * (1 - share);
+        right[i] += x * r * (1 - share);
+        data[i] += x * volume * share;
         send[i] += x * wet;
       }
-      if (this.watched) this.track(v.layer, block, this.volume[v.layer]);
       return alive;
     });
-    kind.woods.play(kind.send, left, right);
-    kind.lake.play(kind.over, left, right);
+    kind.woods.play(kind.send, left, right, before, worn);
+    kind.lake.play(kind.over, left, right, before, worn);
+  }
+
+  /**
+   * A voice on its way, at `v.path`: what it sends now arrives after as long as the way takes, so its pitch shifts as it passes.
+   * Writes into `block`; tells whether there is more to come.
+   */
+  fly(v, block, bee, alive) {
+    const { rate, worn, before } = this, [left, right] = this.tail, size = 8192, mask = size - 1;
+    const place = v.path(Math.min(1, v.note.u)), from = way(place), angle = Math.acos(clamp(from.side, -1, 1));
+    Object.assign(bee, place);
+    const pan = ((clamp(from.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, volume = this.volume[v.layer], late = from.delay * rate;
+    const k = 2 * rate, scale = 1 / (BETA + k), goal = {
+      gain: from.gain, late, l: Math.SQRT2 * volume * Math.cos(pan), r: Math.SQRT2 * volume * Math.sin(pan),
+      ears: [Math.PI - angle, angle].map((a) => ({ late: late + lag(a) * rate, b0: (BETA + alpha(a) * k) * scale, b1: (BETA - alpha(a) * k) * scale })),
+    };
+    v.gain = from.gain;
+    v.line ??= new Float32Array(size);
+    v.now ??= goal;
+    v.at ??= 0;
+    const { line, now, at } = v;
+    for (let i = 0; i < HOP; i++) line[(at + i) & mask] = block[i] * (now.gain + ((goal.gain - now.gain) * i) / HOP);
+    const read = (i, delay) => {
+      const back = at + i - delay + 2 * size, whole = Math.floor(back), low = line[whole & mask];
+      return low + (line[(whole + 1) & mask] - low) * (back - whole);
+    };
+    const wet = volume * v.wet, { send } = v;
+    for (let i = 0; i < HOP; i++) {
+      const t = i / HOP, share = before + (worn - before) * t, x = read(i, now.late + (goal.late - now.late) * t);
+      left[i] += x * (now.l + (goal.l - now.l) * t) * (1 - share);
+      right[i] += x * (now.r + (goal.r - now.r) * t) * (1 - share);
+      send[i] += x * wet;
+    }
+    if (worn || before) {
+      const a = this.side[0].a, state = (v.state ??= [[0, 0], [0, 0]]);
+      for (let ear = 0; ear < 2; ear++) {
+        const out = ear ? right : left, one = now.ears[ear], two = goal.ears[ear];
+        let [last, y] = state[ear];
+        for (let i = 0; i < HOP; i++) {
+          const t = i / HOP, x = read(i, one.late + (two.late - one.late) * t);
+          y = (one.b0 + (two.b0 - one.b0) * t) * x + (one.b1 + (two.b1 - one.b1) * t) * last - a * y;
+          last = x;
+          out[i] += y * volume * (before + (worn - before) * t);
+        }
+        state[ear] = [last, y];
+      }
+    }
+    v.at = (at + HOP) & mask;
+    v.now = goal;
+    if (alive) return true;
+    return (v.drain ??= Math.ceil(late / HOP) + 2) > 0 && --v.drain > 0; // until the last of it has arrived
+  }
+
+  /** The bus of one direction, which is about to get sound up to `until` samples from the start of this block. */
+  bus(turn, until) {
+    const bus = (this.buses[turn] ??= { data: new Float32Array(2 * N), live: 0, last: 0 });
+    if (until > bus.live) bus.live = until;
+    return bus;
+  }
+
+  /**
+   * Bring the sound of every bus to the two ears, each with its own shadow and delay (to the nearest sample). All shadows
+   * share one pole, so that only the other half of each filter is worked out per bus and the pole once per ear.
+   */
+  arrive() {
+    const { buses, side, ahead, pole } = this, [toLeft, toRight] = ahead, { a } = side[0];
+    for (let turn = 0; turn < buses.length; turn++) {
+      const bus = buses[turn];
+      if (!bus || (bus.live <= 0 && bus.last === 0)) continue;
+      const near = side[TURNS - 1 - turn], far = side[turn], { data } = bus;
+      const lb0 = near.b0, lb1 = near.b1, rb0 = far.b0, rb1 = far.b1, lat = near.nearest, rat = far.nearest;
+      let { last } = bus;
+      for (let i = 0; i < HOP; i++) {
+        const x = data[i];
+        toLeft[i + lat] += lb0 * x + lb1 * last;
+        toRight[i + rat] += rb0 * x + rb1 * last;
+        last = x;
+      }
+      bus.last = last;
+      bus.live -= HOP;
+      this.ringing = 4; // blocks until nothing is left of it
+      data.copyWithin(0, HOP);
+      data.fill(0, data.length - HOP);
+    }
+    if (!this.ringing) return;
+    this.ringing--;
+    for (let ear = 0; ear < 2; ear++) {
+      const sum = ahead[ear], out = this.tail[ear];
+      let y = pole[ear];
+      for (let i = 0; i < HOP; i++) out[i] += y = sum[i] - a * y;
+      pole[ear] = this.ringing ? y : 0;
+      sum.copyWithin(0, HOP, 2 * HOP);
+      sum.fill(0, HOP, 2 * HOP);
+    }
   }
 
   level(raw) {
@@ -1120,8 +1436,11 @@ class Engine {
     return Math.min(1, 0.08 * Math.log1p(Math.exp((strength + (raw - 0.5) * swing) / 0.08)));
   }
 
-  /** Add one source; `low` and `high` are its intensities below and above about 1.5 kHz, `cut` removes what lies below it. */
-  add(kind, low, high, extraDb, tilt, pan, flutter, cut = 0) {
+  /**
+   * Add one source; `low` and `high` are its intensities below and above about 1.5 kHz, `cut` removes what lies below it. A `wide`
+   * one comes from all over its side, and `air` is what the way leaves at each knot.
+   */
+  add(kind, low, high, extraDb, tilt, pan, flutter, cut = 0, wide = false, air) {
     const { brightness, width } = this.params;
     for (let b = 0; b < BANDS; b++) {
       const f = this.centres[b], up = 1 / (1 + (1500 / f) ** 2);
@@ -1137,7 +1456,61 @@ class Engine {
       knotPower[n] = knotRoll[n] * Math.exp((this.db[b] * (1 - t) + this.db[b + 1] * t) * 0.2302585);
       knotShared[n] = left * right * (1 - (1 - kind.coherence[b]) * Math.min(1, width));
     }
-    this.lay(left * left, right * right);
+    if (air) for (let n = 0; n < knots.length; n++) knotPower[n] *= air[n];
+    if (this.headphones) this.hear(this.head(pan, wide));
+    else this.lay(left * left, right * right);
+  }
+
+  /** Weights of noise at each knot: `at(n, pitch)` gives the power in the left and right ear and the real and imaginary part of what they share. */
+  weights(at) {
+    const head = { gl: new Float64Array(this.knots.length), gr: new Float64Array(this.knots.length), cr: new Float64Array(this.knots.length), ci: new Float64Array(this.knots.length) };
+    this.knots.forEach((k, n) => { [head.gl[n], head.gr[n], head.cr[n], head.ci[n]] = at(n, this.binFreq[k]); });
+    return head;
+  }
+
+  /**
+   * How alike the noise of a diffuse field is at ears 17.5 cm apart: sin(kd) / (kd) with the correction for the head in between
+   * that Lindevald and Benade (1986) measured, as sin(2.2 kd) / (2.2 kd) / sqrt(1 + (0.5 kd)^4).
+   */
+  diffuse(pitch) {
+    const kd = (2 * Math.PI * pitch * 2 * HEAD_RADIUS) / SPEED;
+    return Math.sin(2.2 * kd) / (2.2 * kd) / Math.sqrt(1 + (0.5 * kd) ** 4);
+  }
+
+  /** The weights for noise from the direction `side`, from one point or (`wide`) from all over that side. */
+  head(side, wide) {
+    const turn = direction(side);
+    return (this.heads[wide ? turn + TURNS : turn] ??= this.weights((_, f) => {
+      const u = (2 * Math.PI * f) / BETA, over = 1 / (1 + u * u), angles = [(TURNS - 1 - turn) * STEP, turn * STEP];
+      const [a, b] = angles.map(alpha), l = (1 + (a * u) ** 2) * over, r = (1 + (b * u) ** 2) * over;
+      if (wide) return [l, r, Math.sqrt(l * r) * this.diffuse(f), 0];
+      const re = (1 + a * b * u * u) * over, im = (a - b) * u * over, late = 2 * Math.PI * f * (lag(angles[0]) - lag(angles[1]));
+      return [l, r, re * Math.cos(late) + im * Math.sin(late), im * Math.cos(late) - re * Math.sin(late)];
+    }));
+  }
+
+  /** What air leaves of the power at each knot after `metres`. */
+  air(metres) {
+    return (this.airs[metres] ??= Float64Array.from(this.knots, (k) => 10 ** ((-absorption(this.binFreq[k]) * metres) / 10)));
+  }
+
+  /** Like `lay`, but for headphones. */
+  hear({ gl, gr, cr, ci }) {
+    const { knotPower, ll, rr, lr, li, tap } = this;
+    if (tap) {
+      for (let p = 0; p < POINTS; p++) {
+        const { knot, share, bins } = this.points[p];
+        tap[p] += 0.5 * (gl[knot] + gr[knot]) * bins * (knotPower[knot - 1] * (1 - share) + knotPower[knot] * share);
+      }
+    }
+    for (let n = 0; n < knotPower.length; n++) {
+      const p = knotPower[n];
+      ll[n] += p * gl[n];
+      rr[n] += p * gr[n];
+      lr[n] += p * cr[n];
+      li[n] += p * ci[n];
+    }
+    this.skewed = true;
   }
 
   /** Remember what a layer without noise shaping adds, for its profile. */
@@ -1197,8 +1570,8 @@ class Engine {
     }
   }
 
-  /** Add noise whose power at the pitch x (logarithm of Hz) is `power(x)`; `echo` also sends it to the rock walls. */
-  paint(power, gain, pan, echo = false) {
+  /** Add noise whose power at the pitch x (logarithm of Hz) is `power(x)`; `echo` also sends it to the rock walls, the rest is as in `add`. */
+  paint(power, gain, pan, side = pan, wide = false, echo = false, air) {
     const { width, brightness } = this.params, { knotTint, knotPower, knotPitch } = this;
     if (brightness !== this.tintedFor) {
       this.tintedFor = brightness;
@@ -1207,7 +1580,9 @@ class Engine {
     const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4;
     const left = 2 * Math.cos(angle) ** 2, right = 2 * Math.sin(angle) ** 2;
     for (let n = 0; n < knotPower.length; n++) knotPower[n] = gain * knotTint[n] * power(knotPitch[n]);
+    if (air) for (let n = 0; n < knotPower.length; n++) knotPower[n] *= air[n];
     if (echo) for (let n = 0; n < knotPower.length; n++) this.echo[n] += knotPower[n] * 0.0567; // steady level equals the direct sound at the decay in `mountainWind`
+    if (this.headphones) return this.hear(this.head(side, wide));
     this.knotShared.fill(Math.sqrt(left * right) * (1 - 0.75 * width));
     this.lay(left, right);
   }
@@ -1224,7 +1599,7 @@ class Engine {
   openWind(kind, gain, direction, dt) {
     for (const s of kind.open) {
       const v = this.speed(kind, s, direction, dt), low = Math.log(45), cutoff = Math.log(260 * v ** 1.3);
-      this.paint((x) => between(x, low, cutoff, 1.2), gain * v ** 4, s.pan);
+      this.paint((x) => between(x, low, cutoff, 1.2), gain * v ** 4, s.pan, s.side, true);
     }
   }
 
@@ -1240,9 +1615,10 @@ class Engine {
       this.paint((x) => {
         const a = (x - pitch) / s.narrow, b = (x - second) / s.narrow;
         return tone * (Math.exp(-a * a) + 0.06 * Math.exp(-b * b)) + 0.0144 * between(x, low, high, 1);
-      }, gain * v ** 5, s.pan, true);
+      }, gain * v ** 5 * s.near, s.pan, s.side, false, true);
     }
     for (let n = 0; n < this.echo.length; n++) this.knotPower[n] = this.echo[n] * this.knotWall[n];
+    if (this.headphones) return this.hear(this.everywhere);
     this.knotShared.fill(1 - this.params.width);
     this.lay(1, 1);
   }
@@ -1254,7 +1630,7 @@ class Engine {
       s.moving += (Math.max(v - 0.45, 0) - s.moving) * Math.min(1, this.dt / 0.5);
       const swish = Math.exp(2 * (0.22 * s.swish.next() + 0.2 * s.brush.next()));
       const wood = Math.log(220), crown = Math.log(900 * Math.sqrt(v / s.size)), low = Math.log(900), leaves = Math.log(2600 / Math.sqrt(s.size));
-      this.paint((x) => 0.64 * between(x, wood, crown, 1) + 0.2 * between(x, low, leaves, 1.5), gain * s.moving ** 2.8 * swish, s.pan);
+      this.paint((x) => 0.64 * between(x, wood, crown, 1) + 0.2 * between(x, low, leaves, 1.5), gain * s.moving ** 2.8 * swish * s.near, s.pan, s.side);
     }
   }
 
@@ -1265,6 +1641,7 @@ class Engine {
   storm(kind) {
     const { strikes, distance, power, lightning } = this.params;
     const cell = kind.cell.next();
+    kind.place = spot(clamp(0.35 * cell, -0.9, 0.9), 1000 * distance, 2500);
     kind.wait -= (this.dt * strikes) / 60; // counted in flashes, so a new rate applies at once
     // whoever turns the thunder on hears some right away: it belongs to a flash from before
     const audible = this.volume.thunder > AUDIBLE, before = audible && !kind.heard;
@@ -1273,7 +1650,7 @@ class Engine {
       kind.wait = before ? uniform(0.1, 0.4) : clamp(-Math.log(1 - Math.random()), 0.1, 1.8);
       const strike = kind.ready ?? new Strike({
         waves: kind.waves, rate: this.rate / 8, brightness: this.params.brightness, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power: clamp(power * uniform(0.5, 1.4), 0.05, 1),
-        pan: clamp(0.35 * cell + uniform(-0.45, 0.45), -0.9, 0.9),
+        pan: clamp(0.35 * cell + uniform(-0.45, 0.45), -0.9, 0.9), ears: this.headphones, turned: kind.turned,
       });
       if (!before && kind.strikes.some((s) => s.left > strike.wait)) { // two claps at once sound like surf: keep it for later
         Object.assign(kind, { ready: strike, wait: 0.04 });
@@ -1301,7 +1678,7 @@ class Engine {
       strike.at += size;
       if (strike.at + 2 >= l.length) return false;
       if (!audible) return true;
-      const gain = 1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), same = (gain * (1 + width)) / 2, other = (gain * (1 - width)) / 2;
+      const gain = 1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), apart = strike.ears ? 1 : width, same = (gain * (1 + apart)) / 2, other = (gain * (1 - apart)) / 2;
       if (!rolling) { nearLeft.fill(0); nearRight.fill(0); }
       rolling = true;
       let power = 0;
@@ -1362,7 +1739,7 @@ class Engine {
       const shared = kind.past[(kind.at - delay + kind.past.length) % kind.past.length];
       const i = this.level(0.6 * shared + 0.4 * s.local.next(dt) + 0.05 * s.wander.next());
       const low = i + 0.1 * s.roar.next(), high = i + 0.12 * s.rustle.next();
-      this.add(kind, low, high, gainDb + s.gain + 8 * (i - 0.75), s.tilt, s.pan + 0.15 * s.sway.next(), s.flutter.next(this.basis));
+      this.add(kind, low, high, gainDb + s.gain + 8 * (i - 0.75), s.tilt, s.pan + 0.15 * s.sway.next(), s.flutter.next(this.basis), 0, true);
     }
   }
 
@@ -1374,7 +1751,7 @@ class Engine {
     const tide = this.level(kind.tide.next(dt * this.params.pace));
     const far = kind.far, bed = 0.25 + 0.35 * tide;
     this.tapInto(swell > breakers ? "swell" : "breakers");
-    this.add(kind, bed, bed, gainDb + far.gain, far.tilt, 0.3 * far.sway.next(), far.flutter.next(this.basis));
+    this.add(kind, bed, bed, gainDb + far.gain, far.tilt, 0.3 * far.sway.next(), far.flutter.next(this.basis), 0, true, this.air(SEA));
     const group = kind.groups.next();
     kind.beat = kind.period.next();
     kind.wait -= dt / this.params.spacing; // counted in waves, so a new spacing applies at once
@@ -1393,8 +1770,14 @@ class Engine {
     kind.breakers = kind.breakers.filter((w) => w.age < w.up + 6 * w.foam);
     for (const w of kind.breakers) {
       w.age += dt;
-      const after = w.age - w.up, pan = w.pan + w.travel * w.age, flutter = w.flutter.next(this.basis);
-      const loud = gainDb + 4 + 8 * (w.height - 0.75), h = w.height;
+      const after = w.age - w.up, pan = clamp(w.pan + w.travel * w.age, -0.9, 0.9), flutter = w.flutter.next(this.basis);
+      const far = BEACH / Math.sqrt(1 - pan * pan); // along the beach, so farther to the sides
+      const loud = gainDb + 4 + 8 * (w.height - 0.75) + 20 * Math.log10(spread(far) / spread(1.1 * BEACH)), h = w.height;
+      if (after > 0 && !w.told) {
+        w.told = true;
+        const layer = w.soft ? "swell" : "breakers";
+        this.calls.push({ layer, x: far * pan, y: BEACH, z: 0, seconds: w.crash + w.down + w.foam, loud: this.params[layer] * h });
+      }
       // low build-up that tips over into the crash
       const hit = smoothstep(clamp(after / w.crash, 0, 1));
       this.tapInto(w.soft ? "swell" : "breakers");
@@ -1446,17 +1829,17 @@ class Engine {
     if (distant > AUDIBLE) {
       // steadier than any wind, and made of drops even far away
       const low = Math.log(420), top = Math.log(2600 * (0.7 + 0.6 * i)), power = 0.0035 * distant ** 2 * i ** 1.5;
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, top, 0.9), power * Math.exp(0.12 * shimmer.next()), pan);
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, top, 0.9), power * Math.exp(0.12 * shimmer.next()), pan, pan, true, false, this.air(FALLS.distant[0]));
       this.scatter(kind.bright, 60 + 260 * i, 0.2 * distant * i ** 0.75, 0, 0.95, 0.75);
     }
     // more rain means more and louder drops; `size` is the loudness of a single drop
     const fall = (layer, bank, rate, size, variety) => {
       this.tapInto(layer);
-      if (this.volume[layer] > AUDIBLE) this.scatter(bank, rate, this.volume[layer] * size * (0.4 + 0.6 * i) * Math.sqrt(rate), 0, 0.95, variety);
+      if (this.volume[layer] > AUDIBLE) this.scatter(bank, rate, this.volume[layer] * size * (0.4 + 0.6 * i) * Math.sqrt(rate), 0, 0.95, variety, narrow(FALLS[layer]));
     };
     const rate = 12 + 140 * i;
     this.tapInto("drops");
-    if (this.volume.drops > AUDIBLE) for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(350), Math.log(2000), 0.9), 0.0006 * this.volume.drops ** 2 * i * Math.exp(0.12 * shimmer.next()), pan);
+    if (this.volume.drops > AUDIBLE) for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(350), Math.log(2000), 0.9), 0.0006 * this.volume.drops ** 2 * i * Math.exp(0.12 * shimmer.next()), pan, pan, true);
     fall("drops", kind.dark, rate * (1 - bright), 0.036, 0.6);
     fall("drops", kind.bright, rate * bright, 0.036, 0.6);
     fall("plinks", kind.plinks, 2 + 6 * i, 0.11, 0.4);
@@ -1465,10 +1848,10 @@ class Engine {
       const level = this.volume[layer];
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
-      const drum = each[0] + (each[1] - each[0]) * i, loudness = level * 0.23 * (0.4 + 0.6 * i);
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, high, 0.9), share * loudness ** 2 * Math.sqrt(i) * Math.exp(0.25 * shimmer.next()), pan);
-      this.scatter(dark, drum * (1 - bright), loudness * Math.sqrt(1 - bright), 0, 0.95, variety);
-      this.scatter(light, drum * bright, loudness * Math.sqrt(bright), 0, 0.95, variety);
+      const drum = each[0] + (each[1] - each[0]) * i, loudness = level * 0.23 * (0.4 + 0.6 * i), squeeze = narrow(FALLS[layer]);
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, high, 0.9), share * loudness ** 2 * Math.sqrt(i) * Math.exp(0.25 * shimmer.next()), pan, squeeze * pan, true);
+      this.scatter(dark, drum * (1 - bright), loudness * Math.sqrt(1 - bright), 0, 0.95, variety, squeeze);
+      this.scatter(light, drum * bright, loudness * Math.sqrt(bright), 0, 0.95, variety, squeeze);
     }
   }
 
@@ -1483,8 +1866,11 @@ class Engine {
     return shape.map((v) => v / sum);
   }
 
-  /** Scatter `rate` random grains per second around `pan`; `loudness` is their combined RMS level. */
-  scatter(bank, rate, loudness, pan, spread, variety = 0.4) {
+  /**
+   * Scatter `rate` random grains per second around `pan`; `loudness` is their combined RMS level. Each falls at its own place: the
+   * random loudness stands for how near, `squeeze` for how high it is (see `narrow`).
+   */
+  scatter(bank, rate, loudness, pan, width, variety = 0.4, squeeze = 1) {
     if (rate < 0.5) return;
     const each = loudness * Math.sqrt(this.rate / rate) * 0.85, [left, right] = this.tail, { tap } = this;
     let n = Math.floor(rate * this.dt + Math.random());
@@ -1500,10 +1886,15 @@ class Engine {
     for (; n > 0; n--) {
       const grain = bank.pick();
       const amp = each * Math.exp(variety * clamp(gauss(), -2, 2));
-      const angle = ((clamp((pan + uniform(-spread, spread)) * this.params.width, -1, 1) + 1) * Math.PI) / 4;
-      const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
-      const start = Math.floor(Math.random() * HOP);
+      const at = pan + uniform(-width, width), start = Math.floor(Math.random() * HOP);
       energy += amp * amp;
+      if (this.headphones) { // one of seven directions, 30 degrees apart
+        const turn = 6 * Math.round(Math.acos(clamp(at * squeeze, -1, 1)) / (6 * STEP)), { data } = this.bus(turn, start + grain.length);
+        for (let i = 0; i < grain.length; i++) data[start + i] += amp * grain[i];
+        continue;
+      }
+      const angle = ((clamp(at * this.params.width, -1, 1) + 1) * Math.PI) / 4;
+      const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
       for (let i = 0; i < grain.length; i++) {
         const x = grain[i];
         left[start + i] += x * l;
@@ -1518,13 +1909,37 @@ class Engine {
    * one: that gives both their power and what they share. The three are worked out at the knots, with straight lines in between.
    */
   hiss() {
-    const { ll, rr, lr, re, im, knots, window, tail: [left, right] } = this;
+    const { ll, rr, lr, li, re, im, knots, window, tail: [left, right] } = this;
     re.fill(0); im.fill(0);
-    let a = 0, b = 0, c = 0, silent = true;
+    let a = 0, b = 0, c = 0, silent = true, turn = 0; // `turn`: the phase of the shared part
     gauss();
     let random = state; // from here on through the table in equal steps, which is faster
-    const skip = (state >>> 16) | 1;
-    for (let n = 0, k = 1; n < knots.length; n++) {
+    const skip = (state >>> 16) | 1, skewed = this.skewed;
+    for (let n = 0, k = 1; skewed && n < knots.length; n++) { // headphones: `b` turns, so that the right ear hears it later or earlier
+      const some = ll[n] > 0, a1 = some ? Math.sqrt(ll[n] / 2) : 0, both = Math.hypot(lr[n], li[n]);
+      const b1 = some ? (both / ll[n]) * a1 : 0, c1 = some ? Math.sqrt(Math.max(0, rr[n] - (both * both) / ll[n]) / 2) : 0;
+      const to = knots[n], size = to - k, da = (a1 - a) / size, db = (b1 - b) / size, dc = (c1 - c) / size;
+      let bend = (both > 0 ? Math.atan2(-li[n], lr[n]) : turn) - turn;
+      bend -= 2 * Math.PI * Math.round(bend / (2 * Math.PI));
+      const cos = Math.cos(bend / size), sin = Math.sin(bend / size);
+      let p = Math.cos(turn), q = Math.sin(turn);
+      if (!some && a === 0) k = to;
+      else silent = false;
+      for (; k < to; k++) {
+        const x = GAUSS[random & 65535], y = GAUSS[(random += skip) & 65535], u = GAUSS[(random += skip) & 65535], v = GAUSS[(random += skip) & 65535];
+        random = (random + skip) & 65535;
+        const lx = a * x, ly = a * y, rx = b * (p * x - q * y) + c * u, ry = b * (p * y + q * x) + c * v;
+        re[k] = lx - ry; im[k] = ly + rx;
+        re[N - k] = lx + ry; im[N - k] = rx - ly;
+        a += da; b += db; c += dc;
+        const next = p * cos - q * sin;
+        q = p * sin + q * cos;
+        p = next;
+      }
+      turn += bend;
+      a = a1; b = b1; c = c1;
+    }
+    for (let n = 0, k = 1; !skewed && n < knots.length; n++) {
       const some = ll[n] > 0, a1 = some ? Math.sqrt(ll[n] / 2) : 0, b1 = some ? (lr[n] / ll[n]) * a1 : 0, c1 = some ? Math.sqrt(Math.max(0, rr[n] - (lr[n] * lr[n]) / ll[n]) / 2) : 0;
       const to = knots[n], size = to - k, da = (a1 - a) / size, db = (b1 - b) / size, dc = (c1 - c) / size;
       if (!some && a === 0) k = to;
@@ -1540,6 +1955,7 @@ class Engine {
       a = a1; b = b1; c = c1;
     }
     ll.fill(0); rr.fill(0); lr.fill(0);
+    if (skewed) { li.fill(0); this.skewed = false; }
     if (silent) return;
     this.transform();
     for (let i = 0; i < N; i++) {
@@ -1554,6 +1970,9 @@ class Engine {
     const { tail, out } = this;
     this.spare = true;
     for (const track of Object.values(this.tracks)) { track.copyWithin(0, HOP); track.fill(0, N - HOP); }
+    this.headphones = this.params.ears > 0.5;
+    this.before = this.worn;
+    this.worn = clamp(this.worn + (this.headphones ? 0.25 : -0.25), 0, 1);
     const dt = this.dt * this.params.pace;
     for (const [name, layers] of Object.entries(LAYERS)) {
       const kind = this.kinds[name];
@@ -1568,6 +1987,7 @@ class Engine {
     }
     this.pause = !this.pause; // the windows overlap by half, so every other block brings new noise, with the power of both
     if (this.pause) this.hiss();
+    this.arrive();
     // Limiter: one block of look-ahead, so the gain is already down when a loud drop arrives.
     let peak = 0;
     for (const channel of tail) {
@@ -1590,6 +2010,24 @@ class Engine {
       coming.copyWithin(0, HOP);
       coming.fill(0, coming.length - HOP);
     }
+    return out;
+  }
+
+  /** The resting places {layer, x, y, z} of all sources of the audible layers. */
+  places() {
+    const out = [], { wind, waves, rain, storm, animals } = this.kinds;
+    const put = (layer, ...spots) => {
+      if (this.volume[layer] > AUDIBLE) for (const { x, y, z } of spots) out.push({ layer, x, y, z });
+    };
+    put("original", ...wind.sources);
+    put("open", ...wind.open);
+    put("mountain", ...wind.gaps);
+    put("forest", ...wind.trees);
+    put("swell", waves.far, spot(0, BEACH));
+    put("breakers", spot(0, BEACH));
+    for (const [layer, [far, z]] of Object.entries(FALLS)) put(layer, ...rain.sides.map(([pan]) => spot(pan, far, z)));
+    put("thunder", storm.place);
+    for (const [layer, list] of [["blackbirds", animals.blackbirds], ["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["bees", [animals.bee]], ["whales", animals.whales]]) put(layer, ...list);
     return out;
   }
 
