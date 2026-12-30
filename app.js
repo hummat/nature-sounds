@@ -43,7 +43,7 @@ const { ears } = controls.elements; // loudspeakers or headphones: belongs to th
 try { ears.value = localStorage.getItem("ears") ?? "1"; } catch { /* blocked: it just isn't remembered */ }
 const standing = controls.elements.place; // where the listener is: belongs to the listener like the headphones
 try { standing.value = localStorage.getItem("place") ?? "0"; } catch { /* blocked: it just isn't remembered */ }
-const AROUND = ["The sounds are spread out ahead of you.", "The woods and the weather are all around you.", "You sit in a small boat, with the shore off to the left."];
+const AROUND = ["Everything is spread out ahead of you.", "Woods, animals and weather are around you. Waves stay ahead, as on a beach.", "Everything is around you, even the waves."];
 const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
   const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
   chip.type = "button";

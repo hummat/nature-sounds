@@ -1,6 +1,5 @@
 // Behind the sound: a map of where everything is heard from, and the last seconds of the sound sorted by pitch.
 const FARTHEST = 25000, RATIO = 1; // m at the edge of the map; its height compared to its width (the same as in style.css)
-const SHORE = 90; // m to the shore on the left of someone on the water, as in engine.js
 const GRID = 64, SOUND_SPEED = 343; // cells across the map for the front of the thunder; m/s
 const SPAN = 20, COLUMNS = 400, ROWS = 96; // seconds, and steps in time and pitch, of the sound picture
 const DEEP = 35, HIGH = 12000; // Hz, as in the profiles
@@ -172,7 +171,7 @@ class Behind {
       g.globalAlpha = 1;
     };
 
-    if (this.where === 2 || LAKE.some((layer) => has.has(layer))) this.drawWater(g, half, has, now);
+    if (LAKE.some((layer) => has.has(layer))) this.drawWater(g, half, has, now);
     // how far away: ten times farther with every ring
     g.lineWidth = 1;
     for (const [metres, angle] of [[10, 1.2], [100, 1.1], [1000, 0.68], [10000, 0.48]]) {
@@ -253,15 +252,19 @@ class Behind {
     return path;
   }
   drawWater(g, half, has, now) {
-    if (this.where === 2) return this.drawShore(g, half);
-    const { water } = this.colors, sea = this.line(half, 30);
+    // all around: as on a tiny island
+    const ring = (metres) => { const path = new Path2D(); path.arc(half, half, outward(metres) * half, 0, 2 * Math.PI); return path; };
+    const round = this.where === 2, { water } = this.colors, sea = round ? ring(30) : this.line(half, 30);
     g.strokeStyle = fade(water, 0.75);
     g.lineWidth = 1.5;
     g.stroke(sea);
-    sea.lineTo(2 * half, 0);
-    sea.lineTo(0, 0);
+    if (round) sea.rect(0, 0, 2 * half, 2 * half);
+    else {
+      sea.lineTo(2 * half, 0);
+      sea.lineTo(0, 0);
+    }
     g.fillStyle = fade(water, 0.13);
-    g.fill(sea);
+    g.fill(sea, "evenodd");
     if (!has.has("swell") && !has.has("breakers")) return;
     // the swell rolls in, slower and closer together on the way to the beach
     g.lineWidth = 1;
@@ -269,35 +272,19 @@ class Behind {
     for (let n = 0; n < 6; n++) {
       const far = n + 1 - roll, strong = Math.min(1, far, 6 - far);
       g.strokeStyle = fade(water, 0.28 * strong);
-      g.stroke(this.line(half, 30 * 2.1 ** far));
+      g.stroke(round ? ring(30 * 2.1 ** far) : this.line(half, 30 * 2.1 ** far));
     }
-  }
-  /** The view from a boat: water all around, up to the shore on the left. */
-  drawShore(g, half) {
-    const { water } = this.colors, shore = this.upright(half, -SHORE, 0, FARTHEST);
-    g.strokeStyle = fade(water, 0.75);
-    g.lineWidth = 1.5;
-    g.stroke(shore);
-    shore.lineTo(2 * half, 0);
-    shore.lineTo(2 * half, 2 * half);
-    g.fillStyle = fade(water, 0.13);
-    g.fill(shore);
-  }
-  /** The line `metres` to the right (under 0: left), `wide` metres to both sides of `y`, from bottom to top. */
-  upright(half, metres, y, wide) {
-    const path = new Path2D();
-    for (let n = -40; n <= 40; n++) {
-      const [right, up] = onMap({ x: metres, y: y + wide * Math.sign(n) * (Math.abs(n) / 40) ** 3 });
-      path.lineTo(half + right * half, half - up * half);
-    }
-    return path;
   }
   /** A wave breaks and its foam runs up the beach. */
   drawCrest(g, half, { x, y, seconds, loud }, age) {
     const t = Math.min(1, age / seconds), strong = 0.35 + 0.65 * Math.min(1, loud);
     g.strokeStyle = fade(this.colors.water, strong * (1 - t));
     g.lineWidth = 2 + 4 * strong * (1 - t);
-    g.stroke(this.where === 2 ? this.upright(half, x + 9 * (1 - Math.sqrt(t)), y, 16) : this.line(half, 30 - 9 * Math.sqrt(t), x, 16));
+    if (this.where !== 2) return g.stroke(this.line(half, 30 - 9 * Math.sqrt(t), x, 16));
+    const bearing = Math.atan2(-y, x);
+    g.beginPath();
+    g.arc(half, half, outward(30 - 9 * Math.sqrt(t)) * half, bearing - 0.5, bearing + 0.5);
+    g.stroke();
   }
 
   /** What one sits under, larger than on the scale of the map. */

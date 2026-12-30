@@ -44,6 +44,5 @@
   "wren": {"fixed": {"wren": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "skylark": {"fixed": {"skylark": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "brook": {"fixed": {"brook": 0.7}, "free": {"strength": [0, 0.8], "brightness": [-1, 1]}},
-  "lapping": {"fixed": {"swell": 0.6, "place": 2}, "free": {"strength": [0, 0.8], "brightness": [-1, 1]}},
   "campfire": {"fixed": {"campfire": 0.7}, "free": {"brightness": [-1, 1]}}
 }

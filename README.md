@@ -30,7 +30,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Distance and direction:** every sound has its place, many metres or even kilometres away. Farther off, it gets quieter and duller. With headphones, every sound passes a head and outer ears that were measured (a dummy head from the [HUTUBS database](#references)): it reaches one ear a little later and duller, and the folds of the ears colour it differently from ahead, behind and above. That's how you hear where it comes from. Thunder is so dull that a plain ball does for a head.
 
-**You are** in front of it all, in the middle or on the water. In the middle, the woods, the animals, the wind and the rain are all around you, rain on a roof or a tent comes from above, and the brook runs past. On the water you sit in a small boat: the swell passes by, water laps against the hull and now and then the wood knocks, and the shore with its surf, trees and animals is far off to the left.
+**In front or all around:** sounds come from the front, from around you or from everywhere. Around you are the woods, the animals, the wind and the rain. Rain on a roof or a tent comes from above, and the brook runs past. Waves, whales and everything else in the water stay ahead, as on a beach. With "Everywhere", they are all around you too.
 
 **The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute. Wind roughens the lake: it's a mirror when it's calm, and gusts darken it in patches. Rain draws rings on it, more and bigger ones the harder it falls.
 
@@ -43,7 +43,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 - Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
 - Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again. The button next to a heading switches off the whole group.
 - The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers" at the top of the sliders.
-- Right below, choose where you are: "In front of it", "In the middle" or "On the water". With loudspeakers, this only moves sounds left and right.
+- Right below, choose where sounds come from: "The front", "Around you" or "Everywhere". With loudspeakers, this only moves sounds left and right.
 - "Behind the sound" shows a map with you in the middle and every sound around you, and the last 20 seconds taken apart by pitch. Thunder spreads across the map at the speed of sound.
 - Save up to an hour as an audio file.
 - Day and night follow your device. The button in the corner overrules it.
@@ -181,7 +181,6 @@ There are 279 recordings, from [Freesound](https://freesound.org) and, for some 
 - **Red deer:** [757773](https://freesound.org/people/naturenotesuk/sounds/757773/) by naturenotesuk, [776204](https://freesound.org/people/Robert.Crosley/sounds/776204/) by Robert.Crosley, [104609](https://freesound.org/people/dobroide/sounds/104609/) and [104656](https://freesound.org/people/dobroide/sounds/104656/) by dobroide, [826421](https://freesound.org/people/Sadiquecat/sounds/826421/) by Sadiquecat
 - **Grey seals:** [740052](https://freesound.org/people/naturenotesuk/sounds/740052/) by naturenotesuk, [862151](https://freesound.org/people/Sandy-Ogilvie/sounds/862151/) by Sandy-Ogilvie, [638047](https://freesound.org/people/macpanda/sounds/638047/) by macpanda
 - **Brook:** [620566](https://freesound.org/people/nlux/sounds/620566/) by nlux, [488324](https://freesound.org/people/Irolan/sounds/488324/) by Irolan, [559955](https://freesound.org/people/Cinetony/sounds/559955/) by Cinetony, [833140](https://freesound.org/people/gregwht/sounds/833140/) by gregwht, [826598](https://freesound.org/people/pepasystem/sounds/826598/) by pepasystem, [697496](https://freesound.org/people/Geoff-Bremner-Audio/sounds/697496/) by Geoff-Bremner-Audio, [184191](https://freesound.org/people/thorvandahl/sounds/184191/) by thorvandahl, [833315](https://freesound.org/people/George_Papargyris/sounds/833315/) by George_Papargyris
-- **Water against a boat:** [361111](https://freesound.org/people/YleArkisto/sounds/361111/) by YleArkisto, [637980](https://freesound.org/people/kyles/sounds/637980/) and [637645](https://freesound.org/people/kyles/sounds/637645/) by kyles
 - **Campfire:** [681366](https://freesound.org/people/SKrafft/sounds/681366/) by SKrafft, [695769](https://freesound.org/people/RyanKingArt/sounds/695769/) by RyanKingArt, [40699](https://freesound.org/people/Spandau/sounds/40699/) by Spandau, [790754](https://freesound.org/people/JWS24/sounds/790754/) by JWS24, [721816](https://freesound.org/people/ghosting11/sounds/721816/) by ghosting11, [714776](https://freesound.org/people/KVV_Audio/sounds/714776/) by KVV_Audio, [548142](https://freesound.org/people/europa143/sounds/548142/) by europa143
 
 From iNaturalist:
