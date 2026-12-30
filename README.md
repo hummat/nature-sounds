@@ -105,6 +105,12 @@ A chunk holds about 46 ms of sound. A few chunks can take longer to make if ther
 
 Firefox on Android can crackle even with a clean log. It keeps only about 6 ms of sound ready and ignores the page's request for more ([Firefox bug 2087144](https://bugzilla.mozilla.org/show_bug.cgi?id=2087144)).
 
+## License
+
+The code is under the [MIT license](LICENSE), so you can use it in your own project, also a commercial one. The font has [its own license](font-license.txt).
+
+The recordings below belong to the people who made them, and some may only be used non-commercially. None of their audio is in the app or in this repository, only measurements: how loud each pitch is, how gusts come and go, and how the pitch and loudness of some calls change.
+
 ## References
 
 The physics behind the sounds:
