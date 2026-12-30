@@ -229,7 +229,7 @@ function scene(w) {
     campfire: 0.5 * w.campfire * evening * calm * dry(0.05) * (1 - above(wet, 0.3, 0.6)) * (pond + forest + mountain),
     original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
     mountain: 0.9 * blow * mountain, forest: blow * forest,
-    // light wind leaves a soft swell, strong wind makes the waves break
+    // by design, not physics: light wind leaves a soft swell, strong wind makes the waves break
     swell: surf * (1 - 0.6 * sea), breakers: surf * (0.15 + 0.85 * sea), spacing: 5.5 + 5 * sea,
     distant: 0.6 * rain, drops: 0.75 * pours * (0.15 + 0.85 * open) * (1 - 0.6 * forest), heavy: 0.6 * above(rain, 0.45, 1) * open,
     tent: 0.75 * pours * w.tent, roof: 0.75 * pours * w.roof, metal: 0.6 * pours * w.metal,
