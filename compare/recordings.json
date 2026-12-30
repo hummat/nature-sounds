@@ -241,5 +241,20 @@
  {"id": 2151576, "user": "scaup", "sound": "seals", "parts": [[10.15, 12.0], [14.45, 18.3]], "labels": {}, "note": "Grey seals off Pictou, Nova Scotia.", "url": "https://static.inaturalist.org/sounds/2151576.m4a", "licence": "CC0", "page": "https://www.inaturalist.org/observations/398513890"},
  {"id": 1200282, "user": "dhgadd", "sound": "seals", "parts": [[0.7, 5.6]], "labels": {}, "note": "A grey seal moaning in the surf, New Brunswick.", "url": "https://static.inaturalist.org/sounds/1200282.m4a", "licence": "CC0", "page": "https://www.inaturalist.org/observations/241559793"},
  {"id": 2112017, "user": "gussoni", "sound": "seals", "parts": [[1.75, 3.15], [4.65, 6.1]], "labels": {}, "note": "Grey seals below Flamborough Head, with birds.", "url": "https://static.inaturalist.org/sounds/2112017.wav", "licence": "CC BY", "page": "https://www.inaturalist.org/observations/376463207"},
- {"id": 638047, "user": "macpanda", "sound": "seals", "parts": [[17.95, 20.0], [21.4, 23.5], [24.9, 27.4], [27.9, 29.3]], "labels": {}, "note": "Grey seals off Burray, Orkney.", "licence": "CC0"}
+ {"id": 638047, "user": "macpanda", "sound": "seals", "parts": [[17.95, 20.0], [21.4, 23.5], [24.9, 27.4], [27.9, 29.3]], "labels": {}, "note": "Grey seals off Burray, Orkney.", "licence": "CC0"},
+ {"id": 620566, "user": "nlux", "sound": "brook", "parts": [[2, 14], [16, 28], [30, 42], [44, 56]], "labels": {}, "note": "Close to a small stream in local woods.", "licence": "CC BY"},
+ {"id": 488324, "user": "Irolan", "sound": "brook", "parts": [[2, 14], [16, 28]], "labels": {}, "note": "Small forest brook, microphone 20 cm above the water.", "licence": "CC0"},
+ {"id": 559955, "user": "Cinetony", "sound": "brook", "parts": [[3, 15], [17, 29], [31, 43], [44, 56]], "labels": {}, "note": "Small forest stream from 10 cm.", "licence": "CC0"},
+ {"id": 833140, "user": "gregwht", "sound": "brook", "parts": [[5, 17], [30, 42], [60, 72], [130, 142]], "labels": {}, "note": "Babbling brook in snow, flowing into a cavity.", "licence": "CC BY"},
+ {"id": 826598, "user": "pepasystem", "sound": "brook", "parts": [[2, 14], [16, 28], [30, 42], [44, 56]], "labels": {}, "note": "Stream over smooth stones in a park.", "licence": "CC0"},
+ {"id": 697496, "user": "Geoff-Bremner-Audio", "sound": "brook", "parts": [[2, 14], [20, 32], [45, 57], [70, 82]], "labels": {}, "note": "Close recording of a gentle stream.", "licence": "CC BY-NC"},
+ {"id": 184191, "user": "thorvandahl", "sound": "brook", "parts": [[5, 17], [30, 42], [60, 72], [90, 102]], "labels": {}, "note": "Babbling brook, close, other sounds edited out.", "licence": "CC BY"},
+ {"id": 833315, "user": "George_Papargyris", "sound": "brook", "parts": [[1.5, 11], [11, 20.5]], "labels": {}, "note": "Gentle creek on Ikaria.", "licence": "CC BY"},
+ {"id": 681366, "user": "SKrafft", "sound": "campfire", "parts": [[3, 15], [20, 32], [45, 57], [65, 77]], "labels": {}, "note": "Campfire on a very quiet night.", "licence": "CC0"},
+ {"id": 695769, "user": "RyanKingArt", "sound": "campfire", "parts": [[2, 14], [18, 30], [36, 48], [55, 67]], "labels": {}, "note": "Campfire on a beach.", "licence": "CC0"},
+ {"id": 40699, "user": "Spandau", "sound": "campfire", "parts": [[20, 32], [60, 72], [100, 112], [120, 132]], "labels": {}, "note": "Campfire in Vermont.", "licence": "CC0"},
+ {"id": 790754, "user": "JWS24", "sound": "campfire", "parts": [[1, 13], [14, 26]], "labels": {}, "note": "Open log fire.", "licence": "CC0"},
+ {"id": 721816, "user": "ghosting11", "sound": "campfire", "parts": [[19, 31], [31, 43], [47, 59]], "labels": {}, "note": "Campfire in the desert at night, after the coyotes; a faint road far off.", "licence": "CC0"},
+ {"id": 714776, "user": "KVV_Audio", "sound": "campfire", "parts": [[1, 13], [20, 32], [36, 48]], "labels": {}, "note": "Backyard campfire in winter.", "licence": "CC0"},
+ {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"}
 ]

@@ -41,9 +41,7 @@ def recordings(sound: str | None = None) -> list[Recording]:
 
 
 def _get(url: str, attempt: int = 1) -> bytes:
-    # only Freesound's pages get the browser-like name; everyone else is told who asks
-    agent = "Mozilla/5.0" if "freesound.org" in url else "nature-sounds (https://github.com/hummat/nature-sounds)"
-    request = urllib.request.Request(url, headers={"User-Agent": agent})
+    request = urllib.request.Request(url, headers={"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"})
     try:
         with SLOTS, urllib.request.urlopen(request, timeout=120) as response:
             return response.read()

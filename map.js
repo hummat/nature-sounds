@@ -252,13 +252,13 @@ class Behind {
     return path;
   }
   drawWater(g, half, has, now) {
-    const { waves } = this.colors, sea = this.line(half, 30);
-    g.strokeStyle = fade(waves, 0.75);
+    const { water } = this.colors, sea = this.line(half, 30);
+    g.strokeStyle = fade(water, 0.75);
     g.lineWidth = 1.5;
     g.stroke(sea);
     sea.lineTo(2 * half, 0);
     sea.lineTo(0, 0);
-    g.fillStyle = fade(waves, 0.13);
+    g.fillStyle = fade(water, 0.13);
     g.fill(sea);
     if (!has.has("swell") && !has.has("breakers")) return;
     // the swell rolls in, slower and closer together on the way to the beach
@@ -266,14 +266,14 @@ class Behind {
     const roll = this.calm.matches ? 0 : (now / 9) % 1;
     for (let n = 0; n < 6; n++) {
       const far = n + 1 - roll, strong = Math.min(1, far, 6 - far);
-      g.strokeStyle = fade(waves, 0.28 * strong);
+      g.strokeStyle = fade(water, 0.28 * strong);
       g.stroke(this.line(half, 30 * 2.1 ** far));
     }
   }
   /** A wave breaks and its foam runs up the beach. */
   drawCrest(g, half, { x, seconds, loud }, age) {
     const t = Math.min(1, age / seconds), strong = 0.35 + 0.65 * Math.min(1, loud);
-    g.strokeStyle = fade(this.colors.waves, strong * (1 - t));
+    g.strokeStyle = fade(this.colors.water, strong * (1 - t));
     g.lineWidth = 2 + 4 * strong * (1 - t);
     g.stroke(this.line(half, 30 - 9 * Math.sqrt(t), x, 16));
   }

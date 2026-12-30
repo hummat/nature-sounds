@@ -252,7 +252,7 @@ class View {
   constructor(canvas, labels, layers, typical) {
     Object.assign(this, { canvas, labels, time: 0, night: 0, target: 0, drift: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], coming: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
     // far to near
-    const order = ["storm", "wind", "rain", "waves", "birds", "animals"];
+    const order = ["storm", "wind", "rain", "water", "fire", "birds", "animals"];
     this.layers = layers.map((layer, index) => ({ ...layer, index, level: 0, presence: 0, foot: 0, depth: 0, typical: typical[layer.name].map((db) => 10 ** (db / 10)), shape: typical[layer.name].map((db) => height(10 ** (db / 10) * 0.5)), goal: new Float32Array(POINTS), now: new Float32Array(POINTS) }))
       .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
     for (const layer of this.layers) {
@@ -469,7 +469,7 @@ class View {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TREES, 1, gl.RED, gl.FLOAT, this.wood);
     const level = (...names) => Math.max(...this.layers.filter((l) => names.includes(l.group) || names.includes(l.name)).map((l) => l.level * l.presence));
     const ease = (key, goal) => (this[key] = (this[key] ?? goal) + (goal - (this[key] ?? goal)) * toward(1.2));
-    const rain = ease("rain", Math.min(1, 1.1 * level("rain"))), blow = ease("blow", level("wind") * this.strength), surf = ease("surf", level("waves"));
+    const rain = ease("rain", Math.min(1, 1.1 * level("rain"))), blow = ease("blow", level("wind") * this.strength), surf = ease("surf", level("swell", "breakers"));
     const cloud = ease("cloud", Math.min(1, 0.10 + 0.55 * level("rain") + 0.75 * level("thunder")));
     const [place, glow, bolt, close] = this.shine(now), high = Math.min(tall, this.bottom) * scale;
     const { lake, turns } = this.ruffle(gone);

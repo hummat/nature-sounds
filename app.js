@@ -8,19 +8,20 @@ const FADE = 60; // seconds
 const km = (x) => { const d = 2 ** x, wait = d / 0.343; return `${d < 2 ? d.toFixed(1) : Math.round(d)} km, ${wait < 10 ? wait.toFixed(1) : Math.round(wait)} s`; };
 const SECTIONS = {
   wind: ["Wind", [["original", "Original", 0.8], ["open", "Open"], ["mountain", "Mountains"], ["forest", "Forest"]]],
-  waves: ["Waves", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`]]],
+  water: ["Water", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`], ["brook", "Brook"]]],
   rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "On water"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"]]],
   storm: ["Storm", [
     ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
+  fire: ["Fire", [["campfire", "Campfire"]]],
   birds: ["Birds", [ // by name
     ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["cuckoo", "Cuckoo"],
     ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["raven", "Raven"],
     ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"], ["deer", "Red deer"], ["seals", "Grey seals"]]],
-  overall: ["Overall", [["volume", "Volume", 0.7], ["strength", "Wind and surf strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
+  overall: ["Overall", [["volume", "Volume", 0.7], ["strength", "Wind and water strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
 };
 const LAYERS = Object.keys(PROFILES), shownValue = {}, live = {}; // live: the small profile above the slider of each sound
 const controls = $("controls");

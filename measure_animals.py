@@ -31,7 +31,7 @@ REFS = {
 
 
 def get(url: str, limit: int | None = None) -> bytes:
-    headers = {"User-Agent": "Mozilla/5.0"} | ({"Range": f"bytes=0-{limit - 1}"} if limit else {})
+    headers = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"} | ({"Range": f"bytes=0-{limit - 1}"} if limit else {})
     return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60).read()
 
 

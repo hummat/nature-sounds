@@ -20,6 +20,10 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
+**The brook** gurgles because water traps air behind the stones. The bubbles ring, and bigger ones ring lower. Several places along the stream each gurgle in their own way.
+
+**The campfire** has a low, soft roar from the flame. The wood crackles in bunches, some much louder than others, and now and then something pops or a log settles.
+
 **Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Songbirds have rules of their own: a great tit repeats one song several times and then picks another, while a song thrush sings each phrase two or three times and rarely comes back to it. The roar of a stag rings in a calculated throat. Some animals are lower than in reality, since high sounds get annoying quickly.
 
 **Thunder** starts with a random, crooked bolt of lightning. Every piece of it sends out a short shock wave, and the nearest ones reach you first. Many at once make the crack; stragglers and echoes make it roll for another 20 seconds. The more energy the lightning has, the louder and deeper it gets. "Loud bangs" adds a very strong strike close by every now and then. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
@@ -127,11 +131,13 @@ The recordings below belong to the people who made them, and some may only be us
 The physics behind the sounds:
 
 - **Wind:** gusts after [Kaimal and others (1972)](https://doi.org/10.1002/qj.49709841707), wind noise at the ears after [van den Berg (2006)](https://pure.rug.nl/ws/portalfiles/portal/14548137/17_thesis.pdf), tones of gaps after [Rossiter](https://cwrowley.princeton.edu/papers/RowleyARFM2006.pdf)
+- **Brook:** bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
+- **Campfire:** a low roar of the flame with crackles on top, an idea from [Chadwick and James (2011)](https://www.cs.cornell.edu/projects/Sound/fire/)
 - **Rain:** drop sizes after Marshall and Palmer (1948), their speed after Atlas and others (1973), bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
 - **Red deer:** the resonances of the throat, which gets longer while the stag roars, after [Fitch and Reby (2001)](https://doi.org/10.1098/rspb.2001.1704)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-There are 243 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
+There are 258 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>
@@ -162,6 +168,8 @@ There are 243 recordings, from [Freesound](https://freesound.org) and, for some 
 - **Wolves:** [500646](https://freesound.org/people/betchkal/sounds/500646/) by betchkal, [762242](https://freesound.org/people/Sacha.Julien/sounds/762242/) by Sacha.Julien, [253087](https://freesound.org/people/YleArkisto/sounds/253087/) by YleArkisto, [143568](https://freesound.org/people/ondrosik/sounds/143568/) by ondrosik, [158780](https://freesound.org/people/Paresh/sounds/158780/) by Paresh
 - **Red deer:** [757773](https://freesound.org/people/naturenotesuk/sounds/757773/) by naturenotesuk, [776204](https://freesound.org/people/Robert.Crosley/sounds/776204/) by Robert.Crosley, [104609](https://freesound.org/people/dobroide/sounds/104609/) and [104656](https://freesound.org/people/dobroide/sounds/104656/) by dobroide, [826421](https://freesound.org/people/Sadiquecat/sounds/826421/) by Sadiquecat
 - **Grey seals:** [740052](https://freesound.org/people/naturenotesuk/sounds/740052/) by naturenotesuk, [862151](https://freesound.org/people/Sandy-Ogilvie/sounds/862151/) by Sandy-Ogilvie, [638047](https://freesound.org/people/macpanda/sounds/638047/) by macpanda
+- **Brook:** [620566](https://freesound.org/people/nlux/sounds/620566/) by nlux, [488324](https://freesound.org/people/Irolan/sounds/488324/) by Irolan, [559955](https://freesound.org/people/Cinetony/sounds/559955/) by Cinetony, [833140](https://freesound.org/people/gregwht/sounds/833140/) by gregwht, [826598](https://freesound.org/people/pepasystem/sounds/826598/) by pepasystem, [697496](https://freesound.org/people/Geoff-Bremner-Audio/sounds/697496/) by Geoff-Bremner-Audio, [184191](https://freesound.org/people/thorvandahl/sounds/184191/) by thorvandahl, [833315](https://freesound.org/people/George_Papargyris/sounds/833315/) by George_Papargyris
+- **Campfire:** [681366](https://freesound.org/people/SKrafft/sounds/681366/) by SKrafft, [695769](https://freesound.org/people/RyanKingArt/sounds/695769/) by RyanKingArt, [40699](https://freesound.org/people/Spandau/sounds/40699/) by Spandau, [790754](https://freesound.org/people/JWS24/sounds/790754/) by JWS24, [721816](https://freesound.org/people/ghosting11/sounds/721816/) by ghosting11, [714776](https://freesound.org/people/KVV_Audio/sounds/714776/) by KVV_Audio, [548142](https://freesound.org/people/europa143/sounds/548142/) by europa143
 
 From iNaturalist:
 

@@ -35,6 +35,8 @@ function anyMix(free) {
   for (const animal of LAYERS.animals) if (chance(0.975 / LAYERS.animals.length)) mix[animal] = near(0.15, 0.5);
   if (only.length) mix[only[Math.floor(Math.random() * only.length)]] = near(0.3, 0.6);
   const alone = only && !only.length;
+  if (free.has("brook") && chance(0.12)) mix.brook = near(0.3, 0.6);
+  if (free.has("campfire") && chance(0.12) && !LAYERS.rain.some((layer) => mix[layer])) mix.campfire = near(0.3, 0.6);
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
   const lightning = mix.thunder && near(0.4, 1);
   return { ...mix, lightning, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
@@ -74,6 +76,7 @@ function weather(last) {
     crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
     whales: 0, // nobody hears them above the water
     deer: visits(0.7), seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
+    brook: visits(0.45), campfire: visits(0.3),
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -193,8 +196,12 @@ function scene(w) {
   const alone = 1 - above(Math.max(surf, pours, storming * close, ...Object.values(animals)), 0.05, 0.35), blow = 0.2 + 0.6 * wind + 0.25 * alone;
   // songbirds sing most in light rain and right after it, or when it is warm; crickets chirp faster then
   const fresh = 0.7 + 0.8 * above(wet, 0.05, 0.4), mild = 0.7 + 0.6 * warm;
+  // a fire is lit towards the evening, where it is calm and dry
+  const evening = Math.max(night * (hour > 12 || hour < 1 ? 1 : 0), dusk);
   return {
     ...animals,
+    brook: 0.45 * w.brook * (forest + mountain) * (0.8 + 0.3 * wet),
+    campfire: 0.5 * w.campfire * evening * calm * dry(0.05) * (1 - above(wet, 0.3, 0.6)) * (pond + forest + mountain),
     original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
     mountain: 0.9 * blow * mountain, forest: blow * forest,
     // light wind leaves a soft swell, strong wind makes the waves break

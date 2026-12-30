@@ -376,6 +376,56 @@ function bubbles(rate, low, high) {
   };
 }
 
+/**
+ * One bubble of a stream, its radius between `small` and `large` metres: it rings at Minnaert's pitch, 3.26 m/s over the
+ * radius, dies away and rises in pitch as van den Doel (2005) gives it. A bigger one is louder.
+ */
+function babble(rate, [small, large]) {
+  return () => {
+    const radius = logUniform([small, large]), pitch = 3.26 / radius, die = 0.13 / radius + 0.0072 * radius ** -1.5;
+    const rise = uniform(0.05, 0.15) * die, length = Math.min(N + HOP, Math.ceil((5 / die) * rate));
+    const out = new Float32Array(length);
+    const step = Math.exp(-die / rate), onset = Math.exp(-1 / rate / 0.0007);
+    let loud = 1, late = 1;
+    for (let i = 0; i < length; i++) {
+      const t = i / rate, end = Math.min(1, (5 * (length - i)) / length); // no click where a long one is cut off
+      out[i] = sine(pitch * t * (1 + rise * t)) * (1 - late) * loud * end;
+      loud *= step;
+      late *= onset;
+    }
+    const weight = (radius / 0.003) ** 1.2;
+    return unit(out).map((v) => v * weight);
+  };
+}
+
+/**
+ * A crackle of burning wood: gas bursts out of a pocket, a very short noise between `low` and `high` Hz, and the piece of
+ * wood around it rings for a moment at `modes` pitches from `from` to `to` Hz (`body` as loud as the burst, fading
+ * within `fade` seconds).
+ */
+function crackle(rate, [low, high], burst, { modes = 0, from, to, fade, body }) {
+  return () => {
+    const snap = unit(splat(rate, low, high, burst * uniform(0.6, 1.6), 0.0001 + 0.3 * burst * Math.random()));
+    if (!modes) return snap;
+    const out = new Float32Array(Math.max(snap.length, Math.min(N + HOP, Math.ceil(6 * fade * rate))));
+    out.set(snap);
+    for (let m = 0; m < modes; m++) {
+      const pitch = logUniform([from, to]), die = 1 / (fade * uniform(0.6, 1.4)), loud = (body * uniform(0.5, 1) * 2) / Math.sqrt((rate / die) * modes);
+      for (let i = 0; i < out.length; i++) {
+        const t = i / rate, end = Math.min(1, (5 * (out.length - i)) / out.length);
+        out[i] += loud * sine(pitch * t) * Math.min(1, t / 0.001) * Math.exp(-die * t) * end;
+      }
+    }
+    return unit(out);
+  };
+}
+
+/** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, are left out: they only hiss. */
+const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
+/** Where the water of the brook gurgles: pan and metres away. */
+const BROOK = [[-0.75, 9], [-0.3, 4.5], [0.2, 4], [0.7, 7]];
+const HEARTH = [0.3, 2.5, 0.3]; // the campfire: pan, metres away, height
+
 /** Random crooked line from `a` to `b` (points in km), made by shifting the middle of ever shorter pieces. */
 function crooked(a, b, rough = 0.16) {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -552,7 +602,7 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "swift", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "swift", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
@@ -560,6 +610,7 @@ const BALANCE = {
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2, chaffinch: -2, thrush: -2.5, chiffchaff: -1, oriole: 5.5, swift: -3.5, crane: 7, curlew: -1.5, nightjar: -4.5,
   deer: 1, seals: 5,
+  brook: 2, campfire: 13.5,
 };
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
@@ -1288,6 +1339,135 @@ class Engine {
     };
     this.setupScene();
     this.setupAnimals();
+    this.setupBrook();
+    this.setupFire();
+  }
+
+  setupBrook() {
+    const places = BROOK.map(([pan, far]) => {
+      const radius = logUniform([0.0035, 0.0065]); // of the bubbles that one stone makes again and again
+      return {
+        ...spot(pan, far), gain: spread(far) / spread(6), radius: logUniform([0.0012, 0.0026]),
+        slow: new Smooth(6, this.dt), quick: new Smooth(0.6, this.dt), run: new Smooth(1.5, this.dt),
+        stone: new Bank(babble(this.rate, [0.94 * radius, 1.06 * radius]), 12), every: uniform(2, 6),
+      };
+    });
+    this.kinds.brook = {
+      tint: [], tone: new Float64Array(BANDS), places, banks: BUBBLES.map((radii) => new Bank(babble(this.rate, radii), 40)),
+      splash: new Bank(crackle(this.rate, [2500, 8500], 0.0025, {}), 40), shimmer: [new Smooth(1.5, this.dt), new Smooth(1.5, this.dt)],
+    };
+  }
+
+  /**
+   * A small stream: air is pulled under behind every stone and rings as bubbles (van den Doel 2005). Each place along the
+   * brook has its own typical sizes and its own gurgle, which swells and ebbs, and one stone that repeats its note in runs.
+   * The wind and surf strength sets how much water there is: more, larger bubbles and a low rush.
+   */
+  brook(kind) {
+    const level = this.volume.brook, size = clamp(this.params.strength / 0.6, 0, 1);
+    this.tapInto("brook");
+    const rushing = level * (0.6 + 0.8 * size);
+    kind.shimmer.forEach((shimmer, n) => {
+      const power = 2e-5 * rushing ** 2 * Math.exp(0.3 * shimmer.next());
+      this.paint((x) => between(x, Math.log(250), Math.log(1000), 2), power, n ? 0.6 : -0.6, n ? 0.6 : -0.6, true);
+    });
+    for (const place of kind.places) {
+      // how busy the water is here: it swells over seconds and flickers within them
+      const slow = place.slow.next(), quick = place.quick.next(), busy = Math.exp(clamp(0.6 * slow + 0.8 * quick, -2, 1.3));
+      const rate = (30 + 90 * size) * busy, gain = 0.02 * level * place.gain;
+      // water splashing off the stone: short and faint, so that it never becomes a hiss
+      const splashes = 0.3 * rate;
+      this.scatter(kind.splash, splashes, 0.2 * gain * Math.sqrt(splashes / 100), place.pan, 0.15, 0.8, narrow([Math.hypot(place.x, place.y), 0]));
+      const middle = Math.log(place.radius * (0.8 + 0.6 * size) * Math.exp(0.15 * slow));
+      let sum = 0;
+      const shares = BUBBLES.map(([lo, hi]) => {
+        const share = Math.exp(-0.5 * ((Math.log(lo * hi) / 2 - middle) / 0.4) ** 2);
+        sum += share;
+        return share;
+      });
+      shares.forEach((share, c) => {
+        const each = (rate * share) / sum;
+        this.scatter(kind.banks[c], each, gain * Math.sqrt(each / 100), place.pan, 0.12, 1.2, narrow([Math.hypot(place.x, place.y), 0]));
+      });
+      const run = place.run.next();
+      if (run > 0.4) {
+        const each = place.every * (run - 0.4) * 3;
+        this.scatter(place.stone, each, 0.6 * gain * Math.sqrt(each / 100), place.pan, 0.03, 0.35, narrow([Math.hypot(place.x, place.y), 0]));
+      }
+    }
+  }
+
+  setupFire() {
+    const bank = (band, burst, ring, count) => new Bank(crackle(this.rate, band, burst, ring ?? {}), count);
+    this.kinds.fire = {
+      tint: [], tone: new Float64Array(BANDS), place: spot(...HEARTH),
+      flicker: [new Smooth(0.5, this.dt), new Smooth(0.14, this.dt), new Smooth(9, this.dt)],
+      tick: bank([1500, 10000], 0.00045, undefined, 60),
+      snap: bank([500, 8000], 0.001, { modes: 2, from: 700, to: 3500, fade: 0.0025, body: 0.7 }, 60),
+      pop: bank([200, 2500], 0.003, { modes: 3, from: 220, to: 900, fade: 0.008, body: 1.4 }, 12),
+      thud: bank([60, 500], 0.012, { modes: 3, from: 80, to: 260, fade: 0.012, body: 1.5 }, 6),
+      activity: new Smooth(5, this.dt), queue: [], wait: uniform(0.2, 1), popWait: uniform(3, 15), settle: uniform(30, 90), flare: 0,
+    };
+  }
+
+  /**
+   * A campfire 2.5 m away: the flame flickers about twice a second (roughly 1.5 / sqrt(diameter in m)) with a low soft
+   * roar, the wood crackles in clusters with very different loudness, now and then a pocket of gas pops with a woody body
+   * and, rarely, a log settles.
+   */
+  fire(kind) {
+    const level = this.volume.campfire, dt = this.dt, { place } = kind;
+    const [beat, flutter, drift] = kind.flicker.map((s) => s.next());
+    this.tapInto("campfire");
+    kind.flare *= Math.exp(-dt / 2);
+    // the flicker moves the roar by only a few dB: more would sound like gusts of wind
+    const blaze = Math.exp(0.14 * beat + 0.1 * flutter + 0.08 * drift + kind.flare);
+    const from = way(place), squeeze = narrow([HEARTH[1], HEARTH[2]]);
+    // the roar falls steeply above 250 Hz
+    const low = Math.log(55), top = Math.log(160);
+    this.paint((x) => between(x, low, top, 1.8), 4e-4 * level ** 2 * blaze * blaze, from.pan, from.side);
+    const lively = Math.exp(0.5 * kind.activity.next());
+    const later = (at, bank, amp) => kind.queue.push({ at, bank, amp });
+    /** Crackle loudness is heavy tailed: most are faint, a few stand out; never beyond 16 dB over the faintest. */
+    const strength = () => Math.min(6, 1 / (1 - Math.random())) * 0.3;
+    if ((kind.wait -= dt * lively) <= 0) {
+      // a cluster: a few pieces split one after the other
+      kind.wait = -Math.log(1 - Math.random()) / 1.5;
+      const many = 1 + Math.floor(-Math.log(1 - Math.random()) * 2.5), loud = strength();
+      let at = 0;
+      for (let n = 0; n < many; n++) {
+        const bank = Math.random() < 0.3 ? kind.snap : kind.tick;
+        later(at, bank, Math.min(1.6, loud * Math.exp(0.5 * clamp(gauss(), -2, 1.5)) * (bank === kind.snap ? 1.4 : 1)));
+        at += -Math.log(1 - Math.random()) * 0.035;
+      }
+    }
+    // small ones on their own, all the time
+    for (let n = Math.floor(3.5 * lively * dt + Math.random()); n > 0; n--) later(Math.random() * dt, kind.tick, 0.5 * strength());
+    if ((kind.popWait -= dt) <= 0) {
+      kind.popWait = logUniform([8, 40]);
+      const amp = 0.6 * uniform(0.6, 1);
+      later(0, kind.pop, amp);
+      if (Math.random() < 0.4) later(uniform(0.08, 0.3), kind.pop, 0.4 * amp);
+      this.calls.push({ layer: "campfire", x: place.x, y: place.y, z: place.z, seconds: 0.4, loud: this.params.campfire * from.gain });
+    }
+    if ((kind.settle -= dt) <= 0) {
+      // a log gives way: it drops in a few dull knocks, the embers stir and the flame leaps up
+      kind.settle = logUniform([60, 240]);
+      let at = 0;
+      for (let n = 0; n < 3; n++) {
+        later(at, kind.thud, 0.8 * 0.6 ** n * uniform(0.8, 1.2));
+        at += uniform(0.08, 0.25);
+      }
+      for (let n = 0; n < 25; n++) later(0.1 + -Math.log(1 - Math.random()) * 0.5, Math.random() < 0.3 ? kind.snap : kind.tick, 0.5 * strength());
+      kind.flare = 0.7;
+      this.calls.push({ layer: "campfire", x: place.x, y: place.y, z: place.z, seconds: 1.5, loud: this.params.campfire * from.gain });
+    }
+    // every one that is due in this block, each as a single grain somewhere in it
+    kind.queue = kind.queue.filter((c) => {
+      if ((c.at -= dt) > 0) return true;
+      this.scatter(c.bank, 1.0001 / dt, (level * c.amp) / (0.85 * Math.sqrt(HOP)), from.pan, 0.08, 0, squeeze);
+      return false;
+    });
   }
 
   /** Add running state: the tone colour wanders around the average by the typical `spread`. */
@@ -2922,6 +3102,8 @@ class Engine {
     put("swell", waves.far, spot(0, BEACH));
     put("breakers", spot(0, BEACH));
     for (const [layer, [far, z]] of Object.entries(FALLS)) put(layer, ...rain.sides.map(([pan]) => spot(pan, far, z)));
+    put("brook", ...this.kinds.brook.places);
+    put("campfire", this.kinds.fire.place);
     put("thunder", storm.place);
     for (const [layer, list] of [["blackbirds", animals.blackbirds], ["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["bees", [animals.bee]], ["whales", animals.whales], ["deer", animals.deer.stags], ["seals", animals.seals.seals]]) put(layer, ...list);
     for (const name of Object.keys(BIRDS)) if (name !== "crane" || animals.crane.flight) put(name, ...animals[name].birds);

@@ -295,7 +295,7 @@ def audio(folder: pathlib.Path, source: str, part: tuple[float, float]) -> np.nd
     user, number = source.split("/")
     path = folder / f"{number}.mp3"
     if not path.exists():
-        head = {"User-Agent": "Mozilla/5.0"}
+        head = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"}
         page = urllib.request.urlopen(urllib.request.Request(f"https://freesound.org/people/{user}/sounds/{number}/", headers=head)).read().decode("utf8", "replace")
         link = re.findall(r"https://cdn\.freesound\.org/previews/[^\"']+-hq\.mp3", page)[0]
         path.write_bytes(urllib.request.urlopen(urllib.request.Request(link, headers=head)).read())

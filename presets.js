@@ -6,6 +6,7 @@ const BASE = {
 };
 const PRESETS = {
   "Evening lake": { original: 0.5, swell: 0.3, loon: 0.4, frogs: 0.25, toads: 0.2, crickets: 0.1, strength: 0.15, spacing: 8 },
+  "Campfire by the lake": { campfire: 0.55, swell: 0.2, original: 0.25, crickets: 0.1, owl: 0.3, strength: 0.1, spacing: 9, brightness: -0.35 },
   "Calm bay": { swell: 0.6, original: 0.35, gulls: 0.3, strength: 0.15, spacing: 7.5, brightness: -0.35 },
   "Atlantic surf": { breakers: 0.85, swell: 0.35, open: 0.6, strength: 0.42, spacing: 9.5, swing: 1.5 },
   "Forest morning": { forest: 0.7, original: 0.3, blackbirds: 0.25, cuckoo: 0.3, pigeon: 0.4, woodpecker: 0.4, strength: 0.15 },

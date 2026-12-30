@@ -38,5 +38,7 @@
   "swift": {"fixed": {"swift": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "crane": {"fixed": {"crane": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "curlew": {"fixed": {"curlew": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
-  "nightjar": {"fixed": {"nightjar": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
+  "nightjar": {"fixed": {"nightjar": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "brook": {"fixed": {"brook": 0.7}, "free": {"strength": [0, 0.8], "brightness": [-1, 1]}},
+  "campfire": {"fixed": {"campfire": 0.7}, "free": {"brightness": [-1, 1]}}
 }
