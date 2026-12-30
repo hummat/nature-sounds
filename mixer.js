@@ -86,8 +86,7 @@ const HOMES = {
   blackbirds: ["forest", 6, 5], cuckoo: ["forest", 8, 5], pigeon: ["forest", 9, 5], woodpecker: ["forest", 8, 4], loon: ["pond", 21, 5],
   owl: ["forest", 24, 3], crickets: ["pond", 23], frogs: ["pond", 22], wolves: ["mountain", 25],
   raven: ["mountain", 10, 2], gulls: ["coast", 10, 6], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
-  greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], oriole: ["pond", 7, 6],
-  swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
+  greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], swift: ["coast", 19, 6],
 };
 
 const SUNRISE = 6, SUNSET = 20;
@@ -112,22 +111,9 @@ const HABITS = {
   chaffinch: { level: 0.3, often: 0.65, months: [[2, 7]], place: { forest: 1, pond: 0.5, mountain: 0.6 }, hours: daily(10, 0.7, 0.3, -26), rain: 0.4 },
   pigeon: { level: 0.5, often: 0.55, months: [[12, 9]], place: { forest: 1, pond: 0.3, coast: 0.2 }, hours: daily(-5, 0.8, 0.5, 0), rain: 0.7 },
   woodpecker: { level: 0.5, often: 0.65, months: [[1, 6]], place: { forest: 1, mountain: 0.5, pond: 0.4 }, hours: daily(0, 0.6, 0, -120), rain: 0.3 },
-  oriole: {
-    level: 0.5, often: 0.4, months: [[5, 7]], place: { pond: 1, forest: 0.6 }, rain: 0.3, warm: [0.35, 0.55],
-    hours: (h) => Math.max(daily(60, 0.15, 0, 0)(h), 0.7 * around(h, 18.5, 1.3)),
-  },
-  crane: { level: 0.4, often: 0.35, months: [[2, 5], [10, 11]], place: { pond: 1, forest: 0.5, coast: 0.5, mountain: 0.3 }, hours: daily(30, 0.6, 0.8, 30), rain: 0.6, wind: [0.6, 0.95] },
-  curlew: {
-    level: 0.4, often: 0.45, months: [[3, 6]], place: { pond: 1, coast: 0.8, mountain: 0.2 }, rain: 0.4,
-    hours: (h) => Math.max(daily(60, 0.7, 1, 30)(h), 0.3), // at night too
-  },
   swift: { // screaming parties, most before sunset
     level: 0.25, often: 0.6, months: [[5, 7]], place: { coast: 1, pond: 0.8, mountain: 0.5, forest: 0.3 }, rain: 0.25, warm: [0.35, 0.55], wind: [0.6, 0.95],
     hours: (h) => above(h, 6, 7.5) * (1 - above(h, SUNSET, SUNSET + 0.5)) * Math.max(0.4, around(h, SUNSET - 1, 1.3)),
-  },
-  nightjar: {
-    level: 0.4, often: 0.6, months: [[5, 8]], place: { forest: 1, mountain: 0.3, coast: 0.3 }, rain: 0.25, warm: [0.45, 0.65],
-    hours: (h) => Math.max(above(h, SUNSET + 0.6, SUNSET + 1), 1 - above(h, SUNRISE - 0.8, SUNRISE - 0.4)),
   },
   raven: { level: 0.4, often: 0.45, months: [[1, 12]], place: { mountain: 1, forest: 0.4 }, hours: daily(0, 1, 0.5, -30), rain: 0.5 },
   gulls: { level: 0.35, often: 0.75, months: [[1, 12]], place: { coast: 1 }, hours: daily(30, 1, 0.6, 0), rain: 0.6, wind: [0.7, 1] },
@@ -213,7 +199,7 @@ function scene(w) {
     thunder: storming * (0.5 + 0.25 * w.storm), lightning: storming * (0.6 + 0.4 * w.storm), distance: w.distance,
     strikes: -1 + 2.8 * w.storm * (0.4 + 0.6 * close), power: 0.2 + 0.65 * w.storm, bangs: 0.5 * above(w.storm, 0.6, 1), // only a heavy storm bangs
     hoot: w.hoot, strength: 0.08 + 0.42 * wind, swing: w.swing, pace: -0.5 + 0.9 * wind, brightness: -0.45 + 0.35 * wind + w.tone, width: w.width,
-    lively: { blackbirds: fresh, thrush: fresh, greattit: mild, chaffinch: mild, chiffchaff: mild, swift: mild, nightjar: mild, crickets: mild, frogs: 0.7 + 0.5 * wet },
+    lively: { blackbirds: fresh, thrush: fresh, greattit: mild, chaffinch: mild, chiffchaff: mild, swift: mild, crickets: mild, frogs: 0.7 + 0.5 * wet },
   };
 }
 

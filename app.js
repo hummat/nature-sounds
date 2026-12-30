@@ -15,8 +15,8 @@ const SECTIONS = {
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
   birds: ["Birds", [ // by name
-    ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["crane", "Cranes"], ["cuckoo", "Cuckoo"], ["curlew", "Curlew"],
-    ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["nightjar", "Nightjar"], ["raven", "Raven"],
+    ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["cuckoo", "Cuckoo"],
+    ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["raven", "Raven"],
     ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"]]],

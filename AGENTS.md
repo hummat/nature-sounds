@@ -6,6 +6,8 @@
 - Every sound has a place in metres, made with `spot(pan, far, z)`. It sets loudness, air loss, delay and direction, so don't pan or dull a sound by hand. New calls go into `engine.calls`, so that the map can show them.
 - Aim for low, soft and varied. Steady hiss, high-pitched tones and anything monotone are what listeners turn off first.
 - Shaped noise tends to sound like wind, whatever it was meant to be. Listen to new waves, rain or thunder alone as well as in a preset. Thunder only worked once it was calculated from shock waves.
+- Before asking anyone to listen, look at the spectrogram of the new sound right above that of a recording. The score misses faults that the eye finds at once: a tail that stays equally loud, single tones on silence, exact repetition, weak overtones.
+- A version that scores worse than the old one doesn't go into a listening round without a reason. In the second round, all four such comparisons went the way of the score.
 - Check the balance after changing a sound: wind easily covers the quieter ones. `BALANCE` in `engine.js` makes equal levels about equally loud.
 - `engine.weather` holds the wind and rain at the lake for the picture. A change to wind or rain has to keep it going: calm means a mirror.
 - `storm()` in `engine.js` keeps a strike that would overlap another one (`kind.ready`). Don't draw a new one instead: long ground strikes overlap more often, so redrawing leaves mostly lightning inside clouds.
