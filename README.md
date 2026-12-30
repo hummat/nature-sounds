@@ -24,9 +24,9 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **The campfire** is mostly the wood: dry snaps in bunches, most of them faint and a few much louder, some with a short woody ring. Now and then something pops or a log settles. Under it all the flame only murmurs.
 
-**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Most songbirds make up their own songs. A new note is a blend of two similar ones from real birds, a little higher or lower, longer or shorter, and it keeps the small irregularities of one of them. A new phrase follows the plan of a real one, with other parts that fit it. After a longer silence, it's another bird with other songs. Each kind also has rules of its own: a great tit repeats one song several times and then picks another, a chaffinch always ends on its flourish, and a song thrush sings each phrase two or three times and rarely comes back to it. A nightingale has well over a hundred songs, a robin takes high and low ones by turns, a wren has a few long ones with trills in fixed places, and a skylark goes on for minutes without a break. Some animals are lower than in reality, since high sounds get annoying quickly.
+**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Most songbirds make up their own songs. A new note is a blend of two similar ones from real birds, a little higher or lower, longer or shorter, and it keeps the small irregularities of one of them. A new phrase follows the plan of a real one, with other parts that fit it. After a longer silence, it's another bird with other songs. Each kind also has rules of its own: a great tit repeats one song several times and then picks another, a chaffinch always ends on its flourish, and a song thrush sings each phrase two or three times and rarely comes back to it. A nightingale has well over a hundred songs, a robin takes high and low ones by turns, a wren has a few long ones with trills in fixed places, and a skylark goes on for minutes without a break. Every roar of a stag is made up anew from what recorded roars are like on the whole: how the pitch rises, falls and jumps, how long it lasts, how the throat rings at each pitch and how much of it is noisy breath. Some animals are lower than in reality, since high sounds get annoying quickly.
 
-**Thunder** starts with a random, crooked bolt of lightning. Every piece of it sends out a short shock wave, and the nearest ones reach you first. Many at once make the crack; stragglers and echoes make it roll for another 20 seconds. The more energy the lightning has, the louder and deeper it gets. "Loud bangs" adds a very strong strike close by every now and then. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
+**Thunder** starts with a random, crooked bolt of lightning, and every strike is made up anew from what recorded strikes are like on the whole: how their claps follow each other, how sharp they start, how fast each pitch dies away and how the roll swells and fades. It is built from noise in bands of pitches, with short pulses at the sharpest claps, and the parts of the bolt that are about equally far from you make a clap louder. The roll goes on for up to half a minute. The more energy the lightning has, the louder it gets. "Loud bangs" adds a very strong strike close by every now and then. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
 
 **Distance and direction:** every sound has its place, many metres or even kilometres away. Farther off, it gets quieter and duller. With headphones, every sound passes a head and outer ears that were measured (a dummy head from the [HUTUBS database](#references)): it reaches one ear a little later and duller, and the folds of the ears colour it differently from ahead, behind and above. That's how you hear where it comes from. Thunder is so dull that a plain ball does for a head.
 
@@ -69,7 +69,7 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | --- | --- |
 | `engine.js` | the sound itself |
 | `mixer.js` | random mixes, weather rules and changes over time |
-| `model.json` | everything measured: frequencies and timing of wind, waves and rain, animal calls |
+| `model.json` | everything measured: frequencies and timing of wind, waves and rain, animal calls, what thunder and roars are like |
 | `player.js` | computes the sound ahead of time in the background, so that slow phones don't stutter |
 | `presets.js` | the presets |
 | `page.html`, `style.css`, `app.js` | the page and its controls |
@@ -81,7 +81,8 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | `sw.js` | offline use |
 | `manifest.webmanifest`, `icon.svg`, `icon-*.png` | name and icon of the installed app; the PNGs are drawn from `icon.svg` without its round corners |
 | `analyse.py` | recreates wind, waves and rain in `model.json` from a folder of recordings named `<freesound id>.mp3` |
-| `measure_calls.py` | downloads recordings of birds, toads, whales, deer and seals and updates the measured calls in `model.json` |
+| `measure_calls.py` | downloads recordings of birds, toads, whales and seals and updates the measured calls in `model.json` |
+| `measure_traces.py` | downloads recordings of thunder and roaring red deer and writes to `model.json` what they are like on the whole |
 | `measure_animals.py` | downloads recordings of most other animals and prints pitch, length and rhythm of their calls |
 | `measure_rain.py` | does the same for single drops on leaves, tents, roofs and metal |
 | `compare/` | compares every sound with real recordings, see [below](#comparing-with-real-recordings) |
@@ -143,12 +144,11 @@ The physics behind the sounds:
 - **Brook:** bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf), but gliding as little as in recordings
 - **Campfire:** a low roar of the flame with crackles on top, an idea from [Chadwick and James (2011)](https://www.cs.cornell.edu/projects/Sound/fire/)
 - **Rain:** drop sizes after Marshall and Palmer (1948), their speed after Atlas and others (1973), bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
-- **Red deer:** the resonances of the throat, which gets longer while the stag roars, after [Fitch and Reby (2001)](https://doi.org/10.1098/rspb.2001.1704)
 - **Nightingale:** about 180 songs per male after [Kipper and others (2006)](https://doi.org/10.1016/j.anbehav.2005.04.011), songs of 2 to 4 seconds with pauses about as long after [Jäckel and others (2022)](https://doi.org/10.3389/fevo.2022.778610), whistle songs after [Naguib and others (2011)](https://camargue.unibas.ch/fileadmin/user_upload/camargue/Naguib_Kunc_Sprau_Roth_Amrhein_2011_Advances_in_the_Study_of_Behavior.pdf)
 - **Robin:** songs put together from short motifs, after [Brémond (1968)](https://doi.org/10.3406/revec.1968.4520)
 - **Wren:** 5 to 9 songs per male, each with its own order of syllables, after the [thesis of Camacho-Schlenker (2011)](https://theses.hal.science/tel-00712924)
 - **Skylark:** a song flight of several minutes without a break after [Briefer and others (2008)](https://doi.org/10.1242/jeb.013359)
-- **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
+- **Thunder:** how loud a strike of a given energy is, after [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
 There are 276 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 

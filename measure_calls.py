@@ -152,24 +152,10 @@ BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int, str, fl
 }
 
 
-# Roars of red deer and moans of grey seals, each picked by eye from the spectrogram: (recording, from, to in seconds,
-# lowest and highest pitch). A Freesound recording is "user/number", an iNaturalist sound ("number", "type"). All CC0 or CC BY.
+# Moans of grey seals, each picked by eye from the spectrogram: (recording, from, to in seconds, lowest and highest pitch).
+# A Freesound recording is "user/number", an iNaturalist sound ("number", "type"). All CC0 or CC BY. Red deer are learned
+# from recordings by measure_traces.py.
 Source = str | tuple[int, str]
-ROARS: list[tuple[Source, float, float, int, int]] = [
-    ("naturenotesuk/757773", 90.9, 92.55, 130, 260),
-    ("naturenotesuk/757773", 93.15, 94.8, 130, 260),
-    ("naturenotesuk/757773", 134.6, 136.4, 130, 260),
-    ("naturenotesuk/757773", 136.9, 138.35, 130, 260),
-    ("Robert.Crosley/776204", 9.7, 11.85, 140, 300),
-    ("Robert.Crosley/776204", 12.55, 13.8, 140, 300),
-    ("Robert.Crosley/776204", 16.65, 20.0, 140, 300),
-    ("Robert.Crosley/776204", 20.75, 21.75, 140, 300),
-    ("Robert.Crosley/776204", 24.45, 27.2, 140, 300),
-    ((548017, "mp3"), 52.2, 53.75, 120, 260),
-    ((548017, "mp3"), 55.2, 58.65, 120, 260),
-    ("Sadiquecat/826421", 26.2, 28.0, 90, 220),
-    ("Sadiquecat/826421", 34.25, 36.0, 90, 220),
-]
 MOANS: list[tuple[Source, float, float, int, int]] = [
     ("naturenotesuk/740052", 0.3, 3.2, 300, 800),
     ("naturenotesuk/740052", 7.4, 8.65, 300, 800),
@@ -186,17 +172,6 @@ MOANS: list[tuple[Source, float, float, int, int]] = [
     ("Sandy-Ogilvie/862151", 195.6, 198.8, 300, 650),
     ((2112017, "wav"), 4.7, 6.0, 300, 600),
 ]
-
-
-def steady(pitch: list[int]) -> list[int]:
-    """Without the jumps at rough or faint moments: from the middle outwards, none of more than 4 semitones."""
-    out = list(pitch)
-    for way in (range(len(out) // 2 + 1, len(out)), range(len(out) // 2 - 1, -1, -1)):
-        for i in way:
-            before = out[i - way.step]
-            if abs(12 * np.log2(out[i] / before)) > 4:
-                out[i] = before
-    return out
 
 
 def heard(folder: pathlib.Path, source: Source, start: float, end: float, low: float, high: float, overtones: int) -> dict:
@@ -376,16 +351,20 @@ def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number
     return {"seconds": round(max(n["at"] + n["seconds"] for n in found) - first, 3), "sections": parts}
 
 
-def audio(folder: pathlib.Path, source: str, part: tuple[float, float]) -> np.ndarray:
-    user, number = source.split("/")
-    path = folder / f"{number}.mp3"
+def audio(folder: pathlib.Path, source: str | pathlib.Path, part: tuple[float, float], rate: int = RATE) -> np.ndarray:
+    """A part of a Freesound recording "user/number", or of a file that is there already."""
+    if isinstance(source, pathlib.Path):
+        path = source
+    else:
+        user, number = source.split("/")
+        path = folder / f"{number}.mp3"
     if not path.exists():
         head = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"}
         page = urllib.request.urlopen(urllib.request.Request(f"https://freesound.org/people/{user}/sounds/{number}/", headers=head)).read().decode("utf8", "replace")
         link = re.findall(r"https://cdn\.freesound\.org/previews/[^\"']+-hq\.mp3", page)[0]
         path.write_bytes(urllib.request.urlopen(urllib.request.Request(link, headers=head)).read())
     cut = ["-ss", str(part[0]), "-t", str(part[1] - part[0])]
-    raw = subprocess.run(["ffmpeg", "-v", "error", *cut, "-i", str(path), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True, check=True)
+    raw = subprocess.run(["ffmpeg", "-v", "error", *cut, "-i", str(path), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"], capture_output=True, check=True)
     return np.frombuffer(raw.stdout, np.float32)
 
 
@@ -473,16 +452,11 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in ("whale", "roar", "seal")}
-    # of a roar only pitch and loudness are kept: its overtones are worked out from the throat that rings (see Roar)
-    for kind, rows, overtones in (("roar", ROARS, 8), ("seal", MOANS, 6)):
-        if only and kind not in only:
-            continue
-        table[kind] = [heard(folder, *row, overtones) for row in rows]
-        for row, c in zip(rows, table[kind]):
-            print(f"{kind} {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}")
-        if kind == "roar":
-            table[kind] = [{"seconds": c["seconds"], "pitch": steady(c["pitch"]), "level": c["level"]} for c in table[kind]]
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in ("whale", "seal")}
+    if not only or "seal" in only:
+        table["seal"] = [heard(folder, *row, 6) for row in MOANS]
+        for row, c in zip(MOANS, table["seal"]):
+            print(f"seal {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}")
     for kind, (setup, rows) in BIRDS.items():
         if only and kind not in only:
             continue
