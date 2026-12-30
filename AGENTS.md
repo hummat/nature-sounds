@@ -1,9 +1,13 @@
 # Sound
 
-- Everything is synthesized. Recordings are only measured, never shipped, looped or blended in. `README.md` lists every recording used.
+- Everything is synthesized. Recordings are only measured, never shipped, looped or blended in. `README.md` lists every recording used, also those in `compare/recordings.json`.
+- Look for the physical cause first (drops, bubbles, gusts, shock waves) and tie it to a setting a person can imagine. Tune what is left by measuring recordings.
+- Compare a changed sound with real recordings: `uv run compare/compare.py score <sound>`, and `--old <commit>` for the version before. Keep the closer one. Where the score says UNSURE or is about equal, a person listening decides, in one short `round` for all changes.
+- Every sound has a place in metres, made with `spot(pan, far, z)`. It sets loudness, air loss, delay and direction, so don't pan or dull a sound by hand. New calls go into `engine.calls`, so that the map can show them.
 - Aim for low, soft and varied. Steady hiss, high-pitched tones and anything monotone are what listeners turn off first.
 - Shaped noise tends to sound like wind, whatever it was meant to be. Listen to new waves, rain or thunder alone as well as in a preset. Thunder only worked once it was calculated from shock waves.
-- Check the balance after changing a sound: wind easily covers the quieter ones.
+- Check the balance after changing a sound: wind easily covers the quieter ones. `BALANCE` in `engine.js` makes equal levels about equally loud.
+- `engine.weather` holds the wind and rain at the lake for the picture. A change to wind or rain has to keep it going: calm means a mirror.
 - `storm()` in `engine.js` keeps a strike that would overlap another one (`kind.ready`). Don't draw a new one instead: long ground strikes overlap more often, so redrawing leaves mostly lightning inside clouds.
 - An audio model can name a clip, but it needs a fair test: one unlabelled clip per question, with a real recording among them. Its answers vary, so ask about several clips. The final word belongs to a person listening.
 
