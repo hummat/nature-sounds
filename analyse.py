@@ -21,10 +21,9 @@ BANDS, LEVELS, COMPS, MODS = 32, 10, 6, 12
 REFS = {
     "wind": [672714, 84735, 503237],
     "waves": [705548, 197714, 510236],
-    "rain": [169031, 416227, 825592],
 }
 DEHISS = {503237}  # steady background hiss reported by ear
-SMOOTH = {"wind": 3.0, "waves": 1.0, "rain": 3.0}  # seconds
+SMOOTH = {"wind": 3.0, "waves": 1.0}  # seconds
 
 WIN = np.sqrt(np.hanning(N + 1)[:-1]).astype(np.float32)
 FREQ = np.fft.rfftfreq(N, 1 / SR)

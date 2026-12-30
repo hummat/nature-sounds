@@ -448,8 +448,11 @@ function falling(rain, from, to) {
 const drop = (size, speed = fallSpeed(size)) => ({ size, contact: size / speed / 1000, energy: size ** 3 * speed ** 2 });
 /** The sizes that are told apart. */
 const DROPS = [[0.8, 1.4], [1.4, 2.2], [2.2, 3.4], [3.4, 5.5]].map(([from, to]) => ({ from, to, ...drop(Math.sqrt(from * to)) }));
-/** A big drop that gathered on a leaf higher up and fell 2 m: 4.5 mm, slower than rain of that size. */
-const DRIP = drop(4.5, Math.sqrt(2 * 9.81 * 2));
+/**
+ * A big drop that gathered on a leaf higher up and fell 2 m: 4.5 mm. Air holds it back to 5.6 m/s, after
+ * U = V sqrt(1 - exp(-2 g h / V²)) with V the speed of rain that size (Phillips and others 2018).
+ */
+const DRIP = drop(4.5, 5.6);
 
 /**
  * Surfaces `a` by `b` metres, held at the edges. Mode (m, n) has r = hypot(m / a, n / b); a membrane rings at r times half the
@@ -477,7 +480,7 @@ const plate = (a, b, thickness, young, density) => {
  * heard drop by drop, not as noise. `renew` as in `Bank`.
  */
 const HIT = {
-  ground: { knock: 0.65, fade: 9 },
+  ground: { knock: 0.975, fade: 4 },
   water: { knock: 0.3, fade: 6 },
   stone: { knock: 3, fade: 30 }, // hard and wet: a sharp splash
   tent: { gain: 0.222, knock: 0.8, fade: 8, board: membrane(1.2, 0.9, 120, 0.2), heard: [180, 1800], loss: 0.25, body: 0.8, bed: [280, 3000, 0.3] },
@@ -550,7 +553,9 @@ function struck(rate, on, { contact }, tone, longest = N + HOP) {
 
 /**
  * Makes the air bubbles that a drop `size` mm across drags under water. A bubble rings at Minnaert's pitch, 3.26 m/s over its
- * radius, and dies away and rises in pitch as van den Doel (2005) gives it. Only radii from 1.2 mm (up to 2.7 kHz) are kept.
+ * radius, and dies away and rises in pitch as van den Doel (2005) gives it. Only radii from 1.2 mm (up to 2.7 kHz) are kept,
+ * set by hand: under water big drops also leave bubbles that ring at up to 10 kHz, and drops of about 1 mm at 15 kHz
+ * (Medwin and others 1992).
  */
 function plunk(rate, size) {
   return () => {
@@ -581,8 +586,10 @@ function bubbles(rate, low, high) {
 
 /**
  * One bubble of a stream, its radius between `small` and `large` metres: it rings at Minnaert's pitch, 3.26 m/s over the
- * radius, and dies away as van den Doel (2005) gives it, but faster in the churning water. A bigger one is louder. In real streams the pitch of most bubbles
- * stays within a tenth of an octave, and only a few close to the surface rise. With every one rising it sounds like lasers.
+ * radius, and dies away 1.3 to 3 times as fast as van den Doel (2005) gives it. That is set by hand: the few single bubbles
+ * that can be measured in recordings ring about 1.4 times as long, but long ringing sounds like lasers. A bigger one is
+ * louder. In real streams the pitch of most bubbles stays within a tenth of an octave, and only a few close to the surface
+ * rise. With every one rising it sounds like lasers, too.
  */
 function babble(rate, [small, large]) {
   return () => {
@@ -629,6 +636,7 @@ function crackle(rate, { low, high, burst, modes = 0, from, to, ring, body }) {
 /** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, blur into the splashing. */
 const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
 const SPLASH = 0.01; // how loud the splashing between the bubbles is
+const MURMUR = 2.4e-6; // the power of the flame's roar, set by hand: between the snaps not above what was found too loud
 /** Where the water of the brook gurgles: pan and metres away. */
 const BROOK = [[-0.75, 9], [-0.3, 4.5], [0.2, 4], [0.7, 7]];
 const HEARTH = [0.3, 2.5, 0.3]; // the campfire: pan, metres away, height
@@ -816,7 +824,7 @@ const BALANCE = {
   raven: 0.5, gulls: -7.6, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1, seals: 5,
-  brook: 2.8, campfire: 15.5,
+  brook: 2.8, campfire: 13.5,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -1773,6 +1781,7 @@ class Engine {
     this.out = [new Float32Array(HOP), new Float32Array(HOP)];
     this.kinds = {};
     for (const [name, stats] of Object.entries(model)) this.kinds[name] = this.prepare(stats);
+    this.kinds.rain = { tint: [], tone: new Float64Array(BANDS) };
     this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 13, 20), over: new Float32Array(HOP) };
     this.kinds.storm = {
       tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false, near: [0, 1].map(() => new Float32Array(HOP / 8 + 3)),
@@ -1901,7 +1910,7 @@ class Engine {
     this.kinds.fire = {
       tint: [], tone: new Float64Array(BANDS), place: spot(...HEARTH),
       flicker: [new Smooth(0.5, this.dt), new Smooth(0.14, this.dt), new Smooth(9, this.dt)],
-      tick: bank({ low: [800, 3000], high: [6000, 13000], burst: 0.0003 }, 80),
+      tick: bank({ low: [800, 3000], high: [6000, 13000], burst: 0.0015 }, 80),
       snap: bank({ low: [150, 1200], high: [3000, 12000], burst: 0.0025 }, 80),
       knock: bank({ low: [400, 1500], high: [4000, 9000], burst: 0.0006, modes: 3, from: 350, to: 1600, ring: 2.5, body: 1 }, 60),
       pop: bank({ low: [100, 300], high: [2000, 5000], burst: 0.003, modes: 3, from: 180, to: 700, ring: 2.5, body: 1.2 }, 12),
@@ -1911,9 +1920,12 @@ class Engine {
   }
 
   /**
-   * A campfire 2.5 m away. What one hears is the wood: separate dry snaps in bunches, most of them faint and a few far louder,
-   * now and then a pocket of gas that pops with a woody body and, rarely, a log that settles. The flame only murmurs far
-   * below them, flickering about twice a second (roughly 1.5 / sqrt(diameter in m)): any louder and it sounds like wind.
+   * A campfire 2.5 m away. What one hears is the wood: separate dry snaps, most of them faint and a few far louder, now and
+   * then a pocket of gas that pops with a woody body and, rarely, a log that settles. There are 5 to 6 snaps a second with
+   * the slider in the middle and 2 to 10 over its range, as in recordings (median 6, 2 to 13). The flame only murmurs far
+   * below them: any louder and it sounds like wind. Above about 100 Hz the murmur falls as f ** -3; recordings show that, and turbulent
+   * flames f ** -2.2 to f ** -3.4 (Chadwick and James 2011, after Clavin and Siggia 1991). Its puffs come at about
+   * 1.5 / sqrt(diameter in m) Hz (Cetegen and Ahmed 1993), too weak to stand out.
    */
   fire(kind) {
     const level = this.volume.campfire, dt = this.dt, { place } = kind;
@@ -1923,10 +1935,10 @@ class Engine {
     // the flicker moves the roar by only a few dB: more would sound like gusts of wind
     const blaze = Math.exp(0.14 * beat + 0.1 * flutter + 0.08 * drift + kind.flare);
     const from = this.seen(place), { x, y, z } = place;
-    // the murmur falls steeply above 200 Hz
     const low = Math.log(45), top = Math.log(110);
-    this.paint((x) => between(x, low, top, 2.5), 0.7e-5 * level ** 2 * blaze * blaze, from);
-    const lively = Math.exp(0.6 * kind.activity.next()), hearth = { pan: from.pan, width: 0.08, az: Math.atan2(x, y), el: Math.atan2(z - HEAD, Math.hypot(x, y)) };
+    this.paint((x) => between(x, low, top, 1.5), MURMUR * level ** 2 * blaze * blaze, from);
+    const more = clamp(2 * this.params.campfire, 0.4, 2); // a bigger fire snaps more often
+    const lively = more * Math.exp(0.15 * kind.activity.next()), hearth = { pan: from.pan, width: 0.08, az: Math.atan2(x, y), el: Math.atan2(z - HEAD, Math.hypot(x, y)) };
     const later = (at, bank, amp) => kind.queue.push({ at, bank, amp });
     /** Crackle loudness is heavy tailed: most are faint, a few stand out, up to 28 dB over the faintest. */
     const strength = () => 0.06 * Math.min(32, (1 - Math.random()) ** -1);
@@ -1936,8 +1948,8 @@ class Engine {
     };
     if ((kind.wait -= dt * lively) <= 0) {
       // a bunch: a split runs on through a piece of wood, one snap after the other
-      kind.wait = -Math.log(1 - Math.random()) / 0.55;
-      const many = 1 + Math.floor(-Math.log(1 - Math.random()) * 3), loud = strength();
+      kind.wait = -Math.log(1 - Math.random()) / 0.3;
+      const many = 1 + Math.floor(-Math.log(1 - Math.random())), loud = strength();
       let at = 0;
       for (let n = 0; n < many; n++) {
         later(at, any(), Math.min(1.7, loud * Math.exp(0.8 * clamp(gauss(), -2, 1.5))));
@@ -1946,9 +1958,8 @@ class Engine {
       // a hard crack crunches: splinters give way right behind it
       if (loud > 0.8) for (let n = 4; n > 0; n--) later(-Math.log(1 - Math.random()) * 0.02, kind.tick, loud * uniform(0.05, 0.3));
     }
-    // small ones on their own, all the time, and under them the countless tiny ones of the embers: a dry, fine rustle
-    for (let n = Math.floor(1.2 * lively * dt + Math.random()); n > 0; n--) later(Math.random() * dt, kind.tick, 0.8 * strength());
-    this.scatter(kind.tick, 25 * lively, 0.0002 * level, { ...hearth, width: 0.15 }, 0.9);
+    // small ones on their own, all the time
+    for (let n = Math.floor(4.5 * lively * dt + Math.random()); n > 0; n--) later(Math.random() * dt, kind.tick, 0.8 * strength());
     if ((kind.popWait -= dt) <= 0) {
       kind.popWait = logUniform([8, 40]);
       const amp = 1.4 * uniform(0.6, 1);
@@ -3648,7 +3659,12 @@ class Engine {
     const rain = (this.weather.rain = 65 * i * LAYERS.rain.reduce((sum, layer) => sum + (this.volume[layer] / this.balance(layer)) ** 2, 0) ** 0.75);
     const mm = Math.max(rain, 0.5), flux = DROPS.map((d) => falling(mm, d.from, d.to)), power = DROPS.map((d, c) => flux[c] * d.energy);
     const total = power.reduce((sum, p) => sum + p, 0);
-    const bright = clamp((1 + this.params.brightness) / 2, 0, 1), loud = i ** 0.6; // the energy that arrives grows about as i ** 1.2
+    const bright = clamp((1 + this.params.brightness) / 2, 0, 1);
+    // How loud the drops are with the rate, unchanged at a middling rain (i 0.3). Natural rain on a roof gets 17 dB louder
+    // when the rate grows tenfold (Griffin and Ballagh 2012, after Ballagh 1991): i ** 0.85 for the sheets. Nothing is
+    // measured here for ground, water and leaves; over the sizes of Marshall and Palmer the energy of motion gives 12 dB and
+    // the force on a plate 15 to 18, and i ** 0.7 (14 dB) takes the middle.
+    const loud = i ** 0.7 * 0.3 ** -0.1, onSheets = i ** 0.85 * 0.3 ** -0.25;
     /** Where the drops of `layer` land for headphones: ahead or `around`, and on what one sits under, overhead. */
     const where = (layer) => {
       const [far, z] = FALLS[layer], el = Math.atan2(z - HEAD, far);
@@ -3702,7 +3718,8 @@ class Engine {
       beside("plinks", (x) => between(x, Math.log(150), Math.log(1200), 3), 0.00048 * (plinks * loud) ** 2, 0.2); // taps too many to tell apart, low and soft
       fall("plinks", "water", 20, [50, 0, 0, 0], 0.181 * plinks * loud); // taps further off, which leave no silence between
       for (let c = 2; c < DROPS.length; c++) {
-        // Wind makes drops hit at an angle, which leaves fewer bubbles (Medwin et al. 1990); big drops keep more of them.
+        // Set by hand: in wind fewer drops leave a bubble (measured only for 0.8 to 1 mm drops, Medwin and others 1990), and
+        // so are the shares of drops that do, 0.5 and 0.8 for the biggest.
         const angle = Math.atan(this.weather.wind / fallSpeed(DROPS[c].size)), chance = (c > 2 ? 0.8 : 0.5) * Math.exp(-((angle / 0.52) ** 2));
         const { el, around } = where("plinks");
         this.scatter(kind.plunks[c], Math.min(c > 2 ? 3 : 7, 0.5 * flux[c] * chance), 0.137 * plinks * loud * Math.sqrt((chance * power[c]) / total), { pan: 0, width: 0.95, el, around }, 0.5, 0.05);
@@ -3714,7 +3731,7 @@ class Engine {
       const level = this.volume[layer];
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
-      const gain = HIT[layer].gain * level * loud, { faint } = HIT[layer];
+      const gain = HIT[layer].gain * level * (layer === "leaves" ? loud : onSheets), { faint } = HIT[layer];
       if (faint) { // the countless drops further off, small and faint each
         for (let c = 0; c < 2; c++) both(kind.faint[layer][c], Math.min(c ? 200 : 600, 8 * flux[c]), faint * gain * Math.SQRT1_2, layer);
       } else bed(kind.beds[layer], gain, layer);
