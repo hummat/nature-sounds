@@ -16,7 +16,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Wind** has a speed in metres per second, with gusts like the ones measured over open land. Grass, needles and twigs hum in it, and the faster it blows, the higher they hum. Gaps in the rock have a tone of their own, which jumps when the wind gets stronger.
 
-**Waves** come in groups, a few bigger ones and then smaller ones again. Each one swells, crashes and runs back, while the foam bursts and gurgles between the stones.
+**Waves** come in groups, a few bigger ones and then smaller ones again. Each one swells, crashes and runs back, while the foam bursts and gurgles between the stones. Farther along the beach, other waves break at their own times, so the sea never falls quiet in between.
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
