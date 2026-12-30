@@ -701,6 +701,7 @@ class Engine {
       return { low, high, knot, share: clamp(((pitch * N) / sampleRate - knots[knot - 1]) / (knots[knot] - knots[knot - 1]), 0, 1), bins: high - low };
     });
     this.flashes = []; // lightning since the last look
+    this.weather = { wind: 0, rain: 0 }; // now at the lake, in m/s and mm per hour
     this.window = Float32Array.from({ length: N }, (_, i) => Math.sin((Math.PI * i) / N));
     this.cos = Float64Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N));
     this.sin = Float64Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N));
@@ -1340,6 +1341,19 @@ class Engine {
     const air = 0.006 * open ** 2 + 0.001 * (mountain ** 2 + forest ** 2);
     this.tapInto(open > AUDIBLE ? "open" : mountain > forest ? "mountain" : "forest");
     if (air > 0.006 * AUDIBLE ** 2) this.openWind(kind, air, direction, dt);
+    // The wind speed at the lake for the picture, in m/s: the average of the gusts that are heard. The speed used for the sound never
+    // drops below a floor, or calm air would be silent; without that floor, level 1 is a gale of 16 m/s. Wind too quiet to hear leaves the lake
+    // alone. next(0) reads a tide without moving it.
+    let gusts = 0, heard = 0;
+    for (const [places, volume] of [[kind.trees, forest], [kind.gaps, mountain], [kind.open, open], [kind.sources, original]]) {
+      if (volume <= AUDIBLE) continue;
+      for (const s of places) {
+        const delay = Math.round((4 + 2.5 * direction * s.pan) / this.dt), share = volume ** 2 / places.length;
+        gusts += share * this.level(0.6 * kind.past[(kind.at - delay + kind.past.length) % kind.past.length] + 0.4 * s.local.next(0));
+        heard += share;
+      }
+    }
+    this.weather.wind = heard ? (16 * gusts * Math.min(1, 10 * Math.sqrt(heard))) / heard : 0;
     if (original <= AUDIBLE) return;
     this.tapInto("original");
     const gainDb = 20 * Math.log10(original);
@@ -1424,6 +1438,8 @@ class Engine {
   rain(kind, dt) {
     // never stops completely
     const i = 0.05 + 0.95 * this.level(0.8 * kind.tide.next(dt) + 0.2 * kind.local.next(dt));
+    // The rain rate for the picture, in mm per hour: about 2 for a few drops, 10 for steady rain and more than 50 for a cloudburst.
+    this.weather.rain = 40 * i * LAYERS.rain.reduce((sum, layer) => sum + this.volume[layer] ** 2, 0) ** 0.75;
     const { distant } = this.volume;
     const bright = clamp((1 + this.params.brightness) / 2, 0, 1);
     this.tapInto("distant");

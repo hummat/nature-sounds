@@ -1,14 +1,16 @@
 // The landscape: every sound is a mountain ridge in the shape of its frequencies, the trees on the shore are the finished
 // mix, and the lake holds what was heard in the last half minute. Low tones are on the left, high tones on the right.
-const POINTS = 48, FINE = 512, RIDGES = 12, PAST = 320, TREES = 96;
+const POINTS = 48, FINE = 512, RIDGES = 12, PAST = 320, TREES = 96, SHOWERS = 7, GRAIN = 256;
 /** Loudness (power) as a height from 0 to 1. */
 const height = (power) => Math.min(1.1, Math.max(0, (10 * Math.log10(power + 1e-12) + 74) / 46));
 
 const VERTEX = `#version 300 es
 in vec2 at; void main() { gl_Position = vec4(at, 0, 1); }`;
 
-const FRAGMENT = `#version 300 es
+/** Two pictures: LAND is everything above the shoreline, WATER puts it on the screen and mirrors it in the lake. */
+const SHARED = `#version 300 es
 precision highp float;
+precision highp int; // the dice for the drops need all 32 bits
 uniform vec2 size;          // visible part in pixels
 uniform float full, shore, scale; // canvas height, height of the shoreline from the top (0 to 1), device pixels per CSS pixel
 uniform float time, night, wind, waves, rain, cloud, newest, trees, alive;
@@ -17,11 +19,18 @@ uniform int count;
 uniform vec4 ridge[${RIDGES}]; // colour, presence
 uniform float stand[${RIDGES}]; // 0 far to 1 near
 uniform vec3 ground;
-uniform sampler2D heights, wood, past, bolt;
+uniform sampler2D heights, wood, past, bolt, sight, grain;
+uniform vec4 lake;          // wind speed in m/s, how much of it is a gust (0 to 1), roughness from rain, how far the wind has pushed the water
+uniform vec2 shower;        // share of places hit by a drop, how much the drops differ in size (mm)
+uniform vec4 turn[${SHOWERS}]; // drops fall in turns, each time on a shifted grid: shift, age (0 to 1), number
 out vec4 color;
 const vec3 SPARK = vec3(.80, .84, 1.);
 
+vec2 sunAt(float wide) { return vec2(.74 * wide, mix(.74, -.3, night)); }
+vec2 moonAt(float wide) { return vec2((wide < 1.2 ? .87 : .76) * wide, mix(-.35, .78, night)); }
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+`;
+const LAND = `${SHARED}
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
@@ -65,7 +74,7 @@ vec3 heaven(vec2 p, float wide, float edge) {
   float y = p.y;
   vec3 c = sky(y);
   vec2 q = vec2(p.x * wide, y);
-  vec2 sun = vec2(.74 * wide, mix(.74, -.3, night)), moon = vec2((wide < 1.2 ? .87 : .76) * wide, mix(-.35, .78, night));
+  vec2 sun = sunAt(wide), moon = moonAt(wide);
   float s = length(q - sun), m = length(q - moon);
   c += (1. - night) * (vec3(1., .80, .52) * (.42 * exp(-s * 5.) + .5 * exp(-s * 22.)) + vec3(1., .95, .82) * (1. - smoothstep(.034, .034 + 3. * edge, s))) * (1. - .75 * cloud);
   float craters = m < .05 ? .82 + .3 * noise((q - moon) * 70.) : 0.;
@@ -118,50 +127,118 @@ vec3 land(vec2 p, float blur) {
   return mix(c, bark, cover);
 }
 
-float drops(vec2 p, float grid, float speed, float n) {
+void main() {
+  float above = shore * size.y, y = (above - full + gl_FragCoord.y) / above;
+  color = vec4(land(vec2(gl_FragCoord.x / size.x, max(y, 0.)), 1.) + (hash(gl_FragCoord.xy + fract(time)) - .5) / 160., 1);
+}`;
+
+const WATER = `${SHARED}
+/** Four smooth random patterns at once; they repeat after ${GRAIN} steps, so the water can drift for hours without a jump. */
+vec4 swirl(vec2 p) { vec2 i = floor(p), f = fract(p); return texture(grain, (i + .5 + f * f * (3. - 2. * f)) / ${GRAIN}.); }
+
+/** Falling streaks; each ends at the water, up to deep heights of the sky below the shoreline. */
+float drops(vec2 p, float grid, float speed, float n, float deep) {
+  float under = p.y - 1.;
   p.x -= p.y * (.03 + .16 * wind); // y points down; the wind blows to the right, like in the trees
   vec2 cell = vec2(p.x * grid, p.y * grid * .10 - time * speed + 13. * hash(vec2(floor(p.x * grid), n)));
-  float on = step(1. - .75 * rain, hash(floor(cell) + n)), x = fract(cell.x) - .5, y = 1. - fract(cell.y);
-  return on * smoothstep(.09, .0, abs(x)) * smoothstep(0., .2, y) * smoothstep(.75, .3, y);
+  float seed = hash(floor(cell) + n), on = step(1. - .75 * rain, seed), x = fract(cell.x) - .5, y = 1. - fract(cell.y);
+  return on * smoothstep(.09, .0, abs(x)) * smoothstep(0., .2, y) * smoothstep(.75, .3, y) * step(under, deep * fract(seed * 37.));
+}
+
+uvec3 scramble(uvec3 v) {
+  v = v * 1664525u + 1013904223u; v += v.yzx * v.zxy; v ^= v >> 16; return v + v.yzx * v.zxy;
+}
+/** Rings of the drops: tilt of the surface, crest, splash. side and v count from the vanishing point, fine is the size of a pixel, across and along the view. */
+vec3 rings(float side, float v, vec2 fine) {
+  vec3 sum = vec3(0);
+  for (int k = 0; k < ${SHOWERS}; k++) {
+    float grid = 1.4 + .42 * float(k);
+    // rows get lower towards the shore, with all places in a row equally far away
+    float y = 2.6 * grid * log(v) + turn[k].y, row = floor(y), away = exp((row + .5 - turn[k].y) / (2.6 * grid));
+    vec2 q = vec2(side / away * grid + turn[k].x + .618 * row, y); ivec2 id = ivec2(floor(q));
+    uvec3 dice = scramble(uvec3(id, int(turn[k].w) * 8 + k));
+    vec3 one = vec3(dice >> 16) / 65536., two = vec3(dice & 65535u) / 65536.;
+    float on = clamp((shower.x - one.x) * 8., 0., 1.), t = turn[k].z * 1.6 - .6 * one.y; // not all at the same moment
+    if (on <= 0. || t <= 0. || t >= 1.) continue;
+    float drop = 1. - shower.y * log(1. - two.x); // mm; big ones are rarer
+    float reach = min(.3, (.035 + .075 * drop) * grid); // smaller than half a cell, or the grid would show
+    vec2 flatter = vec2(1., 1. + .115 / away), room = reach / flatter; // in the distance
+    vec2 seen = (fract(q) - mix(room, 1. - room, vec2(one.z, two.y))) * flatter / grid;
+    float d = length(seen), r = reach / grid * t, thin = .008 + .003 * drop;
+    float pixel = d > 0. ? length(seen * fine) / d : fine.x, broad = max(thin, .8 * pixel), e = (d - r) / broad, f = (d - .55 * r) / broad;
+    float fade = on * (1. - t * t) * smoothstep(1., .6, t) * min(1.4, .45 + .35 * drop) * sqrt(thin / broad), ring = exp(-e * e);
+    sum.x += fade * e * ring * seen.y / max(d, .001);
+    sum.y += fade * (ring - .55 * exp(-(e + 1.6) * (e + 1.6)) + .5 * exp(-f * f));
+    if (drop > 2. && t < .4) { // a little column of water jumps up
+      float up = .028 * drop * sin(t * 7.85), high = -seen.y / 2.6; // the view is flat, so height counts more than depth
+      sum.z += on * smoothstep(.012 + fine.x, .004, abs(seen.x)) * smoothstep(up + .01, up - .01, high) * smoothstep(-.012, .0, high);
+    }
+  }
+  return sum;
+}
+
+/** The lake; depth from 0 at the shoreline to 1 at the bottom. */
+vec3 water(float x, float depth, float above) {
+  float tall = size.y - above, near = 1. - depth, wide = size.x / above, v = depth + .10; // the horizon lies behind the shore
+  // a place on the water: everything shrinks and flattens with the distance
+  vec2 at = vec2((x - .5) * size.x / tall / v, 2.6 * log(v) - .3 / v), fine = vec2(1., 2.6 + .3 / v) / (v * tall);
+  // gusts are patches that drift to the right
+  float drift = lake.w, spot = .65 * swirl(at * vec2(.5, 1.1) - vec2(drift, 0)).r + .35 * swirl(at * vec2(1.5, 3.) - vec2(2. * drift, 7)).g;
+  float gust = smoothstep(.62 - .5 * lake.y, .86 - .45 * lake.y, spot) * (.5 + .5 * lake.y), blow = lake.x * (.85 + .4 * gust);
+  // mean square slope after Cox and Munk (1954), for clean water; below about 1 m/s no ripples form
+  float slopes = (.003 + .00512 * blow) * smoothstep(.4, 2.5, blow) + lake.z, rough = sqrt(slopes);
+  vec4 small = swirl(at * vec2(13., 26.) - vec2(6. * drift, time * .5)), large = swirl(at * vec2(5., 10.) - vec2(3. * drift, time * .3));
+  float a = large.r - .5, b = small.r - .5, ripple = smoothstep(.0, .16, rough);
+  // strong wind heaps the ripples up to short waves with a light and a dark side
+  float storm = smoothstep(4., 14., blow), chop = storm * (.6 * swirl(at * vec2(1.7, 5.) - vec2(2. * drift, time * .2)).a + .4 * large.a - .5);
+  vec3 drop = shower.x > 0. ? rings(at.x * v, v, fine) : vec3(0);
+  float swell = waves * (swirl(at * vec2(.8, 3.) + vec2(0, time * .35)).b - .5);
+  float slope = rough * (.8 * a * smoothstep(1., 6., blow) + b + 2. * chop) + .10 * swell + .10 * drop.x;
+  // each slope mirrors another part of the sky, and those too small to see blur it; tilted towards the viewer they show more of the higher, darker sky
+  float mirror = depth * tall / above, spread = .55 * rough;
+  mirror += .9 * slope + .45 * spread;
+  float level = log2(max(1., .35 * spread * above));
+  vec3 c = vec3(0);
+  for (float k = -2.; k <= 2.; k++) {
+    float up = clamp(abs(mirror + .7 * k * spread), .002, .98);
+    c += textureLod(sight, vec2(x + rough * b * .10 * v, 1. - (1. - up) * above / full), level).rgb * (k == 0. ? .30 : abs(k) == 1. ? .235 : .115);
+  }
+  c *= mix(.92, .78, night);
+  vec3 deep = mix(ground, mix(vec3(.50, .63, .64), vec3(.045, .095, .115), night), near);
+  c = mix(c, deep, (.10 + .60 * smoothstep(.05, .85, depth)) * mix(.55, 1., ripple));
+  // sparkle: the share of ripples tilted just so that they mirror the sun or the moon
+  vec2 lamp = mix(sunAt(wide), moonAt(wide), night), tilt = vec2((x * wide - lamp.x) / v * 2.2, lamp.y - depth * tall / above) * above / (4.4 * tall);
+  float share = exp(-dot(tilt, tilt) / max(slopes, .001)) * min(1., .012 / max(slopes, .001)) * ripple * (1. - .8 * cloud);
+  c += mix(vec3(1., .93, .78), vec3(.72, .78, .74), night) * share * smoothstep(.80 - .35 * share, .98 - .25 * share, .5 * small.g + .5 * large.g + .25 * b) * 1.1;
+  // the past drifts towards the viewer, as light on the ripples
+  float back = pow(depth, .82), row = newest - back * ${PAST - 6}.;
+  vec4 sound = texture(past, vec2((clamp(x + slope * .10, 0., 1.) * ${POINTS - 1}. + .5) / ${POINTS}., fract((row + .5) / ${PAST}.)));
+  float glint = smoothstep(.30, .85, .5 + ripple * (.35 * a + .45 * b) + .8 * chop + .55 * (sound.a - .35));
+  float loud = smoothstep(.12, .95, sound.a) * alive * smoothstep(0., .03, depth) * smoothstep(1., .72, depth) * (1. - .75 * smoothstep(.045, .08, slopes));
+  vec3 tint = sound.rgb / max(.001, max(sound.r, max(sound.g, sound.b)));
+  c = mix(c, night > .5 ? c + tint * (.13 + .55 * glint) * loud : c * mix(vec3(1), tint, .42 * loud) + (.35 + tint * .4) * .34 * glint * loud, smoothstep(0., .1, abs(night - .5)));
+  // steeper water shows less sky: gusts and the far sides of waves are dark
+  c *= 1. - mix(.34, .45, night) * gust * smoothstep(.8, 3.5, blow) - .16 * storm + .85 * chop;
+  // foam covers a share that grows with the wind speed to the power of 3.4 (Monahan and O'Muircheartaigh 1980)
+  float foam = min(.12, 3.84e-6 * pow(blow, 3.41));
+  c = mix(c, mix(vec3(.93, .95, .93), vec3(.34, .42, .45), night), .8 * smoothstep(0., .10, .55 * swirl(at * vec2(4., 24.) - vec2(3. * drift, 5)).b + .45 * small.b + .5 * chop - .82 + 2.6 * foam) * step(.001, foam));
+  c += mix(vec3(.31, .31, .28), vec3(.27, .33, .35), night) * drop.y;
+  c = mix(c, mix(vec3(.97), vec3(.55, .65, .69), night), .8 * min(1., drop.z));
+  return mix(c, ground, smoothstep(.62, 1., depth));
 }
 
 void main() {
   float down = full - gl_FragCoord.y;
   if (down > size.y) { color = vec4(ground, 1); return; }
-  float above = shore * size.y, x = gl_FragCoord.x / size.x, y = (above - down) / above, wide = size.x / above;
-  vec3 c;
-  if (y >= 0.) c = land(vec2(x, y), 1.);
-  else {
-    float depth = (down - above) / (size.y - above), near = 1. - depth;
-    // ripples get longer towards the viewer
-    float far = 1. / (depth + .10), swell = .25 + .9 * waves + .35 * wind;
-    float a = noise(vec2(x * wide * 9. * far * .5 + time * .22, far * 26. + time * (.9 + waves))) - .5, b = noise(vec2(x * wide * 26. * far * .4 - time * .3, far * 60. + time * 2.1)) - .5;
-    float slope = (a * .7 + b * .35) * swell;
-    vec2 mirror = vec2(x + slope * .030 * (.15 + depth), -y * (.92 + .1 * slope) + abs(slope) * .02 * depth);
-    c = land(mirror, 1. + 5. * depth * swell) * mix(.90, .72, night);
-    vec3 water = mix(ground, mix(vec3(.50, .63, .64), vec3(.045, .095, .115), night), near);
-    c = mix(c, water, .16 + .60 * smoothstep(.05, .85, depth));
-    // the past drifts towards the viewer, as light on the ripples
-    float back = pow(depth, .82), row = newest - back * ${PAST - 6}.;
-    vec4 sound = texture(past, vec2((clamp(x + slope * .02, 0., 1.) * ${POINTS - 1}. + .5) / ${POINTS}., fract((row + .5) / ${PAST}.)));
-    float glint = smoothstep(.30, .85, .5 + .9 * a + .7 * b + .55 * (sound.a - .35));
-    float loud = smoothstep(.12, .95, sound.a) * alive * smoothstep(0., .03, depth) * smoothstep(1., .72, depth);
-    vec3 tint = sound.rgb / max(.001, max(sound.r, max(sound.g, sound.b)));
-    c = mix(c, night > .5 ? c + tint * (.13 + .55 * glint) * loud : c * mix(vec3(1), tint, .42 * loud) + (.35 + tint * .4) * .34 * glint * loud, smoothstep(0., .1, abs(night - .5)));
-    // rings of drops
-    if (rain > .02) {
-      vec2 g = vec2(x * wide * 13. * (.35 + near), far * 11.), id = floor(g); float t = fract(time * .8 + hash(id)), on = step(1. - .5 * rain, hash(id + floor(time * .8 + hash(id))));
-      float d = length((fract(g) - .5) * vec2(1., 1.6));
-      c += on * smoothstep(.06, 0., abs(d - .42 * t)) * (1. - t) * mix(.13, .10, night);
-    }
-    c = mix(c, ground, smoothstep(.62, 1., depth));
+  float above = shore * size.y, x = gl_FragCoord.x / size.x;
+  vec3 c = down <= above ? texelFetch(sight, ivec2(gl_FragCoord.xy), 0).rgb
+    : water(x, (down - above) / (size.y - above), above) + (hash(gl_FragCoord.xy + fract(time)) - .5) / 160.;
+  if (rain > .02 && down < 1.4 * above) {
+    vec2 p = vec2(x * size.x, down) / above;
+    float fall = drops(p, 46., 2.2, 1., .15) * .55 + drops(p + vec2(3.1, 0), 80., 1.7, 2., .05) * .35;
+    c = mix(c, mix(vec3(.96), vec3(.62, .72, .78), night), fall * .42 * smoothstep(0., .3, rain));
   }
-  if (rain > .02) {
-    vec2 p = vec2(x * wide, down / above);
-    float fall = drops(p, 46., 2.2, 1.) * .55 + drops(p + 3.1, 80., 1.7, 2.) * .35;
-    c = mix(c, mix(vec3(.96), vec3(.62, .72, .78), night), fall * .42 * smoothstep(0., .3, rain) * smoothstep(1., .75, down / size.y));
-  }
-  color = vec4(c + (hash(gl_FragCoord.xy + fract(time)) - .5) / 160., 1);
+  color = vec4(c, 1);
 }`;
 
 /** Smooth random curve through a new value at every whole `x`. */
@@ -173,7 +250,7 @@ function rolling(x, seed) {
 class View {
   /** `layers`: name, label and colour ([r, g, b] from 0 to 1) of each sound in the order of the profiles; `typical`: dB at full level. */
   constructor(canvas, labels, layers, typical) {
-    Object.assign(this, { canvas, labels, time: 0, night: 0, target: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], coming: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
+    Object.assign(this, { canvas, labels, time: 0, night: 0, target: 0, drift: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], coming: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
     // far to near
     const order = ["storm", "wind", "rain", "waves", "birds", "animals"];
     this.layers = layers.map((layer, index) => ({ ...layer, index, level: 0, presence: 0, foot: 0, depth: 0, typical: typical[layer.name].map((db) => 10 ** (db / 10)), shape: typical[layer.name].map((db) => height(10 ** (db / 10) * 0.5)), goal: new Float32Array(POINTS), now: new Float32Array(POINTS) }))
@@ -197,44 +274,62 @@ class View {
     this.setup();
   }
   setup() {
-    const { gl } = this, program = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)).join("\n"));
-    gl.useProgram(program);
+    const { gl } = this;
+    this.passes = [LAND, WATER].map((fragment) => {
+      const program = gl.createProgram();
+      for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(program, shader);
+      }
+      gl.bindAttribLocation(program, 0, "at");
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || gl.getAttachedShaders(program).map((s) => gl.getShaderInfoLog(s)).join("\n"));
+      return { program, uniforms: new Proxy({}, { get: (known, name) => (known[name] ??= gl.getUniformLocation(program, name)) }) };
+    });
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(program, "at");
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    this.uniforms = new Proxy({}, { get: (known, name) => (known[name] ??= gl.getUniformLocation(program, name)) });
-    const texture = (unit, name, inner, width, tall, format, type, filter, wrap = gl.CLAMP_TO_EDGE) => {
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const texture = (unit, name, inner, width, tall, format, type, filter, wrap = gl.CLAMP_TO_EDGE, data = null) => {
+      const made = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-      gl.texImage2D(gl.TEXTURE_2D, 0, inner, width, tall, 0, format, type, null);
+      gl.bindTexture(gl.TEXTURE_2D, made);
+      gl.texImage2D(gl.TEXTURE_2D, 0, inner, width, tall, 0, format, type, data);
       for (const key of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, key, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
-      gl.uniform1i(this.uniforms[name], unit);
+      for (const { program, uniforms } of this.passes) { gl.useProgram(program); gl.uniform1i(uniforms[name], unit); }
+      return made;
     };
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     texture(0, "heights", gl.RGBA16F, FINE, RIDGES, gl.RGBA, gl.FLOAT, gl.LINEAR);
     texture(1, "wood", gl.R16F, TREES, 1, gl.RED, gl.FLOAT, gl.NEAREST);
     texture(2, "past", gl.RGBA8, POINTS, PAST, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, gl.REPEAT);
     texture(3, "bolt", gl.RGBA8, 1024, 512, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    texture(4, "grain", gl.RGBA8, GRAIN, GRAIN, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR, gl.REPEAT, Uint8Array.from({ length: 4 * GRAIN * GRAIN }, () => 256 * Math.random()));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    // the land as the lake sees it, with smaller and smaller copies for blurred reflections; it gets its size in draw()
+    this.seen = texture(5, "sight", gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 6); // 64 pixels in one are the most any wind asks for
+    this.sight = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sight);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.seen, 0);
+    this.canvas.width = 0;
   }
 
   /** Levels from the sliders decide which ridges exist; without sound they show their typical shape. */
   levels(values) {
     for (const layer of this.layers) layer.level = values[layer.name];
+    const all = (group) => this.layers.filter((l) => l.group === group).map((l) => l.level);
+    // about the average of what the engine will report as `weather`
+    this.still = { wind: 16 * values.strength * Math.min(1, 5 * Math.max(...all("wind"))), rain: 65 * (0.05 + 0.95 * values.strength) * Math.hypot(...all("rain")) ** 1.5 };
     if (!this.playing) this.rest();
   }
   rest() {
+    this.weather = this.still;
     this.power.fill(0);
     for (const layer of this.layers) {
       for (let p = 0; p < POINTS; p++) {
@@ -355,7 +450,12 @@ class View {
     const width = canvas.clientWidth, tall = canvas.clientHeight, most = (width < 700 ? 0.9e6 : 1.8e6) * this.quality;
     const scale = Math.min(devicePixelRatio, 2, Math.sqrt(most / (width * tall)));
     const W = Math.round(width * scale), H = Math.round(tall * scale);
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; gl.viewport(0, 0, W, H); }
+    if (canvas.width !== W || canvas.height !== H) { 
+      canvas.width = W; canvas.height = H;
+      gl.viewport(0, 0, W, H);
+      gl.activeTexture(gl.TEXTURE5);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
     const trees = Math.min(TREES, Math.max(30, Math.round(width / 17)));
     for (let n = 0; n < trees; n++) {
       const at = ((n + 0.5) / trees) * (POINTS - 1), k = Math.floor(at), h = this.mix[k] + (this.mix[Math.min(POINTS - 1, k + 1)] - this.mix[k]) * (at - k);
@@ -369,28 +469,61 @@ class View {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TREES, 1, gl.RED, gl.FLOAT, this.wood);
     const level = (...names) => Math.max(...this.layers.filter((l) => names.includes(l.group) || names.includes(l.name)).map((l) => l.level * l.presence));
     const ease = (key, goal) => (this[key] = (this[key] ?? goal) + (goal - (this[key] ?? goal)) * toward(1.2));
-    const rain = ease("rain", Math.min(1, 1.1 * level("rain")));
-    gl.uniform2f(u.size, W, Math.min(tall, this.bottom) * scale);
-    gl.uniform1f(u.full, H);
-    gl.uniform1f(u.shore, this.shore);
-
-    gl.uniform1f(u.time, this.time);
-    gl.uniform1f(u.night, this.night);
-    gl.uniform1f(u.wind, ease("blow", level("wind") * this.strength));
-    gl.uniform1f(u.waves, ease("surf", level("waves")));
-    gl.uniform1f(u.rain, this.calm.matches ? 0 : rain);
-    gl.uniform1f(u.cloud, ease("cloud", Math.min(1, 0.10 + 0.55 * level("rain") + 0.75 * level("thunder"))));
-    gl.uniform1f(u.newest, this.row + Math.min(1, (now - (this.since ?? now)) / 93) - 1);
-    gl.uniform1f(u.trees, trees);
-    gl.uniform1f(u.alive, this.alive);
-    const [place, glow, bolt, close] = this.shine(now);
-    gl.uniform4f(u.flash, place, glow * (0.4 + 0.6 * this.night), bolt, close); // daylight outshines it
-    gl.uniform3f(u.ground, ...this.ground);
-    gl.uniform1i(u.count, standing.length);
-    if (standing.length) gl.uniform4fv(u["ridge[0]"], standing.flatMap((l) => [...l.color, l.presence]));
-    if (standing.length) gl.uniform1fv(u["stand[0]"], standing.map((l) => l.depth));
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const rain = ease("rain", Math.min(1, 1.1 * level("rain"))), blow = ease("blow", level("wind") * this.strength), surf = ease("surf", level("waves"));
+    const cloud = ease("cloud", Math.min(1, 0.10 + 0.55 * level("rain") + 0.75 * level("thunder")));
+    const [place, glow, bolt, close] = this.shine(now), high = Math.min(tall, this.bottom) * scale;
+    const { lake, turns } = this.ruffle(gone);
+    const colours = standing.flatMap((l) => [...l.color, l.presence]), depths = standing.map((l) => l.depth);
+    for (const { program, uniforms: u } of this.passes) {
+      gl.useProgram(program);
+      gl.uniform2f(u.size, W, high);
+      gl.uniform1f(u.full, H);
+      gl.uniform1f(u.shore, this.shore);
+      gl.uniform1f(u.time, this.time);
+      gl.uniform1f(u.night, this.night);
+      gl.uniform1f(u.wind, blow);
+      gl.uniform1f(u.waves, surf);
+      gl.uniform1f(u.rain, this.calm.matches ? 0 : rain);
+      gl.uniform1f(u.cloud, cloud);
+      gl.uniform1f(u.newest, this.row + Math.min(1, (now - (this.since ?? now)) / 93) - 1);
+      gl.uniform1f(u.trees, trees);
+      gl.uniform1f(u.alive, this.alive);
+      gl.uniform4f(u.flash, place, glow * (0.4 + 0.6 * this.night), bolt, close); // daylight outshines it
+      gl.uniform3f(u.ground, ...this.ground);
+      gl.uniform4f(u.lake, ...lake);
+      gl.uniform2f(u.shower, ...this.shower);
+      gl.uniform4fv(u["turn[0]"], turns);
+      gl.uniform1i(u.count, standing.length);
+      if (standing.length) gl.uniform4fv(u["ridge[0]"], colours);
+      if (standing.length) gl.uniform1fv(u["stand[0]"], depths);
+      const land = program === this.passes[0].program;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, land ? this.sight : null);
+      if (land) { // the sky and a strip below the shoreline, which the smaller copies mix in
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0, Math.max(0, Math.floor(H - high * this.shore - 64)), W, H);
+      }
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (land) {
+        gl.disable(gl.SCISSOR_TEST);
+        gl.activeTexture(gl.TEXTURE5);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+    }
     this.pace(gone);
+  }
+  /** What wind and rain do to the lake at this moment. */
+  ruffle(gone) {
+    const { wind, rain } = this.weather, still = this.calm.matches, ease = (key, goal, seconds) => (this[key] = (this[key] ?? goal) + (goal - (this[key] ?? goal)) * (1 - Math.exp(-gone / seconds)));
+    const speed = ease("speed", wind, still ? 3 : 0.3), usual = ease("usual", wind, 20), fall = ease("fall", rain, 1);
+    if (!still) this.drift = (this.drift + gone * (0.02 + 0.022 * speed)) % GRAIN;
+    // Marshall and Palmer (1948): drops get rarer with their size (mm), by this factor per mm; only those above 1 mm make rings one can see
+    const rarer = 4.1 * Math.max(fall, 1e-3) ** -0.21;
+    this.shower = [Math.min(1, 6 * Math.exp(-rarer)), 1 / rarer];
+    const turns = Array.from({ length: SHOWERS }, (_, k) => {
+      const at = 0.75 * this.time + k / SHOWERS, n = Math.floor(at);
+      return [(0.755 * n + 0.41 * k) % 1, (0.57 * n + 0.29 * k) % 1, at - n, n];
+    }).flat();
+    return { lake: [speed, Math.min(1, Math.max(0, (speed - usual) / (1.5 + 0.6 * usual))), 0.0006 * fall, this.drift], turns };
   }
   /** The crest of a ridge: a curve through the loudness of its pitches on rolling land, plus some rock. */
   rise({ index, foot, presence, now, ground }, start) {

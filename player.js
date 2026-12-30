@@ -38,14 +38,14 @@ if (typeof registerProcessor !== "undefined") {
       if (this.filling && queue.length < Math.min(wanted, this.started ? 12 : START)) return true; // a click on play should be heard soon
       this.filling = false;
       this.started = true;
-      const size = output[0].length, { sound, flashes } = queue[0];
+      const size = output[0].length, { sound, flashes, weather } = queue[0];
       if (this.at === 0 && this.watch) for (const flash of flashes) this.port.postMessage({ flash }); // light and sound leave together
       for (let ch = 0; ch < 2; ch++) output[ch].set(sound.subarray(ch * CHUNK + this.at, ch * CHUNK + this.at + size));
       if ((this.at += size) < CHUNK) return true;
       this.at = 0;
       this.ahead += 0.5;
       queue.shift();
-      if (this.watch && sound.length > 2 * CHUNK) this.port.postMessage({ played: sound, from: 2 * CHUNK }, [sound.buffer]);
+      if (this.watch && sound.length > 2 * CHUNK) this.port.postMessage({ played: sound, from: 2 * CHUNK, weather }, [sound.buffer]);
       if (!queue.length) { // ran dry: collect a bigger reserve
         this.filling = true;
         this.reserve = Math.min(6, 2 * this.reserve);
@@ -73,6 +73,6 @@ function live({ port, rate }) {
       if (mixer.moved) self.postMessage({ values: mixer.values, path: mixer.path });
     }
     if (watched) chunk.set(engine.look(CHUNK / HOP), 2 * CHUNK);
-    port.postMessage({ sound: chunk, flashes: engine.flashes.splice(0) }, [chunk.buffer]);
+    port.postMessage({ sound: chunk, flashes: engine.flashes.splice(0), weather: engine.weather }, [chunk.buffer]);
   };
 }

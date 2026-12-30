@@ -142,7 +142,7 @@ async function start(more) {
     node.port.onmessage = ({ data }) => {
       if (data.dry && !document.hidden) reserve = data.dry; // this device needs more
       if (data.flash) view.flash(data.flash);
-      if (data.played) heard(data.played.subarray(data.from));
+      if (data.played) heard(data.played.subarray(data.from), data.weather);
     };
     const { port1, port2 } = new MessageChannel();
     engine = new Worker(soundUrl);
@@ -228,8 +228,9 @@ function look(values) {
   if (!playing) small();
 }
 let turnOf = 0;
-function heard(powers) {
+function heard(powers, weather) {
   if (!playing) return;
+  view.weather = weather;
   view.profile(powers);
   if (++turnOf % 2) small();
 }
