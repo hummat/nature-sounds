@@ -108,6 +108,8 @@ const daily = (before, day, dusk, after) => (h) => above(h, SUNRISE - before / 6
  * When and where each bird is heard in Central Europe (the loon is North American and stays out of the dawn chorus).
  * `level` in a mix: soft fluty voices lead, busy ones stay behind. `often`: chance to be there at a fitting place and
  * time. `months`: first and last one. `warm`: how warm it has to be. `rain` and `wind`: what silences it.
+ * When blackbird, song thrush, great tit, chaffinch and robin start before sunrise and stop after sunset follows the
+ * mean times measured by Da Silva et al. (2015); those of the other birds are set by hand.
  */
 const HABITS = {
   blackbirds: { level: 0.55, often: 0.8, months: [[2, 7]], place: { forest: 1, pond: 1, mountain: 0.4 }, hours: daily(53, 0.5, 1, 19), rain: 0.5 },
