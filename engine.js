@@ -385,13 +385,16 @@ function crooked(a, b, rough = 0.16) {
 }
 
 const SHORTEST = 0.0015; // s, the first of the `shocks`; every seventh one after it is twice as long
+/** Seconds the jumps of a shock wave take: straight from nearby, after the usual way, and after detours. */
+const RISES = [0.00007, 0.00022, 0.00045], SHARP = 0, PLAIN = 1, SOFTENED = 2;
 /**
  * Shock waves of lightning (a jump up, a slide down, a jump back), from short to long. A long one keeps nearly as sharp a jump
- * as a short one, and with it the crack that small speakers can play.
+ * as a short one, and with it the crack that small speakers can play. `rise` is the time a jump takes: air and turbulence
+ * widen it on the way, so what comes straight from nearby is far sharper than what arrives by detours.
  */
-function shocks(rate) {
+function shocks(rate, rise) {
   return Array.from({ length: 48 }, (_, n) => {
-    const long = SHORTEST * 2 ** (n / 7), soft = 0.0005 * (long / 0.006) ** 0.2, edge = (t) => 1 / (1 + Math.exp((-1.7 * t) / soft));
+    const long = SHORTEST * 2 ** (n / 7), soft = rise * (long / 0.006) ** 0.2, edge = (t) => 1 / (1 + Math.exp((-1.7 * t) / soft));
     const wave = Float32Array.from({ length: Math.ceil((long + 6 * soft) * rate) }, (_, i) => {
       const t = i / rate - 3 * soft;
       return (1 - 2 * clamp(t / long, 0, 1)) * edge(t) * edge(long - t);
@@ -420,7 +423,8 @@ const joulesOf = (power) => 1.2e4 * 12 ** power;
  */
 class Strike {
   /**
-   * `waves`: the `shocks` at `rate`, which is also the sample rate of the finished `sound`. `pan` is the sine of the direction.
+   * `waves`: the `shocks` at `rate` with sharp, plain and soft jumps (`SHARP`, `PLAIN`, `SOFTENED`), one set after the
+   * other. `rate` is also the sample rate of the finished `sound`. `pan` is the sine of the direction.
    * `ears`: for headphones, with `turned` to keep the waves of each direction.
    */
   constructor({ waves, rate, distance, power, bangs = 0, pan, brightness, ears = false, turned = [] }) {
@@ -457,12 +461,14 @@ class Strike {
     const dull = tone(1000 * distance), hits = []; // [seconds after the first, loudness, side, dull]
     let energy = 0;
     for (const [points, loud] of world) {
+      let stretch = 1; // whole stretches of the channel lean towards the listener or away: some clap, others only mumble
       for (let n = 1; n < points.length; n++) {
+        if (n % 12 === 1) stretch = Math.exp(0.7 * gauss());
         const from = points[n - 1], step = points[n].map((v, i) => v - from[i]), long = Math.hypot(...step);
         for (let k = 0; k < 3; k++) {
           const point = from.map((v, i) => v + step[i] * Math.random()), far = Math.hypot(...point);
           const along = point.reduce((sum, v, i) => sum + v * step[i], 0) / (far * long); // loudest at right angles to the channel
-          const level = (loud * (1.15 - along * along) * Math.exp(0.5 * gauss())) / far;
+          const level = (loud * stretch * (1.15 - along * along) ** 1.5 * Math.exp(0.5 * gauss())) / far;
           energy += level * level;
           hits.push([Math.max(0, far / (SPEED / 1000) - delay), level, point[0] / far, tone(1000 * far)]);
         }
@@ -473,9 +479,9 @@ class Strike {
     this.loud = (inCloud ? 0.8 : 1) * 0.68 * (joules / joulesOf(0.5)) ** (9 / 16) * spread(1000 * distance);
     Object.assign(this, { rate, dull, ears, turned, wait: delay, at: 0, work: this.build(waves, rate, dull, hits, energy, distance, air) });
   }
-  /** Add one shock wave to `sound` from the direction `side` (-1 left, 1 right). */
-  place(sound, waves, seconds, loud, side, dull) {
-    const n = clamp(Math.round(dull + uniform(-2.5, 2.5)), 0, waves.length - 1), start = Math.floor(seconds * this.rate);
+  /** Add one shock wave to `sound` from the direction `side` (-1 left, 1 right); `jumps` picks how sharp they still are. */
+  place(sound, waves, seconds, loud, side, dull, jumps) {
+    const lengths = waves.length / RISES.length, n = clamp(Math.round(dull + uniform(-2.5, 2.5)), 0, lengths - 1) + jumps * lengths, start = Math.floor(seconds * this.rate);
     if (this.ears) {
       const right = direction(side), soft = loud * Math.SQRT1_2;
       for (let ear = 0; ear < 2; ear++) {
@@ -491,8 +497,9 @@ class Strike {
   }
   /** Compute the `sound` in small steps, one per `work.next()`, so that slow phones can do it while the thunder is on its way. */
   *build(waves, rate, dull, hits, energy, distance, air) {
-    const count = Math.floor(26 * rate), sound = [new Float32Array(count), new Float32Array(count)];
-    const add = (seconds, loud, side, dullness) => this.place(sound, waves, seconds, loud, side, dullness);
+    // How fast a thunder dies away depends on how the channel and the land around lie: in dB per second, its own for each.
+    const fade = uniform(0.8, 3), seconds = uniform(16, 20) + 8 / fade, count = Math.floor(seconds * rate), sound = [new Float32Array(count), new Float32Array(count)];
+    const add = (seconds, loud, side, dullness, jumps) => this.place(sound, waves, seconds, loud, side, dullness, jumps);
     const echoing = clamp(Math.sqrt(distance / 2), 0.5, 2); // what hills and clouds throw back gains on the direct sound with distance
     // Big strikes have thousands of pieces: beyond a certain density, fewer but louder ones sound the same. Long waves overlap
     // sooner, so fewer still will do.
@@ -500,24 +507,27 @@ class Strike {
     const small = clamp(Math.round(6000 / hits.length / long), 2, 8), every = Math.max(1, Math.floor((hits.length * long) / 700));
     for (const [n, [at, loud, side, dullness]] of hits.entries()) {
       if (n % 100 === 99) yield;
-      const level = loud * 10 ** (-at / 8); // the first crack stays the loudest: what swells up again later sounds like a gust
-      add(at, 0.5 * level, side, dullness);
+      const level = loud * 10 ** ((-fade * at) / 20); // the first crack stays the loudest: what swells up again later sounds like a gust
+      // The crack: what arrives first, straight from the nearest parts, still has its sharp jumps, the more the closer.
+      // Turbulence on the longer ways takes them, so later arrivals only thud.
+      const crack = Math.random() < Math.exp(-((at / 0.3) ** 2) - distance / 8), jumps = crack ? SHARP : at < 3 ? PLAIN : SOFTENED;
+      add(at, (crack ? 2.4 : 0.5) * level, side, crack ? dullness - 3 : dullness, jumps);
       for (let n = 0; n < small; n++) {
         const late = -0.09 * Math.log(1 - Math.random());
-        add(at + late, 0.33 * Math.sqrt(8 / small) * level, side + uniform(-0.4, 0.4), dullness + 1 + 6 * late);
+        add(at + late, 0.33 * Math.sqrt(8 / small) * level, side + uniform(-0.4, 0.4), dullness + 2 * late, jumps);
       }
     }
-    for (let late = 0.25; late < 21; late += uniform(0.4, 2.2)) { // one echo after another
+    for (let late = 0.25; late < seconds - 5; late += uniform(0.6, 3)) { // one echo after another
       yield;
-      const loud = echoing * 1.1 * Math.sqrt(every) * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
-      const soft = dull + air(1000 * distance + SPEED * late) - air(1000 * distance) + 2;
+      const loud = echoing * 1.3 * Math.sqrt(every) * 10 ** ((-16 - 0.6 * fade * late + 9 * clamp(gauss(), -2, 1.3)) / 20), side = uniform(-0.9, 0.9);
+      const soft = dull + air(1000 * distance + SPEED * late) - air(1000 * distance) + 1;
       for (let n = Math.floor(every * Math.random()); n < hits.length; n += every) {
         const [at, level] = hits[n];
-        add(at + late + 0.4 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), soft);
+        add(at + late + 0.07 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), soft, at + late < 3 ? PLAIN : SOFTENED);
       }
     }
-    for (let at = 0.1, n = 1; at < 23; at += uniform(0, 0.006) * long, n++) { // and from everywhere
-      add(at, Math.sqrt(energy * long) * 10 ** ((-46 - 0.8 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at);
+    for (let at = 0.1, n = 1; at < seconds - 3; at += uniform(0, 0.006) * long, n++) { // and from everywhere
+      add(at, Math.sqrt(energy * long) * 10 ** ((-44 - 0.6 * fade * at) / 20), uniform(-1, 1), dull + 1 + 0.25 * at, SOFTENED);
       if (n % 400 === 0) yield;
     }
     yield;
@@ -525,8 +535,8 @@ class Strike {
     this.sound = sound;
   }
   /**
-   * Bring the loudest moment near 1 and the long tail closer to it, slowly enough to leave every clap its punch. A strike that
-   * throws much of its `energy` at once stays louder than one that rolls: half of that difference is kept.
+   * Bring the loudest moment near 1. A strike that throws much of its `energy` at once stays louder than one that rolls: half
+   * of that difference is kept.
    */
   even([left, right], rate, energy) {
     const size = Math.round(0.1 * rate), power = [];
@@ -535,13 +545,12 @@ class Strike {
       for (let k = i; k < Math.min(left.length, i + size); k++) sum += left[k] ** 2 + right[k] ** 2;
       power.push(sum / (2 * size));
     }
-    const around = (reach) => power.map((_, n) => { let sum = 0; for (let k = -reach; k <= reach; k++) sum += power[n + k] ?? 0; return sum / (2 * reach + 1); });
-    const top = Math.sqrt(Math.max(...around(1))), slow = around(5), most = Math.max(...slow);
+    const top = Math.sqrt(Math.max(...power.map((v, n) => ((power[n - 1] ?? 0) + v + (power[n + 1] ?? 0)) / 3)));
     const at = clamp((top * top * 0.3 * rate) / energy / 0.3, 0.25, 4) ** 0.25 / top; // 0.3: the usual share in the loudest 0.3 s
-    const gain = slow.map((v, n) => Math.max(v / most, 1e-4) ** -0.08 * Math.min(1, (slow.length - 1 - n) / 40) * at); // the last 4 s fade out
+    const end = left.length - 1, out = 4 * rate; // the last 4 s fade out
     let peak = 0;
     for (let i = 0; i < left.length; i++) {
-      const n = Math.floor(i / size), g = gain[n] + ((gain[n + 1] ?? 0) - gain[n]) * (i / size - n);
+      const g = at * Math.min(1, (end - i) / out);
       left[i] *= g; right[i] *= g;
       peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
     }
@@ -1151,7 +1160,7 @@ class Engine {
     this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 13, 20), over: new Float32Array(HOP) };
     this.kinds.storm = {
       tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false, near: [0, 1].map(() => new Float32Array(HOP / 8 + 3)),
-      waves: shocks(sampleRate / 8), shapes: [], turned: [], place: spot(0, 4000, 2500), // thunder is so dull that an eighth of the samples will do
+      waves: RISES.flatMap((rise) => shocks(sampleRate / 8, rise)), shapes: [], turned: [], place: spot(0, 4000, 2500), // thunder is so dull that an eighth of the samples will do
     };
     this.setupScene();
     this.setupAnimals();
@@ -2031,7 +2040,7 @@ class Engine {
         if (k > 0 && k <= size) power += x * x + y * y;
       }
       if (this.tap) {
-        const n = clamp(Math.round(strike.dull + (0.35 * at) / strike.rate), 0, kind.waves.length - 1), shape = (kind.shapes[n] ??= this.shape(kind.waves[n], strike.rate));
+        const lengths = kind.waves.length / RISES.length, n = SOFTENED * lengths + clamp(Math.round(strike.dull + (0.35 * at) / strike.rate), 0, lengths - 1), shape = (kind.shapes[n] ??= this.shape(kind.waves[n], strike.rate));
         for (let p = 0; p < POINTS; p++) this.tap[p] += ((gain * gain * power) / (2 * size)) * shape[p];
       }
       return true;
