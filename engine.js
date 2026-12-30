@@ -416,13 +416,16 @@ const unit = (grain) => {
   return grain;
 };
 
-/** Different versions of a short sound. They're made one by one while they are needed, so that playing can start at once. */
+/**
+ * Different versions of a short sound. They're made one by one while they are needed, so that playing can start at once.
+ * Those whose pitches one would come to know are replaced now and then, with the chance `renew` whenever one could be.
+ */
 class Bank {
-  constructor(make, count = 150) { Object.assign(this, { make, count, grains: [], shape: undefined, shaped: 0 }); }
+  constructor(make, count = 150, renew = 0) { Object.assign(this, { make, count, renew, grains: [], shape: undefined, shaped: 0 }); }
   /** Add one version: often while there are only a few, then over several seconds. Tells whether it did. */
   grow() {
-    const { length } = this.grains, due = length < 6 || (length < this.count && Math.random() < 0.2);
-    if (due) this.grains.push(this.make());
+    const { length } = this.grains, full = length >= this.count, due = length < 6 || Math.random() < (full ? this.renew : 0.2);
+    if (due) this.grains[full ? Math.floor(Math.random() * length) : length] = this.make();
     return due;
   }
   pick() { return this.grains[Math.floor(Math.random() * this.grains.length)]; }
@@ -463,6 +466,11 @@ const plate = (a, b, thickness, young, density) => {
  * `board` rings on with the loudness `body` between the pitches `heard`, each mode losing the share `loss` per radian.
  * `sizes`: how much boards differ. `bed`: countless drops further off as noise between two pitches and its share of the power.
  * `gain`: the loudness of the whole.
+ *
+ * A thin steel sheet instead loses 10 dB in about `ring` seconds at 1 kHz, sooner at higher pitches and at some places than at
+ * others, but far later than wood or plastic would: that is what makes it sound like metal. The first touch of a drop is a
+ * click up to high pitches, `snap` as loud as the knock. `faint`: how loud the countless drops further off are, which are
+ * heard drop by drop, not as noise. `renew` as in `Bank`.
  */
 const HIT = {
   ground: { knock: 0.65, fade: 9 },
@@ -470,7 +478,7 @@ const HIT = {
   stone: { knock: 3, fade: 30 }, // hard and wet: a sharp splash
   tent: { gain: 0.222, knock: 0.8, fade: 8, board: membrane(1.2, 0.9, 120, 0.2), heard: [180, 1800], loss: 0.25, body: 0.8, bed: [280, 3000, 0.3] },
   roof: { gain: 0.225, knock: 0.42, fade: 10, board: plate(0.6, 1.5, 0.022, 1e10, 500), heard: [180, 1200], loss: 0.12, body: 0.9, bed: [200, 1400, 1.8] },
-  metal: { gain: 0.181, knock: 0.48, fade: 7, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [450, 2300], loss: 0.035, body: 1.2, bed: [500, 2300, 3] },
+  metal: { gain: 0.181, knock: 0.48, fade: 7, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [500, 7000], ring: 0.028, body: 1.5, snap: 0.9, faint: 5, renew: 0.003 },
   leaves: { gain: 0.178, knock: 1.1, fade: 8, board: plate(0.08, 0.05, 0.00025, 1e9, 900), sizes: [0.7, 1.4], heard: [300, 3000], loss: 0.3, body: 0.6, bed: [500, 3500, 3] },
 };
 
@@ -495,21 +503,24 @@ function splat(rate, low, high, fade, attack) {
 
 /**
  * Makes a drop hitting `on` (see HIT): the knock of the contact, then what it sets ringing. The place decides which modes ring
- * (sin(π m x) sin(π n y)); a long contact leaves the high ones alone. `tone` shifts the knock.
+ * (sin(π m x) sin(π n y)); a long contact leaves the high ones alone. `tone` shifts the knock, and what a sheet rings with. The
+ * ring is cut off after `longest` samples.
  */
-function struck(rate, on, { contact }, tone) {
+function struck(rate, on, { contact }, tone, longest = N + HOP) {
   const high = (on.knock * tone) / contact;
   return () => {
     const knock = unit(splat(rate, high / 6, high, on.fade * contact * uniform(0.7, 1.4), contact));
     if (!on.board) return knock;
     const { a, b, pitch, reach } = on.board, size = on.sizes ? logUniform(on.sizes) : 1, x = Math.random(), y = Math.random();
-    const ring = new Float32Array(N + HOP);
+    const ring = new Float32Array(longest), damped = on.ring && logUniform([0.6, 1.6]); // by this place
     let end = 0;
-    for (let k = 0; k < 10; k++) { // ten of the many modes, spread evenly by ear
+    for (let k = on.ring ? 24 : 10; k > 0; k--) { // some of the many modes, spread evenly by ear
       const r = reach(logUniform(on.heard) * size * size), angle = uniform(0, Math.PI / 2);
       const m = Math.max(1, Math.round(r * Math.cos(angle) * a)), n = Math.max(1, Math.round(r * Math.sin(angle) * b));
-      const f = pitch(Math.hypot(m / a, n / b)) / (size * size), decay = Math.PI * f * on.loss;
-      const loud = (Math.sin(Math.PI * m * x) * Math.sin(Math.PI * n * y)) / (1 + (Math.PI * f * contact) ** 2);
+      const f = pitch(Math.hypot(m / a, n / b)) / (size * size);
+      const decay = on.ring ? (1.15 * (f / 1000) ** 0.4) / (on.ring * damped * logUniform([0.6, 1.6])) : Math.PI * f * on.loss;
+      const loud = (Math.sin(Math.PI * m * x) * Math.sin(Math.PI * n * y))
+        / (1 + (on.ring ? ((f * contact) / (0.9 * tone)) ** 2 : (Math.PI * f * contact) ** 2));
       const step = (2 * Math.PI * f) / rate, die = Math.exp(-decay / rate), twice = 2 * die * Math.cos(step), square = die * die;
       const length = Math.min(ring.length, Math.ceil((5 / decay) * rate));
       let last = 0, now = loud * die * Math.sin(step);
@@ -521,9 +532,14 @@ function struck(rate, on, { contact }, tone) {
       }
       end = Math.max(end, length);
     }
+    if (end === ring.length) for (let i = 0, fade = end >> 2; i < fade; i++) ring[end - 1 - i] *= i / fade; // no click where it is cut off
     const sum = new Float32Array(Math.max(end, knock.length)), modes = unit(ring.subarray(0, end));
     sum.set(knock);
     for (let i = 0; i < end; i++) sum[i] += on.body * modes[i];
+    if (on.snap) {
+      const click = unit(splat(rate, 2500, logUniform([6000, 16000]) * tone, logUniform([0.0008, 0.006]), 0.00003));
+      for (let i = 0; i < click.length; i++) sum[i] += on.snap * click[i];
+    }
     return unit(sum);
   };
 }
@@ -791,7 +807,7 @@ class Strike {
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
+  original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 6, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
@@ -799,7 +815,7 @@ const BALANCE = {
   brook: 2, campfire: 15.5,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
-const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, campfire: 2 };
+const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
  * recordings. The first three are small and clatter.
@@ -2009,7 +2025,9 @@ class Engine {
     rain.local = new Tide(...showers);
     rain.sides = [[-0.6, new Smooth(4, this.dt)], [0.6, new Smooth(4, this.dt)]];
     // drops of each size on each thing, duller and brighter ones for the brightness setting
-    rain.hit = Object.fromEntries(Object.entries(HIT).map(([name, on]) => [name, [0.75, 1.5].map((tone) => DROPS.map((d) => new Bank(struck(this.rate, on, d, tone), 30)))]));
+    rain.hit = Object.fromEntries(Object.entries(HIT).map(([name, on]) => [name, [0.75, 1.5].map((tone) => DROPS.map((d) => new Bank(struck(this.rate, on, d, tone), 30, on.renew)))]));
+    // the faint ones further off are cut short: they come by the hundred, and their tails are lost among one another
+    rain.faint = Object.fromEntries(Object.entries(HIT).filter(([, { faint }]) => faint).map(([name, on]) => [name, DROPS.slice(0, 2).map((d) => [0.75, 1.5].map((tone) => new Bank(struck(this.rate, { ...on, snap: on.snap / 2 }, d, tone, HALF), 30, on.renew)))]));
     rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
     rain.plunks = DROPS.map((d, c) => c > 1 && new Bank(plunk(this.rate, d.size), 40));
     // the noise of the countless drops further off, scaled so that its share of the power holds for any pitches
@@ -3627,9 +3645,11 @@ class Engine {
       const level = this.volume[layer];
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
-      const gain = HIT[layer].gain * level * loud;
-      bed(kind.beds[layer], gain, layer);
-      fall(layer, layer, 0.3, [18, 14, 8, 3], gain);
+      const gain = HIT[layer].gain * level * loud, { faint } = HIT[layer];
+      if (faint) { // the countless drops further off, small and faint each
+        for (let c = 0; c < 2; c++) both(kind.faint[layer][c], Math.min(c ? 200 : 600, 8 * flux[c]), faint * gain * Math.SQRT1_2, layer);
+      } else bed(kind.beds[layer], gain, layer);
+      fall(layer, layer, 0.3, faint ? [6, 5, 3, 1] : [18, 14, 8, 3], faint ? 1.5 * gain : gain); // those close by stand out
     }
     if (leaves > AUDIBLE) {
       this.tapInto("leaves");
@@ -3703,10 +3723,10 @@ class Engine {
    * of each direction; until the first one of a direction is done, one from elsewhere stands in.
    */
   heardFrom(bank, turn) {
-    const list = ((bank.heard ??= [])[turn] ??= []);
-    if (this.spare && this.rest <= 0 && list.length < Math.min(3, bank.grains.length) && (!list.length || Math.random() < 0.2)) {
+    const list = ((bank.heard ??= [])[turn] ??= []), full = list.length >= Math.min(3, bank.grains.length);
+    if (this.spare && this.rest <= 0 && (!list.length || Math.random() < (full ? bank.renew : 0.2))) {
       this.spare = false;
-      list.push((bank.last = this.through(bank.pick(), turn)));
+      list[full ? Math.floor(Math.random() * list.length) : list.length] = bank.last = this.through(bank.pick(), turn);
     }
     return list.length ? any(list) : bank.last;
   }
