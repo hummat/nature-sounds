@@ -1,3 +1,26 @@
+# Sound
+
+- Everything is synthesized. Recordings are only measured, never shipped, looped or blended in. `README.md` lists every recording used.
+- Aim for low, soft and varied. Steady hiss, high-pitched tones and anything monotone are what listeners turn off first.
+- Shaped noise tends to sound like wind, whatever it was meant to be. Listen to new waves, rain or thunder alone as well as in a preset. Thunder only worked once it was calculated from shock waves.
+- Check the balance after changing a sound: wind easily covers the quieter ones.
+- `storm()` in `engine.js` keeps a strike that would overlap another one (`kind.ready`). Don't draw a new one instead: long ground strikes overlap more often, so redrawing leaves mostly lightning inside clouds.
+- An audio model can name a clip, but it needs a fair test: one unlabelled clip per question, with a real recording among them. Its answers vary, so ask about several clips. The final word belongs to a person listening.
+
+# Page
+
+- After a change in `engine.js` or `model.json`, run `node profiles.mjs && node build.mjs`. For everything else, `node build.mjs` is enough.
+- `site/index.html` has to work when opened from disk, offline after one visit, in Chromium and Firefox, from 320 px width, and by day and night.
+- No backticks in comments inside the shader strings in `view.js`. They end the string and break the page.
+- Moving a slider locks it, and random mixes must not touch locked settings. A new slider has to follow that too.
+- `README.md` and the page say what the app does now, in plain words: no "I" or "we", no history, no em dashes.
+
+# Publishing
+
+- A push to `main` publishes the page. The build has no tests, so check locally first.
+- `thumbnail.webp` is also the teaser on hummat.com and the preview for shared links. It is loaded from its published address, so replacing the file changes all of them.
+- Don't rename the repository casually: GitHub doesn't redirect Pages addresses, so shared links and installed apps would break.
+
 # Playback checks
 
 After changing sound generation, buffering, or presets, follow [Checking playback on a phone](README.md#checking-playback-on-a-phone). Use `node speed.mjs '<preset>'` for a quick comparison, then test the built page on a real phone: cold start, Evening lake to Summer storm, and playback with the screen off. Record the phone, browser, chunk timings, and any audible gaps or `GAP` lines. If no phone is available, report what remains unverified. The Node estimate does not substitute for listening on the phone.
