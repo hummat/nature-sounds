@@ -24,10 +24,7 @@ from scipy.signal import find_peaks
 POINTS = 16
 # recording, lowest and highest pitch, shortest and longest call in seconds, how many calls, overtones, part of the recording, dB from the peak to the ends of a call
 SOURCES = {
-    "pigeon": ("Garuda1982/556323", 330, 620, 0.12, 0.9, 11, 2, (0, 12), 18),
     "toad": ("acclivity/13543", 900, 1500, 0.05, 0.4, 6, 2, (0, 60), 18),
-    "raven": ("EcosuMaia/790261", 180, 420, 0.12, 0.7, 6, 10, (0, 17), 18),
-    "gull": ("Sandy-Ogilvie/818829", 480, 860, 0.2, 1.0, 12, 8, (0, 139), 14),
 }
 RATE, HOP, SIZE = 16000, 80, 1024
 # Whales sing many kinds of calls, often close to other sounds, so each was picked by eye from the spectrogram: recording,
@@ -188,6 +185,72 @@ MOANS: list[tuple[Source, float, float, int, int]] = [
 ]
 
 
+# Calls of birds whose notes were picked by eye: lowest and highest pitch, window in samples, overtones, and for each
+# phrase its recording and the notes from and to in seconds. All under CC0 or CC BY. Of the kinds in PHRASED the phrases
+# are kept whole, with the time and loudness of each note; of the others every note is a call of its own.
+PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float, float]]]]]] = {
+    # five coos each, of two birds
+    "pigeon": (330, 650, 1024, 3, [
+        ("Garuda1982/556323", [(1.69, 2.30), (2.33, 2.72), (2.96, 3.24), (3.30, 3.69), (3.96, 4.18)]),
+        ("Garuda1982/556323", [(4.37, 5.08), (5.20, 5.53), (5.80, 6.10), (6.13, 6.59), (6.88, 7.11)]),
+        ("naturenotesuk/816581", [(84.61, 85.15), (85.24, 85.64), (85.93, 86.24), (86.29, 86.67), (86.93, 87.21)]),
+        ("naturenotesuk/816581", [(129.04, 129.58), (129.68, 130.05), (130.35, 130.63), (130.71, 131.07), (131.31, 131.59)]),
+    ]),
+    # croaks of three ravens: the fundamental is near 530 Hz, twice that is the strongest
+    "raven": (450, 650, 512, 8, [
+        ("Raveler1/170654", [(1.13, 1.38), (1.90, 2.18), (2.93, 3.21), (4.10, 4.38)]),
+        ("filmmt/219599", [(3.49, 3.73), (4.03, 4.28), (14.70, 14.93), (19.37, 19.60)]),
+        ((1337227, "wav"), [(2.26, 2.55), (2.60, 2.95), (2.98, 3.33)]),
+    ]),
+    # single cries of herring gulls
+    "gull": (1000, 1800, 512, 4, [
+        ((2188480, "wav"), [(0.97, 1.33), (7.34, 7.65)]),
+        ((872724, "wav"), [(0.50, 0.72), (1.56, 1.82), (3.66, 3.93)]),
+        ("Sandy-Ogilvie/818829", [(8.66, 9.02), (9.53, 9.85)]),
+        ("Sandy-Ogilvie/818829", [(22.58, 22.90), (43.06, 43.33)]),
+    ]),
+    # their long call, a series of short notes; of two gulls
+    "longcall": (900, 1800, 512, 4, [
+        ("Canardo55/538016", [(8.93, 9.13), (9.26, 9.46), (9.59, 9.78), (9.91, 10.10), (10.23, 10.41), (10.54, 10.72), (10.86, 11.04), (11.18, 11.36), (11.50, 11.69), (11.86, 12.06), (12.32, 12.52)]),
+        ((108724, "wav"), [(0.02, 0.16), (0.30, 0.49), (0.64, 0.82), (0.99, 1.17), (1.33, 1.51), (1.67, 1.85), (2.01, 2.20), (2.35, 2.54), (2.70, 2.89), (3.05, 3.24), (3.42, 3.60), (3.77, 3.96), (4.15, 4.34), (4.59, 4.78)]),
+    ]),
+    # the "ke-wick" of tawny owls, mostly a female's call
+    "kewick": (650, 1400, 512, 4, [
+        ((1221243, "wav"), [(13.46, 13.62), (13.89, 14.11)]),
+        ((1221243, "wav"), [(19.58, 19.78), (20.10, 20.31)]),
+        ((1221243, "wav"), [(25.30, 25.45), (25.80, 26.01)]),
+        ((1221243, "wav"), [(29.31, 29.49), (29.83, 30.07)]),
+        ("Sparrer/59517", [(1.06, 1.38), (1.64, 2.03)]),
+    ]),
+}
+PHRASED = {"pigeon", "longcall", "kewick"}
+
+
+def cut(folder: pathlib.Path, source: Source, start: float, end: float) -> np.ndarray:
+    """The sound of a recording from `start` to `end` seconds."""
+    if isinstance(source, str):
+        return audio(folder, source, (start, end))
+    command = ["ffmpeg", "-v", "error", "-ss", str(start), "-t", str(end - start), "-i", str(download(folder, *source))]
+    return np.frombuffer(subprocess.run([*command, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32)
+
+
+def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]], low: int, high: int, size: int, overtones: int) -> list[dict]:
+    """The notes of one phrase, each down to 18 dB under its peak: when it starts, how loud it is and its curves."""
+    early = max(0.0, spans[0][0] - 2)
+    pitch, tone = trace(cut(folder, source, early, spans[-1][1] + 2), low, high, overtones, size)
+    loud = loudness(tone)
+    found = []
+    for start, end in spans:
+        first, last = (round((t - early) * RATE / HOP) for t in (start, end))
+        inside = loud[first:last]
+        on = first + np.flatnonzero(inside > inside.max() - 18)
+        call = curves(pitch, tone, loud, int(on[0]), int(on[-1]), WHALE_POINTS)
+        call = {"at": on[0] * HOP / RATE, **call, "pitch": steady(call["pitch"]), "overtones": audible(call["overtones"]), "loud": float(inside.max())}
+        found.append(call)
+    begin, top = found[0]["at"], max(c["loud"] for c in found)
+    return [c | {"at": round(float(c["at"] - begin), 3), "loud": round(c["loud"] - top)} for c in found]
+
+
 def steady(pitch: list[int]) -> list[int]:
     """Without the jumps at rough or faint moments: from the middle outwards, none of more than 4 semitones."""
     out = list(pitch)
@@ -202,12 +265,7 @@ def steady(pitch: list[int]) -> list[int]:
 def heard(folder: pathlib.Path, source: Source, start: float, end: float, low: float, high: float, overtones: int) -> dict:
     """Like `picked`, also for iNaturalist and for calls close to the start of a file."""
     early = max(0.0, start - 3)
-    if isinstance(source, str):
-        sound = audio(folder, source, (early, end + 3))
-    else:
-        command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, *source))]
-        sound = np.frombuffer(subprocess.run([*command, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32)
-    pitch, tone = trace(sound, low, high, overtones, 1024)
+    pitch, tone = trace(cut(folder, source, early, end + 3), low, high, overtones, 1024)
     loud = loudness(tone)
     first = round((start - early) * RATE / HOP)
     inside = loud[first : first + round((end - start) * RATE / HOP)]
@@ -473,7 +531,7 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in ("whale", "roar", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("whale", "roar", "seal")}
     # of a roar only pitch and loudness are kept: its overtones are worked out from the throat that rings (see Roar)
     for kind, rows, overtones in (("roar", ROARS, 8), ("seal", MOANS, 6)):
         if only and kind not in only:
@@ -490,6 +548,15 @@ if __name__ == "__main__":
         for row, found in zip(rows, table[kind]):
             pitches = [n["pitch"][len(n["pitch"]) // 2] for s in found["sections"] for n in s["notes"]]
             print(f"{kind} {row[0]} {row[2]:6.2f} s {found['seconds']:.2f} s, {len(pitches)} notes: {pitches}, times {[s.get('times', 1) for s in found['sections']]}")
+    for kind, (low, high, size, overtones, rows) in PICKED.items():
+        if only and kind not in only:
+            continue
+        phrases = [phrased(folder, source, spans, low, high, size, overtones) for source, spans in rows]
+        table[kind] = phrases if kind in PHRASED else [note for notes in phrases for note in notes]
+        print(kind)
+        for (source, _), found in zip(rows, phrases):
+            for c in found:
+                print(f"  {source} +{c['at']:.2f} {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}  {c['loud']} dB")
     for kind, (source, low, high, shortest, longest, count, overtones, part, depth) in SOURCES.items():
         if only and kind not in only:
             continue
