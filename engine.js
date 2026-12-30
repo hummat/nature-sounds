@@ -820,10 +820,10 @@ const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swel
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -3, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
-  thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
-  raven: 0.5, gulls: -7.6, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
+  thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
+  raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
-  deer: 1, seals: 5,
+  deer: 1, seals: 3.8,
   brook: 2.8, campfire: 13.5,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
@@ -1363,11 +1363,12 @@ const PETALS = [0.3, 0.1, 0.03], BUZZ = 2.1; // times the wingbeat
 /**
  * A bumblebee on its way over a few flowers: it comes, hovers, lands, sits in silence or buzzes, takes off and leaves.
  * Its way is a chain of smooth moves, and how hard the wings push (`thrust`, in body weights: what it carries times gravity
- * and speeding up together) sets everything else. Pitch rises a little with thrust: stroke amplitude takes most of a load
- * (Combes et al. 2020), pitch only thrust ** 0.09, here 0.2 to be heard. Loudness follows the wing speed (thrust ** 1.5),
- * higher partials gain on top with the longer stroke (amplitude ~ thrust ** 0.4, the n-th partial ~ amplitude ** (n - 1)).
- * The odd partials come from drag, which pushes fore and aft, so they are loudest ahead and behind, the even ones all round
- * (Sueur et al. 2005); in fast flight that evens out, and the noise of the vortices grows (Bae and Moon 2008).
+ * and speeding up together) sets everything else. Pitch rises a little with thrust: stroke amplitude takes a load, and
+ * the wingbeat rises at most about thrust ** 0.1 (means in Combes et al. 2020), here 0.2 to be heard. Loudness follows
+ * the wing speed (thrust ** 1.5), higher partials gain on top with the longer stroke (amplitude ~ thrust ** 0.4, the n-th
+ * partial ~ amplitude ** (n - 1)). The first partial radiates like a dipole, loudest ahead, the second all round, loudest
+ * at the sides (measured on a tethered blowfly, Sueur et al. 2005); carrying this over to all odd and even partials of a
+ * bee is our assumption. In fast flight that evens out, and the noise of the vortices grows (Bae and Moon 2008).
  */
 class Bee {
   constructor({ bee, pitch, loud }) {
@@ -1482,7 +1483,8 @@ class Bee {
 
 const RINGING = new Float32Array(HOP); // room for all Knocks to work in
 /**
- * Knocks that ring at the pitches `modes` ([Hz, loudness, seconds]); `strikes` holds the time and loudness of each.
+ * Knocks that ring at the pitches `modes` ([Hz, loudness, seconds]); `strikes` holds the time and loudness of each, and
+ * with `tune` a factor on the pitches for that one.
  * `click` is the noise of the contact itself, `rough` as in Note, `loose` how much pitch and balance differ between strikes.
  */
 class Knocks {
@@ -1501,11 +1503,13 @@ class Knocks {
     let breath;
     for (let i = 0; i < block.length;) { // from one strike to the next
       if (this.next < strikes.length && this.age >= strikes[this.next].at * rate) {
-        this.hit = this.loud * strikes[this.next++].loud;
+        const { loud, tune = 1 } = strikes[this.next++];
+        this.tune = tune;
+        this.hit = this.loud * loud;
         this.since = 0;
         this.late = this.contact = 1;
         for (const m of modes) { // each mode is a pointer that turns and shrinks
-          const turn = (2 * Math.PI * m.pitch * (1 + uniform(-this.loose, this.loose))) / rate, fall = Math.exp(-1 / rate / m.fade);
+          const turn = (2 * Math.PI * m.pitch * this.tune * (1 + uniform(-this.loose, this.loose))) / rate, fall = Math.exp(-1 / rate / m.fade);
           m.cos = fall * Math.cos(turn);
           m.sin = fall * Math.sin(turn);
           m.x = 0;
@@ -1551,7 +1555,33 @@ class Knocks {
 }
 
 /**
- * A howl: jumps up by `rise` semitones, or breaks into the high note after `crack` seconds, then sinks by `sag`, faster at the end.
+ * The course of one howl of `length` seconds, as one of the four types of Palacios et al. (2007): flat, breaking (the pitch
+ * jumps), wavy or both, about as often as in their wolves howling alone or, with `chorus`, in choruses (which start with
+ * simple howls and grow more modulated, Harrington 1989: `late` from 0 to 1). Jumps up come early and jumps down late, so
+ * that the howl is highest near its start. How far each type swings follows the ranges of their pitch.
+ */
+function howlShape(length, chorus, late = 0.5) {
+  const r = Math.random(), [flat, breaking, wavy] = chorus ? [0.04, 0.62, 0.15] : [0.11, 0.61, 0.07];
+  const simple = chorus && Math.random() > 0.4 + late;
+  const type = r < flat || (simple && r > 0.7) ? "flat" : r < flat + breaking ? "breaking" : r < flat + breaking + wavy ? "wavy" : "both";
+  const shape = type === "flat"
+    ? { rise: uniform(1, 3), sag: uniform(0.3, 1.2), drop: uniform(0.5, 2) }
+    : { rise: uniform(3, 7), sag: uniform(1.5, 4.5), drop: uniform(1, 5) };
+  shape.climb = uniform(0.07, 0.22);
+  shape.waves = (type === "wavy" || type === "both") && { depth: uniform(0.8, 2.3), rate: uniform(0.35, 1.1), phase: Math.random() };
+  shape.breaks = [];
+  if (type === "breaking" || type === "both") {
+    for (let n = count(type === "both" ? [2, 4] : [1, 3]); n > 0; n--) {
+      const up = Math.random() < 0.7;
+      shape.breaks.push({ at: length * uniform(...(up ? [0.06, 0.35] : [0.4, 0.8])), by: uniform(2, 5) * (up ? 1 : -1) });
+    }
+  }
+  return shape;
+}
+
+/**
+ * A howl: rises by `rise` semitones at the start, then sinks by `sag`, faster at the end, where it drops by `drop`. `waves`
+ * swing the pitch up and down, and at each of `breaks` it jumps, up by `by` semitones at `at` seconds or, below zero, down.
  */
 class Howl {
   constructor(options) {
@@ -1576,12 +1606,18 @@ class Howl {
       const t = this.age++ / rate, u = t / this.length;
       if (u >= 1) return false;
       if (step === 0 || (i & 15) === 0) {
-        const share = i / block.length;
-        const bend = before + (sway - before) * share - this.rise * Math.exp(-t / this.climb) - this.sag * u - this.drop * smoothstep(clamp((u - 0.8) / 0.2, 0, 1))
-          - (this.crack ? this.jump / (1 + Math.exp((t - this.crack) / 0.015)) : 0);
+        const share = i / block.length, { waves } = this;
+        let bend = before + (sway - before) * share - this.rise * Math.exp(-t / this.climb) - this.sag * u - this.drop * smoothstep(clamp((u - 0.8) / 0.2, 0, 1));
+        let cracking = 0;
+        for (const { at, by } of this.breaks) {
+          bend -= by / (1 + Math.exp((t - at) / 0.015));
+          cracking += 0.25 * Math.exp(-(((t - at) / 0.05) ** 2));
+        }
+        // the swings start gently and are never quite regular
+        if (waves) bend += waves.depth * smoothstep(Math.min(1, t / 1.5)) * Math.sin(2 * Math.PI * (waves.rate * t + waves.phase) + 0.9 * Math.sin(2.3 * waves.rate * t));
         step = (this.pitch * 2 ** (bend / 12)) / rate;
         // the voice only settles after a moment and falls apart at the end
-        unsteady = 0.02 + 0.2 * Math.exp(-t / 0.12) + 0.2 * smoothstep(clamp((u - 0.8) / 0.2, 0, 1)) + (this.crack ? 0.25 * Math.exp(-(((t - this.crack) / 0.05) ** 2)) : 0);
+        unsteady = 0.02 + 0.2 * Math.exp(-t / 0.12) + 0.2 * smoothstep(clamp((u - 0.8) / 0.2, 0, 1)) + cracking;
         const voice = this.loud * smoothstep(Math.min(1, t / this.attack)) * smoothstep(Math.min(1, (1 - u) / 0.3));
         for (let n = 0; n < now.length; n++) now[n] = voice * (from[n] + (this.now[n] - from[n]) * share);
       }
@@ -2070,15 +2106,17 @@ class Engine {
   setupAnimals() {
     const animals = this.kinds.animals;
     // each `spot` is [pan, metres over the ground, height]
-    // one species, so all crickets sing at nearly the same pitch; different ones would form chords
-    const chirp = logUniform([3700, 4200]);
+    // One species, so all crickets sing at nearly the same pitch; different ones would form chords. Real field crickets
+    // sing at 4.4 to 5 kHz (Scheuber et al. 2004, and recordings); set lower here by hand, as high tones are what listeners
+    // turn off first. Chirps, 2 to 4 a second, and pulses as in Scheuber et al. and the recordings.
+    const chirp = logUniform([4200, 4400]);
     animals.crickets = [[0.3, 3], [-0.6, 7], [0.85, 14], [-0.95, 20], [-0.2, 28], [0.6, 40]].map(([pan, far]) => ({
-      ...spot(pan, far, 0.1), pitch: chirp * uniform(0.975, 1.025), pulses: 3 + Math.floor(2 * Math.random()),
-      beat: uniform(0.04, 0.05), every: uniform(0.45, 0.8), wait: uniform(0, 3), singing: uniform(10, 40),
+      ...spot(pan, far, 0.1), pitch: chirp * uniform(0.98, 1.02), pulses: 3 + Math.floor(2 * Math.random()),
+      beat: uniform(0.032, 0.042), every: uniform(0.27, 0.42), wait: uniform(0, 3), singing: uniform(10, 40),
     }));
     animals.woodpeckers = [{ ...spot(-0.5, 25, 7), pitch: logUniform([820, 1000]), wait: 1.5 }, { ...spot(0.7, 55, 10), pitch: logUniform([780, 1050]), wait: uniform(8, 25) }];
     animals.frogs = [[-0.85, 14], [-0.45, 6], [-0.1, 18], [0.25, 9], [0.55, 22], [0.9, 12]].map(([pan, far]) => ({ // along the shore
-      ...spot(pan, far), pitch: logUniform([680, 880]), mouth: [uniform(1.7, 2.4), uniform(0.3, 0.7), uniform(2.9, 3.7), uniform(0.05, 0.15)], beat: uniform(70, 105), every: uniform(0.17, 0.23), wait: uniform(0, 5), singing: uniform(15, 60),
+      ...spot(pan, far), pitch: logUniform([680, 880]), mouth: [uniform(1.8, 2.6), uniform(0.8, 1), uniform(2.9, 3.7), uniform(0.15, 0.3)], beat: uniform(70, 105), every: uniform(0.17, 0.23), wait: uniform(0, 5), singing: uniform(15, 60),
     }));
     animals.pack = { wait: 2 };
     animals.wolves = [[-0.6, 250, 20], [0.1, 600, 40], [0.5, 400, 30], [-0.2, 550, 35]].map(([pan, far, z], i) => ({ ...spot(pan, far, z), pitch: [390, 460, 330, 540][i] * uniform(0.94, 1.06),
@@ -2089,7 +2127,8 @@ class Engine {
     animals.ravens = [{ ...spot(0.3, 70, 30), wait: 1.5 }, { ...spot(-0.7, 180, 50), wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.92, 1.05) }));
     // high calls get annoying, so the gulls cry about 3 semitones lower than real ones
     animals.gulls = [{ ...spot(-0.4, 60, 15), wait: 2 }, { ...spot(0.6, 100, 25), wait: uniform(8, 30) }, { ...spot(0.1, 150, 30), wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.96, 1.04) * 2 ** (-3 / 12) }));
-    animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
+    // factors on the traced calls, so that they spread over 1.1 to 1.4 kHz, as measured (Bosch: 1.24 to 1.39 kHz)
+    animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [1.03, 1.15, 1.28, 1.09, 1.21][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
     animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 20], [-0.2, 45], [0.4, 30]].map(([pan, far], n) => {
       const deep = n >= DEEP, bell = BELLS[n];
       // every herd has its own bells: the shape shifts each pitch a little on its own, less so on the large ones, whose tone would turn rough
@@ -2099,11 +2138,13 @@ class Engine {
         bell: bell.map(([hz, level, fade, waves]) => ({ pitch: hz * size * uniform(1 - uneven, 1 + uneven), loud: 10 ** (level / 20), fade: fade * uniform(0.85, 1.15), waves, node: uniform(0, Math.PI) })),
       };
     });
-    animals.bee = { ...spot(0.3, 3, 0.8), pitch: logUniform([140, 165]), wait: 0.5 }; // `pitch`: its wingbeat in Hz
+    animals.bee = { ...spot(0.3, 3, 0.8), pitch: logUniform([140, 190]), wait: 0.5 }; // `pitch`: its wingbeat in Hz
     // two singers in the sea, the second one a few km off (z below 0: under water)
     animals.whales = [{ ...spot(-0.3, 400, -30), wait: 1, wet: 0.55 }, { ...spot(0.6, 5000, -50), wait: uniform(10, 25), wet: 1.1 }]
       .map((whale) => ({ ...whale, busy: 0, phrase: [], theme: 0, left: 0, dive: uniform(200, 900) }));
     animals.song = this.whaleSong();
+    animals.cycles = 0; // how often a whale has been through the song
+    animals.whales.forEach((whale) => (whale.cycle = 0));
     animals.whales[0].song = animals.whales[1].song = animals.song;
     animals.whales[0].theme = -1; // the first one starts at the beginning, the other one anywhere in the song
     animals.whales[1].theme = Math.floor(animals.song.length * Math.random()) - 1;
@@ -2175,7 +2216,7 @@ class Engine {
     let call;
     do call = any(this.measured.seal); while (call === bank.call);
     bank.call = call;
-    const moan = voice("seals", bank.seals[next], call, {
+    const moan = voice("seals", bank.seals[next], mixNote(call, kinship(call, this.measured.seal)), {
       wait: 0.002, stretch: uniform(0.85, 1.15), loud: uniform(0.6, 1.1), rough: [0.1, 70], growl: [uniform(0.1, 0.3), uniform(4, 9)], air: [0.08, 300, 600],
       fade: 0.15, water: true, wet: 0.1, // open water and sand throw little back
     });
@@ -2567,24 +2608,35 @@ class Engine {
   }
 
   /**
-   * A new humpback song: themes in a fixed order, each a phrase of a few units that is sung again and again for `seconds`
-   * and slowly changes on the way, by `bend` semitones and `grow` in length (Payne and McVay 1971; a song lasts 7 to 30
-   * minutes). Each theme leads with another kind of call, so all kinds come up. Every other theme answers it with a wail,
-   * the long held tone, so that any stretch of the song has both those and the short, bending calls.
+   * A new humpback song: 4 to 7 themes in a fixed order, each a phrase of a few units that is sung again and again for
+   * `seconds` and slowly changes on the way, by `bend` semitones and `grow` in length (Payne and McVay 1971: 6 themes,
+   * songs of 7 to 30 minutes; Au et al. 2006: 4). The singers keep to it, and it changes bit by bit (see `evolve`;
+   * Garland and McGregor 2020). Each theme leads with another kind of call, so that all kinds come up. Every other theme answers it
+   * with a wail, the long held tone, so that any stretch of the song has both those and the short, bending calls.
    */
   whaleSong() {
-    const calls = this.measured.whale, kinds = Object.keys(calls).sort(() => Math.random() - 0.5);
-    // `gap`: the silence after it, longer after the long wail
-    const unit = (kind) => ({ kind, call: any(calls[kind]), stretch: uniform(1.1, 1.5), tune: uniform(-2, 2), gap: kind === "wail" ? uniform(1, 3.2) : uniform(0.6, 2) });
-    return Array.from({ length: 7 + Math.floor(4 * Math.random()) }, (_, n) => {
-      const lead = kinds[n % kinds.length], units = [unit(lead)];
-      const other = unit(n % 2 && lead !== "wail" ? "wail" : any(kinds.filter((k) => k !== lead)));
+    const kinds = Object.keys(this.measured.whale).sort(() => Math.random() - 0.5);
+    return Array.from({ length: 4 + Math.floor(4 * Math.random()) }, (_, n) => {
+      const lead = kinds[n % kinds.length], units = [this.whaleUnit(lead)];
+      const other = this.whaleUnit(n % 2 && lead !== "wail" ? "wail" : any(kinds.filter((k) => k !== lead)));
       // a few calls of the leading kind, then another kind once or twice, sometimes a third
-      for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(unit(lead));
+      for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(this.whaleUnit(lead));
       for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(other);
-      if (Math.random() < 0.5) units.push(unit(any(kinds)));
-      return { units, sung: [], seconds: uniform(60, 150), bend: (Math.random() < 0.5 ? -1 : 1) * uniform(1.5, 3), grow: uniform(-0.25, 0.4) };
+      if (Math.random() < 0.5) units.push(this.whaleUnit(any(kinds)));
+      return { units, sung: [], seconds: uniform(90, 180), bend: (Math.random() < 0.5 ? -1 : 1) * uniform(1.5, 3), grow: uniform(-0.25, 0.4) };
     });
+  }
+
+  /** One sound of a theme: a call of this kind and how it is sung; `gap`: the silence after it, longer after the long wail. */
+  whaleUnit(kind) {
+    return { kind, call: any(this.measured.whale[kind]), stretch: uniform(0.9, 1.15), tune: uniform(-2, 2), gap: kind === "wail" ? uniform(1, 3.2) : uniform(0.6, 2) };
+  }
+
+  /** The song as all singers know it changes a little with every time through: one theme gets a new sound in place of one. */
+  evolve(song) {
+    const n = Math.floor(song.length * Math.random()), theme = song[n], old = any(theme.units);
+    const kind = Math.random() < 0.7 ? old.kind : any(Object.keys(this.measured.whale)), unit = this.whaleUnit(kind);
+    song[n] = { ...theme, units: theme.units.map((u) => (u === old ? unit : u)), sung: [], grow: uniform(-0.25, 0.4) };
   }
 
   /**
@@ -2594,9 +2646,12 @@ class Engine {
    */
   whalePhrase(animals, whale) {
     if (whale.left <= 0) {
-      if (++whale.theme >= whale.song.length) { // the next song follows without a break; the first to get there makes it up
-        if (whale.song === animals.song) animals.song = this.whaleSong();
-        whale.song = animals.song;
+      if (++whale.theme >= whale.song.length) { // the same song again without a break, changed a little by the first to get there
+        if (whale.cycle === animals.cycles) {
+          this.evolve(animals.song);
+          animals.cycles++;
+        }
+        whale.cycle = animals.cycles;
         whale.theme = 0;
       }
       whale.lasts = whale.left = whale.song[whale.theme].seconds * uniform(0.75, 1.25);
@@ -2616,6 +2671,7 @@ class Engine {
       if (!sung.some((old) => Math.abs(old.pace - pace) < 0.09 && Math.abs(old.key - key) < 0.45 && old.phrase.length === phrase.length && old.phrase.every((u, i) => u.call === phrase[i].call))) break;
     }
     sung.push({ phrase, pace, key });
+    if (sung.length > 30) sung.shift();
     return phrase.map((u) => ({ ...u, stretch: u.stretch * pace * uniform(0.98, 1.02), tune: u.tune + key + uniform(-0.1, 0.1) }));
   }
 
@@ -2689,6 +2745,42 @@ class Engine {
     return at;
   }
 
+  /**
+   * Often a single wolf; otherwise a few join in one after the other, never in step. Now and then the pack howls together:
+   * one starts, the others join sooner and sooner, and all of them howl on for up to a minute (Harrington 1989: choruses of
+   * 33 to 123 s, a mean of 60 s).
+   */
+  howls(kind, { call, tell }) {
+    let last = 0;
+    const howl = (w, at, chorus, late, spread) => {
+      const length = logUniform([3, 8]);
+      const sung = call("wolves", w, {
+        wait: at, length, pitch: w.pitch * uniform(1 - spread, 1 + spread), ...howlShape(length, chorus, late), attack: uniform(0.12, 0.35),
+        partials: w.voice.map((v, n) => (n ? 0.65 * v : v)), loud: 1.7 * uniform(0.7, 1), wet: 0.35,
+      }, Howl);
+      tell(sung, length);
+      last = Math.max(last, at + length);
+      return at + length;
+    };
+    if (Math.random() < 0.08) {
+      const seconds = uniform(35, 60), wolves = [...kind.wolves].sort(() => Math.random() - 0.5);
+      let join = 0.002, gap = uniform(6, 11);
+      for (const w of wolves) {
+        for (let at = join; at < seconds; at += uniform(0.8, 6)) at = howl(w, at, true, at / seconds, 0.15);
+        join += gap;
+        gap *= uniform(0.5, 0.8);
+      }
+    } else {
+      const wolves = Math.random() < 0.5 ? 1 : 2 + Math.floor(1.5 * Math.random()), first = Math.floor(4 * Math.random());
+      let at = 0.002;
+      for (let n = 0; n < wolves + (Math.random() < 0.5 ? 1 : 0); n++) {
+        const end = howl(kind.wolves[(first + (n % wolves)) % 4], at, false, 0, 0.07);
+        at = wolves === 1 ? end + uniform(2, 5) : at + uniform(2.5, 7);
+      }
+    }
+    kind.pack.wait = last + logUniform([25, 120]);
+  }
+
   /** Every animal rests, sings for a while and moves on; `pace` stretches the pauses, never the calls. */
   animals(kind, dt) {
     const { crickets, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales } = this.volume, { brightness, lively } = this.params;
@@ -2731,14 +2823,14 @@ class Engine {
         if (!due("crickets", c, [15, 90], [4, 45])) continue;
         const pitch = c.pitch * 2 ** (uniform(-0.1, 0.1) / 12), effort = uniform(0.8, 1), pulses = c.pulses - (Math.random() < 0.15 ? 1 : 0);
         for (let p = 0; p < pulses; p++) {
-          const length = c.beat * uniform(0.42, 0.55) * (p ? 1 : 0.8);
+          const length = c.beat * uniform(0.5, 0.6) * (p ? 1 : 0.8);
           const chirped = call("crickets", c, {
             wait: 0.002 + p * c.beat * uniform(0.97, 1.03), length, pitch: pitch * uniform(0.997, 1.003), glide: uniform(-1.6, -1),
             loud: 1.8 * effort * (p ? uniform(0.85, 1) : uniform(0.45, 0.65)), attack: 0.2 * length, release: 0.7 * length, overtone: 0.05, rough: [0.1, 120], scrape: 0.2, wet: 0.12,
           });
           if (!p) tell(chirped, pulses * c.beat);
         }
-        c.wait = c.pulses * c.beat + c.every * uniform(0.88, 1.16) * (Math.random() < 0.06 ? uniform(2, 5) : 1);
+        c.wait = c.every * uniform(0.92, 1.1) * (Math.random() < 0.1 ? uniform(2, 5) : 1);
       }
     }
     if (cuckoo > AUDIBLE) {
@@ -2788,23 +2880,34 @@ class Engine {
     if (frogs > AUDIBLE) {
       for (const f of kind.frogs) {
         if (!due("frogs", f, [20, 90], [6, 40])) continue;
-        // mostly a quick "rak-rak-rak", sometimes a few longer croaks that rise a little
-        const long = Math.random() < 0.25, strikes = [], beat = f.beat * uniform(0.95, 1.05);
+        // the long purring mating call of water frogs, groups of pulses at 18 to 25 a second that swell and climb in pitch
+        // (Schneider 1996), or single croaks in between, now and then a few in a row
+        const mating = Math.random() < 0.45, strikes = [], beat = f.beat * uniform(0.95, 1.05);
         let at = 0;
-        for (let n = long ? 1 + Math.floor(2.5 * Math.random()) : 3 + Math.floor(8 * Math.random()); n > 0; n--) {
-          const length = long ? uniform(0.2, 0.32) : uniform(0.09, 0.13);
-          for (let t = 0; t < length; t += uniform(0.88, 1.12) / (beat * (long ? 1 + 0.3 * (t / length) : 1))) {
-            const u = t / length;
-            strikes.push({ at: at + t, loud: uniform(0.55, 1) * Math.min(1, 0.25 + 2 * u) * Math.min(1, 4 * (1 - u) + 0.2) });
+        if (mating) {
+          const length = uniform(0.75, 1.5), groups = uniform(18, 25), climb = uniform(0.2, 0.28);
+          for (; at < length; at += uniform(0.94, 1.06) / groups) {
+            const u = at / length, swell = Math.min(1, 0.3 + 1.6 * u) * Math.min(1, 6 * (1 - u) + 0.25);
+            for (let t = 0; t < 0.6 / groups; t += uniform(0.9, 1.1) / (1.7 * beat)) {
+              strikes.push({ at: at + t, loud: uniform(0.7, 1) * swell, tune: 0.88 + climb * Math.sqrt(u) });
+            }
           }
-          at += long ? length + uniform(0.2, 0.45) : f.every * uniform(0.93, 1.08);
+        } else {
+          for (let n = Math.random() < 0.7 ? 1 : 2 + Math.floor(3 * Math.random()); n > 0; n--) {
+            const length = uniform(0.09, 0.28);
+            for (let t = 0; t < length; t += uniform(0.88, 1.12) / beat) {
+              const u = t / length;
+              strikes.push({ at: at + t, loud: uniform(0.55, 1) * Math.min(1, 0.25 + 2 * u) * Math.min(1, 4 * (1 - u) + 0.2) });
+            }
+            at += length + f.every * uniform(0.7, 1.3) - 0.08;
+          }
         }
         const pitch = f.pitch * uniform(0.96, 1.04);
         const croak = call("frogs", f, { wait: 0.002, strikes, pitch,
-          modes: [[pitch, 1, 0.003], [f.mouth[0] * pitch, 0.85 * f.mouth[1], 0.0025], [f.mouth[2] * pitch, 0.5 * f.mouth[3], 0.002], [0.55 * pitch, 0.35, 0.004]],
+          modes: [[pitch, 0.25, 0.003], [f.mouth[0] * pitch, f.mouth[1], 0.0025], [f.mouth[2] * pitch, f.mouth[3], 0.002], [0.55 * pitch, 0.15, 0.004]],
           loose: 0.09, attack: 0.0008, rough: [0.4, 350], loud: 1.9, wet: 0.6 }, Knocks);
         tell(croak, at);
-        f.wait = at + logUniform([0.8, 5]);
+        f.wait = at + (mating ? logUniform([1.2, 4]) : logUniform([0.8, 5]));
       }
     }
     if (woodpecker > AUDIBLE) {
@@ -2826,22 +2929,7 @@ class Engine {
         w.wait = 1 + logUniform([5, 30]);
       }
     }
-    if (wolves > AUDIBLE && due("wolves", kind.pack)) {
-      // often a single wolf; otherwise a few join in one after the other, never in step
-      const count = Math.random() < 0.5 ? 1 : 2 + Math.floor(1.5 * Math.random()), first = Math.floor(4 * Math.random());
-      let at = 0.002, last = 0;
-      for (let n = 0; n < count + (Math.random() < 0.5 ? 1 : 0); n++) {
-        const w = kind.wolves[(first + (n % count)) % 4], length = logUniform(Math.random() < 0.12 ? [5.5, 7] : [2, 5.5]), crack = Math.random() < 0.45 ? uniform(0.35, 1) : 0;
-        const howl = call("wolves", w, {
-          wait: at, length, pitch: w.pitch * uniform(0.93, 1.07), rise: uniform(3, 7), climb: uniform(0.07, 0.22), sag: uniform(1.5, 4.5), drop: uniform(1, 5),
-          crack, jump: uniform(3, 6), attack: uniform(0.12, 0.35), partials: w.voice.map((v, n) => (n ? 0.65 * v : v)), loud: 1.7 * uniform(0.7, 1), wet: 0.35,
-        }, Howl);
-        tell(howl, length);
-        last = at + length;
-        at += count === 1 ? length + uniform(2, 5) : uniform(2.5, 7);
-      }
-      kind.pack.wait = last + logUniform([25, 120]);
-    }
+    if (wolves > AUDIBLE && due("wolves", kind.pack)) this.howls(kind, { call, tell });
     if (owl > AUDIBLE) {
       // "ke-wick", mostly a female's call: a few in a row, each two notes made new from the measured ones
       const kewick = (bird, wait, times) => {
@@ -2915,7 +3003,8 @@ class Engine {
     if (toads > AUDIBLE) {
       for (const toad of kind.toads) {
         if (!due("toads", toad, [30, 120], [8, 50])) continue;
-        const trill = voice("toads", toad, this.measured.toad, { wait: 0.002, loud: uniform(0.7, 1.1), air: [0.005, 900, 0], stretch: uniform(0.75, 0.95), rough: [0.04, 90], water: true, wet: 0.5 });
+        const note = any(this.measured.toad);
+        const trill = voice("toads", toad, mixNote(note, kinship(note, this.measured.toad)), { wait: 0.002, loud: uniform(0.7, 1.1), air: [0.005, 900, 0], stretch: uniform(0.9, 1.15), rough: [0.04, 90], water: true, wet: 0.5 });
         tell(trill, trill.note.length);
         toad.wait = toad.every * uniform(0.85, 1.2);
       }
@@ -2963,14 +3052,15 @@ class Engine {
         if ((whale.busy -= dt) > 0 || !due("whales", whale)) continue;
         if (!whale.phrase.length) whale.phrase = this.whalePhrase(kind, whale);
         const { kind: sort, call: measured, stretch, tune, gap } = whale.phrase.shift();
-        const sung = voice("whales", { ...whale, pitch: 0.92 }, measured, { wait: 0.002, loud: louder[sort], stretch, shift: 0.92 * 2 ** (tune / 12), bright: -0.5, growl: [0.3, 33], rough: [0.3, 60], air: [0.06, 900, 0], water: true, wet: whale.wet });
-        whale.busy = measured.seconds * stretch;
+        const made = mixNote(measured, kinship(measured, this.measured.whale[sort]));
+        const sung = voice("whales", { ...whale, pitch: 0.92 }, made, { wait: 0.002, loud: louder[sort], stretch, shift: 0.92 * 2 ** (tune / 12), bright: -0.5, growl: [0.3, 33], rough: [0.3, 60], air: [0.06, 900, 0], water: true, wet: whale.wet });
+        whale.busy = made.seconds * stretch;
         tell(sung, whale.busy);
         whale.wait = gap * uniform(0.85, 1.15);
         if (whale.phrase.length) continue;
         whale.wait += uniform(2, 4);
         if (whale.dive > 0) continue;
-        // up to breathe: singers surface every 8 to 15 minutes
+        // up to breathe: every 8 to 15 minutes, set by hand
         whale.wait += uniform(20, 45);
         whale.dive = uniform(480, 900);
       }

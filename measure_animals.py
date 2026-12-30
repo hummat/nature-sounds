@@ -19,7 +19,7 @@ import numpy as np
 D = pathlib.Path(sys.argv[1])
 SR, N, HOP = 44100, 1024, 110  # 2.5 ms steps
 REFS = {
-    "cricket": ((2500, 9000), 0.012, [("Otterbahn", 253447), ("fran_marenco", 853972), ("TRP", 568820)]),
+    "cricket": ((2500, 9000), 0.012, [("Otterbahn", 253447), ("TRP", 568820)]),
     "cuckoo": ((450, 900), 0.1, [("Nordliecht", 855951), ("RTB45", 234921)]),
     "loon": ((600, 1100), 0.1, [("nicStage", 432603), ("laurent", 120325)]),
     "owl": ((400, 1400), 0.15, [("sean.townsend", 202917), ("Patrick_Corra", 745208)]),
