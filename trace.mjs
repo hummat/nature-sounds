@@ -13,6 +13,18 @@ const swaps = [
     if (times.length === 100) tell("a chunk of " + Math.round(1000 * CHUNK / rate) + " ms takes " + Math.round(times.reduce((a, b) => a + b) / 100) + " ms, at most " + Math.round(Math.max(...times.splice(0))) + " ms");
     port.postMessage({ sound: chunk,`)],
   ["if (data.dry && !document.hidden)", 'if (data.dry) fetch("/log", { method: "POST", body: `GAP: ran dry, reserve is now ${data.dry} s` });\n      if (data.dry && !document.hidden)'],
+  // gaps after the queue: the audio thread itself was late. Only Chrome counts them, once per second.
+  ['await audio.audioWorklet.addModule(soundUrl);', `let gaps = 0, lost = 0;
+    const tell = (text) => fetch("/log", { method: "POST", body: text }), counted = audio;
+    tell("output buffer " + Math.round(1000 * audio.baseLatency) + " ms" + (audio.playbackStats ? "" : ", this browser doesn't count output gaps"));
+    const counter = setInterval(() => {
+      if (counted.state === "closed") return clearInterval(counter);
+      const { underrunEvents = 0, underrunDuration = 0 } = counted.playbackStats ?? {};
+      if (underrunEvents > gaps) tell("GAP in the output: " + (underrunEvents - gaps) + " times, " + Math.round(1000 * (underrunDuration - lost)) + " ms, screen " + (document.hidden ? "off" : "on"));
+      gaps = underrunEvents; lost = underrunDuration;
+    }, 1000);
+    document.addEventListener("visibilitychange", () => tell("-- screen " + (document.hidden ? "off" : "on")));
+    await audio.audioWorklet.addModule(soundUrl);`],
   ['navigator.serviceWorker?.register("sw.js");', ""],
   ["const mark = (chosen) => {", 'const mark = (chosen) => { fetch("/log", { method: "POST", body: `-- ${chosen?.textContent ?? "own mix"}` });'],
 ];

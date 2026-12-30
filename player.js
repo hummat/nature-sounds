@@ -1,12 +1,14 @@
 // Live playback: a worker computes the sound ahead of time and the audio thread only copies it. Slow phones need
 // the reserve, because a single block can take longer than the audio thread is allowed to wait.
 const CHUNK = 4 * HOP;
+const START = 8; // chunks to wait for before playing; phones take four of them at once
+const AT_ONCE = 18; // chunks requested right away; a bigger reserve only builds up while playing
 
 if (typeof registerProcessor !== "undefined") {
   registerProcessor("nature", class extends AudioWorkletProcessor {
     constructor() {
       super();
-      Object.assign(this, { queue: [], at: 0, coming: 0, filling: true, reserve: 0.4 });
+      Object.assign(this, { queue: [], at: 0, coming: 0, filling: true, reserve: 0.4, ahead: AT_ONCE });
       this.port.onmessage = ({ data }) => {
         if (data.worker) {
           this.worker = data.worker;
@@ -20,6 +22,7 @@ if (typeof registerProcessor !== "undefined") {
     /** Hold `seconds` of sound; what is too much gets cut out with a crossfade, so that sliders act quickly again. */
     keep(seconds) {
       this.reserve = seconds;
+      this.ahead = AT_ONCE;
       const { queue } = this, last = Math.ceil((seconds * sampleRate) / CHUNK) - 1;
       if (queue.length <= last + 1) return;
       const { sound } = queue[last], next = queue.at(-1).sound;
@@ -30,9 +33,9 @@ if (typeof registerProcessor !== "undefined") {
       queue.length = last + 1;
     }
     process(_, [output]) {
-      const { queue } = this, wanted = Math.ceil((this.reserve * sampleRate) / CHUNK);
+      const { queue } = this, wanted = Math.min(Math.ceil((this.reserve * sampleRate) / CHUNK), Math.floor(this.ahead));
       for (; this.worker && queue.length + this.coming < wanted; this.coming++) this.worker.postMessage(0);
-      if (this.filling && queue.length < Math.min(wanted, this.started ? 12 : 4)) return true; // a click on play should be heard soon
+      if (this.filling && queue.length < Math.min(wanted, this.started ? 12 : START)) return true; // a click on play should be heard soon
       this.filling = false;
       this.started = true;
       const size = output[0].length, { sound, flashes } = queue[0];
@@ -40,6 +43,7 @@ if (typeof registerProcessor !== "undefined") {
       for (let ch = 0; ch < 2; ch++) output[ch].set(sound.subarray(ch * CHUNK + this.at, ch * CHUNK + this.at + size));
       if ((this.at += size) < CHUNK) return true;
       this.at = 0;
+      this.ahead += 0.5;
       queue.shift();
       if (this.watch && sound.length > 2 * CHUNK) this.port.postMessage({ played: sound, from: 2 * CHUNK }, [sound.buffer]);
       if (!queue.length) { // ran dry: collect a bigger reserve

@@ -75,7 +75,9 @@ A chunk holds about 46 ms of sound. A few chunks can take longer to make if ther
 
 1. Start with `node speed.mjs 'Summer storm'` on your computer, or leave off the name to check every preset. The script switches off V8's optimising compiler, because some phone browsers run without it, and converts all times to those of a Fairphone 6. It doesn't run the browser's audio thread.
 2. On Android, copy `trace.mjs` and the `site/` folder from a fresh `node build.mjs` into the same directory in Termux. Run `node trace.mjs` there and open `http://localhost:8765` in the phone's usual browser. You can also start the server and read its output over SSH while using the browser on the phone. Use localhost on the phone so the browser can run the audio worklet.
-3. Start **Evening lake** from a fresh page, then switch to **Summer storm** without stopping. Listen for a delayed start, gaps during the switch, and gaps during steady playback. Turn the screen off and keep listening, then unlock and check the server output. Compare chunk timings and `GAP` lines across builds on the same phone and browser. A clean log only tells you the queue didn't run dry; listen for glitches in the audio output too.
+3. Start **Evening lake** from a fresh page, then switch to **Summer storm** without stopping. Listen for a delayed start, gaps during the switch, and gaps during steady playback. Turn the screen off and keep listening, then unlock and check the server output. Compare chunk timings and `GAP` lines across builds on the same phone and browser. `GAP: ran dry` means the engine was too slow. `GAP in the output` means the sound was ready, but the browser played it too late. Only Chrome counts these, so in other browsers you have to listen for them.
+
+Firefox on Android can crackle even with a clean log. It keeps only about 6 ms of sound ready and ignores the page's request for more ([Firefox bug 2087144](https://bugzilla.mozilla.org/show_bug.cgi?id=2087144)).
 
 ## References
 

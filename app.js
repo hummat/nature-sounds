@@ -133,7 +133,7 @@ async function start(more) {
   awake.src ||= URL.createObjectURL(hush());
   awake.play().catch(() => {}); // the sound itself doesn't depend on it
   if (!audio) {
-    audio = new AudioContext({ sampleRate: 44100, latencyHint: "playback" });
+    audio = new AudioContext({ sampleRate: 44100, latencyHint: coarse ? 0.18 : "playback" }); // "playback" is only 23 ms in Chrome on Android, too short when the phone is busy
     await audio.audioWorklet.addModule(soundUrl);
     node = new AudioWorkletNode(audio, "nature", { numberOfInputs: 0, outputChannelCount: [2] });
     gain = new GainNode(audio, { gain: 0 });

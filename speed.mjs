@@ -11,7 +11,7 @@ const FLAGS = ["--no-opt", "--no-maglev", "--always-sparkplug"];
 if (!process.execArgv.includes(FLAGS[0])) process.exit(spawnSync(process.execPath, [...FLAGS, fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1);
 
 const PHONE = 5.8; // ms for `work` on the phone
-const RESERVE = 0.8, RUNS = 3, START = 4, BEFORE = 30, CHANGE = 45, AFTER = 45; // reserve in seconds as in app.js, the rest in chunks; playing starts after START of them, a change takes 2 s
+const RESERVE = 0.8, RUNS = 3, START = 8, OUTPUT = 4, BEFORE = 30, CHANGE = 45, AFTER = 45; // reserve in seconds as in app.js, the rest in chunks; playing starts after START of them, the phone takes OUTPUT at once, a change takes 2 s
 const { values: { old }, positionals: [only] } = parseArgs({ options: { old: { type: "string" } }, allowPositionals: true });
 
 const load = (folder) => {
@@ -21,7 +21,7 @@ const load = (folder) => {
 let seed = 1;
 Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same weather every time
 const versions = [load(new URL("./", import.meta.url)), ...(old ? [load(pathToFileURL(`${old}/`))] : [])];
-const { LAYERS, HOP, PRESETS, BASE } = versions[0], BLOCKS = 4, budget = (1000 * BLOCKS * HOP) / 44100, full = Math.floor((1000 * RESERVE) / budget) * budget;
+const { LAYERS, HOP, PRESETS, BASE } = versions[0], BLOCKS = 4, budget = (1000 * BLOCKS * HOP) / 44100, full = (Math.floor((1000 * RESERVE) / budget) - OUTPUT) * budget;
 
 const numbers = new Float64Array(4096).fill(0.5);
 function work() {
@@ -58,7 +58,7 @@ for (const name of only ? [only] : Object.keys(PRESETS)) {
     const slower = PHONE / median(works);
     took.forEach((list, v) => list.forEach((ms, n) => { if (n >= BEFORE) (n < BEFORE + CHANGE ? during : after)[v].push(slower * ms); }));
     // sound in reserve whenever a chunk is ready, just before it is added
-    let left = START * budget, least = full;
+    let left = (START - OUTPUT) * budget, least = full;
     for (const ms of took[0].slice(START)) {
       left -= slower * ms;
       least = Math.min(least, left);
