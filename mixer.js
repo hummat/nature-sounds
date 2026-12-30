@@ -36,6 +36,7 @@ function anyMix(free) {
   if (only.length) mix[only[Math.floor(Math.random() * only.length)]] = near(0.3, 0.6);
   const alone = only && !only.length;
   if (free.has("brook") && chance(0.12)) mix.brook = near(0.3, 0.6);
+  if (free.has("campfire") && chance(0.12) && !LAYERS.rain.some((layer) => mix[layer])) mix.campfire = near(0.3, 0.6);
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
   const lightning = mix.thunder && near(0.4, 1);
   return { ...mix, lightning, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
@@ -74,8 +75,8 @@ function weather(last) {
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
     crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
     whales: 0, // nobody hears them above the water
-    seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
-    brook: visits(0.45),
+    deer: visits(0.7), seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
+    brook: visits(0.45), campfire: visits(0.3),
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -91,8 +92,10 @@ const HOMES = {
   raven: ["mountain", 10, 2], gulls: ["coast", 10, 6], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
   greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], oriole: ["pond", 7, 6],
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
-  seals: ["coast", 8],
+  deer: ["forest", 19, 10], seals: ["coast", 8],
 };
+/** The months of the other animals that keep to a season: red deer roar while they rut. */
+const RUT = [[9, 10]];
 
 const SUNRISE = 6, SUNSET = 20;
 /**
@@ -199,15 +202,20 @@ function scene(w) {
     cowbells: 0.35 * w.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
     bees: 0.25 * w.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
     whales: 0.5 * w.whales * coast,
+    // stags roar from dusk to early morning, and much less by day
+    deer: 0.45 * w.deer * inSeason(RUT, w.season) * (1 - 0.85 * above(hour, 7.5, 9.5) * (1 - above(hour, 16.5, 18.5))) * calm * dry(0.6) * (forest + 0.8 * mountain),
     seals: 0.4 * w.seals * (0.75 + 0.25 * inSeason([[9, 2]], w.season)) * (1 - above(wind, 0.5, 0.9)) * (1 - 0.9 * storming * close) * dry(0.8) * coast,
   };
   // the wind only takes the lead when it is strong or nothing else is there
   const alone = 1 - above(Math.max(surf, pours, storming * close, ...Object.values(animals)), 0.05, 0.35), blow = 0.2 + 0.6 * wind + 0.25 * alone;
   // songbirds sing most in light rain and right after it, or when it is warm; crickets chirp faster then
   const fresh = 0.7 + 0.8 * above(wet, 0.05, 0.4), mild = 0.7 + 0.6 * warm;
+  // a fire is lit towards the evening, where it is calm and dry
+  const evening = Math.max(night * (hour > 12 || hour < 1 ? 1 : 0), dusk);
   return {
     ...animals,
     brook: 0.45 * w.brook * (forest + mountain) * (0.8 + 0.3 * wet),
+    campfire: 0.5 * w.campfire * evening * calm * dry(0.05) * (1 - above(wet, 0.3, 0.6)) * (pond + forest + mountain),
     original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
     mountain: 0.9 * blow * mountain, forest: blow * forest,
     // light wind leaves a soft swell, strong wind makes the waves break
@@ -300,7 +308,7 @@ class Mixer {
       for (const name of PLACES) w[name] = name === home ? 1 : 0;
       Object.assign(w, { wind: 0.2, rain: 0, wet: 0.05, warm: 0.8, storm: 0, hour: last ? last.hour + ((((hour - last.hour) % 24) + 24) % 24) : hour + uniform(-0.7, 0.7) });
       // the nearest such month, unless the bird is around anyway
-      if (month && inSeason(HABITS[caller].months, w.season) < 1) w.season = (month - 0.5) / 12 + Math.round(w.season - (month - 0.5) / 12);
+      if (month && inSeason(HABITS[caller]?.months ?? RUT, w.season) < 1) w.season = (month - 0.5) / 12 + Math.round(w.season - (month - 0.5) / 12);
       for (const animal of LAYERS.animals) w[animal] = 1;
     }
     flock(w, last, free, Object.keys(HABITS).filter((name) => held(name) > 0).length, free.has(caller) ? caller : undefined);
