@@ -603,13 +603,13 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
-  greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 6, curlew: -0.5, nightjar: 0.5,
+  greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 6, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1, seals: 5,
   brook: 2, campfire: 15.5,
 };
@@ -640,7 +640,7 @@ const DEEP = 3;
  * that many notes out of the trill of a long one, `join` is how many of the types are built up to at least three notes,
  * `flip` starts every other two-note type with its second note; `loose` notes waver in pitch, loudness and timing.
  * `tune` is how many semitones a type may lie above or below the recordings, `shift` moves the whole bird, `voice` goes
- * to Call.
+ * to Call. `alternate` takes a high song and a low one by turns.
  */
 const BIRDS = {
   greattit: {
@@ -672,6 +672,27 @@ const BIRDS = {
   curlew: {
     places: [[0.4, 70, 8], [-0.6, 180, 15]], bout: [[60, 150], [30, 100]], answer: 0.3,
     types: [3, 5], strophes: [1, 2], pause: [18, 45], tune: 0.7, shorten: 3, voice: { wet: 0.3 },
+    stages: [{ repeats: [1, 1] }],
+  },
+  nightingale: {
+    places: [[-0.5, 22, 2], [0.7, 70, 3]], bout: [[90, 300], [20, 60]], answer: 0.3,
+    types: [120, 200], strophes: [1, 1], pause: [0.8, 3.5], tune: 0.6, splice: true, voice: { rough: [0.15, 250], wet: 0.12 },
+    stages: [{ repeats: [1, 1] }],
+  },
+  robin: {
+    places: [[0.45, 14, 3], [-0.6, 45, 6]], bout: [[60, 200], [20, 80]], answer: 0.3,
+    types: [80, 120], strophes: [1, 1], pause: [1.8, 5], tune: 1, splice: true, alternate: true, voice: { rough: [0.2, 300], wet: 0.1 },
+    stages: [{ repeats: [1, 1] }],
+  },
+  wren: {
+    places: [[-0.35, 13, 1.5], [0.65, 50, 2]], bout: [[40, 150], [30, 90]], answer: 0.4,
+    types: [5, 9], strophes: [2, 6], pause: [4, 10], tune: 0.6, voice: { rough: [0.2, 300], wet: 0.1 },
+    stages: [{ repeats: [1, 1] }],
+  },
+  // high up over open ground, where little throws the song back; one goes on for minutes
+  skylark: {
+    places: [[0.15, 30, 60], [-0.7, 90, 70]], bout: [[120, 400], [30, 90]], answer: 0.02,
+    types: [60, 90], strophes: [1, 1], pause: [0.03, 0.15], tune: 0.5, splice: true, voice: { rough: [0.2, 300], wet: 0.06 },
     stages: [{ repeats: [1, 1] }],
   },
   swift: { sing: "screamingParty", places: [[0, 18, 12]], bout: [[30, 100], [20, 90]], pause: [3, 18], shift: -4 },
@@ -817,6 +838,8 @@ class Call {
     }
     const { pitch, level, last, partials, growl, waver } = this, whirl = this.air[2] / rate, count = partials.length;
     const goals = (this.goals ??= new Float64Array(count)), steps = (this.steps ??= new Float64Array(count));
+    // a song of many short notes has all of them waiting: nothing to work out for those yet
+    if (first === block.length) return true;
     for (let n = 0; n < count; n++) goals[n] = partials[n] * 10 ** ((n ? 3 : 1) * clamp(waver[n].next(), -2, 1.5) / 20);
     // the overtones glide to their new strengths over the block: a jump clicks
     const waves = (this.waves ??= goals.slice()), pieces = Math.ceil((block.length - first) / 16);
@@ -828,8 +851,7 @@ class Call {
       const at = u * last, k = Math.min(last - 1, Math.floor(at)), x = at - k, a = pitch[Math.max(0, k - 1)], b = pitch[k], c = pitch[k + 1], d = pitch[Math.min(last, k + 2)];
       const step = 2 ** (b + 0.5 * x * (c - a + x * (2 * a - 5 * b + 4 * c - d + x * (3 * (b - c) + d - a)))) / rate;
       this.beat += (growl[1] * uniform(0.4, 1.6) * 16) / rate;
-      // the start and end are rounded off over 5 and 7 % of the call
-      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, 20 * u, 14 * (1 - u)));
+      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, this.rise * u, this.fall * (1 - u)));
       const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16;
       let { now, phase, turn } = this;
       this.age += until - i;
@@ -1790,7 +1812,7 @@ class Engine {
       if (!bags[s].length) bags[s] = pool.slice();
       return bags[s].splice(Math.floor(bags[s].length * Math.random()), 1)[0];
     };
-    return Array.from({ length: count(def.types) }, () => ({
+    const songs = Array.from({ length: count(def.types) }, () => ({
       key: uniform(-def.tune, def.tune), stretch: uniform(0.94, 1.06),
       stages: def.stages.map((stage, s) => {
         if (stage.mixed) {
@@ -1838,6 +1860,15 @@ class Engine {
         return [{ sections: phrase.sections.map((p) => (p.times ? { ...p, times: Math.max(2, p.times + count([-1, 1])) } : p)) }];
       }),
     }));
+    if (def.alternate) {
+      // from low to high, so that the next song can be taken from the other half
+      const height = (song) => {
+        const notes = song.stages[0][0].sections.flatMap((section) => section.notes);
+        return song.key / 12 + notes.reduce((sum, note) => sum + Math.log2(middlePitch(note)), 0) / notes.length;
+      };
+      songs.sort((a, b) => height(a) - height(b));
+    }
+    return songs;
   }
 
   /**
@@ -1848,8 +1879,9 @@ class Engine {
     const def = BIRDS[name];
     bird.songs ??= this.repertoire(name);
     if (bird.left <= 0) { // on to another song
-      const next = Math.floor(Math.random() * (bird.songs.length - 1));
-      bird.song = next < bird.song ? next : next + 1;
+      const next = Math.floor(Math.random() * (bird.songs.length - 1)), half = bird.songs.length >> 1;
+      if (!def.alternate) bird.song = next < bird.song ? next : next + 1;
+      else bird.song = bird.song < half ? half + (next % (bird.songs.length - half)) : next % half;
       bird.left = count(def.strophes);
     }
     bird.left--;

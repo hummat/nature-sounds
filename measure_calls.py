@@ -75,6 +75,9 @@ WAILS = ("listeningtowhales/321497", 90, 900, 0.5, 4.0, 14, WHALE_OVERTONES, (12
 BIRD_RATE, BIRD_HOP, BIRD_POINTS = 32000, 48, 10
 # These glide and warble, or swell over a whole song: every note is kept, also the faint ones, with a point every 1/80 s.
 WHOLE, DENSE = {"curlew", "oriole"}, 80
+# These keep every note as it was sung, since a trill of one measured syllable would sound like a machine. Their phrases
+# are cut at short silences into motifs, which the page can put together anew.
+EVERY, SILENCE = {"nightingale", "robin", "wren", "skylark"}, 0.08
 BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int, str, float, float]]]] = {
     # one teaching "tea-cher" each
     "greattit": ((2500, 8000, 256, 1, 0.03), [
@@ -109,6 +112,43 @@ BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int, str, fl
     ]),
     # one whole song each: slow rising whistles that speed up into the bubbling trill, which swells and dies away
     "curlew": ((900, 2500, 512, 2, 0.05), [(189333, "mp3", 1.4, 11.8), (1698326, "wav", 0.5, 11.0)]),
+    # one whole song each; the series of whistles that grow louder, the low "jug jug" and the fast rattles are among them
+    "nightingale": ((900, 9000, 256, 1, 0.012), [
+        (724113, "m4a", 3.44, 5.49), (724113, "m4a", 9.52, 10.83), (724113, "m4a", 12.28, 14.21), (724113, "m4a", 16.14, 17.96),
+        (724113, "m4a", 22.41, 24.41), (724113, "m4a", 32.86, 36.4), (724113, "m4a", 41.27, 42.78), (724113, "m4a", 47.47, 50.61),
+        (724113, "m4a", 60.02, 62.05), (724113, "m4a", 63.33, 64.82), (1378870, "wav", 4.29, 5.79), (1378870, "wav", 16.69, 19.19),
+        (1378870, "wav", 22.31, 23.8), (1378870, "wav", 33.53, 36.72), (1378870, "wav", 53.25, 55.67), (1378870, "wav", 58.07, 60.17),
+        (1378870, "wav", 61.84, 64.21), (1378870, "wav", 65.97, 69.14), (1378870, "wav", 77.01, 79.46), (1378870, "wav", 81.24, 84.48),
+        (1378870, "wav", 99.18, 101.24), (1378870, "wav", 102.73, 104.95), (1378870, "wav", 107.49, 108.75), (1378870, "wav", 115.0, 117.05),
+        (1380514, "wav", 2.92, 4.71), (1380514, "wav", 17.65, 20.21), (1380514, "wav", 23.08, 25.0), (653248, "m4a", 0.28, 2.41),
+        (653248, "m4a", 24.36, 26.09),
+    ]),
+    # one whole phrase each
+    "robin": ((1800, 10000, 128, 1, 0.008), [
+        (1771172, "wav", 1.81, 3.09), (1771172, "wav", 7.25, 9.0), (1771172, "wav", 18.62, 20.92), (1771172, "wav", 25.89, 27.76),
+        (1771172, "wav", 30.87, 32.54), (1771172, "wav", 37.04, 39.65), (1771172, "wav", 49.42, 52.13), (1771172, "wav", 57.11, 61.05),
+        (1771172, "wav", 65.5, 68.72), (1771172, "wav", 73.0, 75.37), (1771172, "wav", 91.83, 94.57), (1771172, "wav", 104.69, 108.03),
+        (1731822, "wav", 1.79, 3.16), (1731822, "wav", 6.78, 10.1), (1731822, "wav", 15.23, 18.33), (1731822, "wav", 23.59, 26.23),
+        (1731822, "wav", 30.55, 32.93), (1731822, "wav", 36.48, 39.07), (1731822, "wav", 48.43, 51.42), (1731822, "wav", 61.67, 64.53),
+        (1731822, "wav", 74.32, 77.94), (1722280, "wav", 6.43, 9.35), (1722280, "wav", 12.01, 15.15), (1722280, "wav", 26.76, 29.61),
+        (375771, "m4a", 0.0, 2.43), (375771, "m4a", 7.84, 10.1), (375771, "m4a", 16.28, 18.79), (375771, "m4a", 25.81, 27.98),
+        (1854675, "m4a", 0.25, 3.83), (1854675, "m4a", 9.21, 11.52),
+    ]),
+    # one whole song each
+    "wren": ((1800, 10000, 128, 1, 0.005), [
+        (459748, "m4a", 1.54, 6.3), (459748, "m4a", 27.22, 32.02), (411110, "m4a", 2.59, 7.35), (1878624, "m4a", 0.0, 4.69),
+        (1878624, "m4a", 9.37, 13.37), (183455, "m4a", 0.65, 4.97), (183455, "m4a", 8.11, 11.8), (1018793, "wav", 7.55, 12.19),
+        (1018793, "wav", 16.23, 20.12), (1018793, "wav", 33.09, 37.35), (1823569, "wav", 2.56, 7.3), (459748, "m4a", 39.45, 44.25),
+    ]),
+    # about two seconds of the unbroken song each
+    "skylark": ((1800, 8500, 256, 1, 0.008), [
+        (267729, "m4a", 0.3, 2.1), (267729, "m4a", 2.1, 4.15), (267729, "m4a", 4.15, 6.09), (267729, "m4a", 7.82, 9.89),
+        (965296, "m4a", 2.0, 3.99), (965296, "m4a", 3.99, 5.84), (965296, "m4a", 5.84, 7.94), (965296, "m4a", 7.94, 10.17),
+        (965296, "m4a", 10.17, 12.01), (1496154, "wav", 0.2, 1.98), (1496154, "wav", 1.98, 4.42), (1496154, "wav", 4.42, 6.41),
+        (1496154, "wav", 6.41, 8.51), (1496154, "wav", 18.0, 19.82), (1496154, "wav", 21.64, 23.53), (1496154, "wav", 25.57, 27.63),
+        (1516339, "wav", 10.0, 12.41), (1516339, "wav", 12.41, 14.5), (1516339, "wav", 14.5, 16.79), (1516339, "wav", 18.88, 20.96),
+        (1516339, "wav", 22.86, 24.82), (1516339, "wav", 27.08, 29.15), (1516339, "wav", 32.91, 35.2), (1516339, "wav", 36.98, 39.43),
+    ]),
 }
 
 
@@ -186,9 +226,29 @@ def download(folder: pathlib.Path, number: int, ending: str) -> pathlib.Path:
     return path
 
 
-def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, harmonics: int, shortest: float, whole: bool = False) -> list[dict]:
+def pulses(loud: np.ndarray, pitch: np.ndarray, a: int, b: int) -> list[list[int]]:
+    """The run from frame `a` to `b`, cut into the pulses of a trill, which its echo ties together: where it dips 5 dB,
+    or leaps back up by more than 4 semitones at once. Those few frames of the leap are no note."""
+    out, start, top, low = [], a, loud[a], a
+    for i in range(a + 1, b):
+        if i < start:
+            continue
+        if loud[i] < loud[low] or (low == start and loud[i] >= top):
+            top, low = max(top, loud[i]), i
+        if i - start > 8 and i + 4 < b and pitch[i + 4] > 1.25 * pitch[i - 4]:
+            out.append([start, i - 2])
+            start = low = i + 4
+            top = loud[start]
+        elif top - loud[low] > 5 and loud[i] - loud[low] > 5:
+            out.append([start, low])
+            start, top, low = low, loud[i], i
+    return [*out, [start, b]]
+
+
+def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, harmonics: int, shortest: float, whole: bool = False, every: bool = False) -> list[dict]:
     """The notes between the samples `start` and `end`: runs down to 22 dB under the loudest, each with its curves.
-    The sound around them shows what is always there. With `whole`, fainter ones and finer curves (see WHOLE)."""
+    The sound around them shows what is always there. With `whole`, fainter ones and finer curves (see WHOLE), with
+    `every` (see EVERY), the pulses of trills one by one."""
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::BIRD_HOP]
     power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 4 * size)) ** 2 / size**2
     power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[start // BIRD_HOP : end // BIRD_HOP]
@@ -199,8 +259,8 @@ def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: in
     floor = top[:, None] * 1e-3 + 1e-13
     score = sum(np.log(at(pitches * k) + floor) / k**0.7 for k in range(1, harmonics + 1))
     score *= np.clip(top / (np.percentile(top, 95) + 1e-13), 0.05, 1)[:, None]  # quiet frames follow their neighbours
-    # whole songs hop less between lines, as another bird or an echo often sounds alongside
-    jump = (20 if whole else 6) * np.abs(np.subtract.outer(np.log2(pitches), np.log2(pitches)))
+    # whole songs hop less between lines, as another bird or an echo often sounds alongside; fast sweeps need to move freely
+    jump = (20 if whole else 2.5 if every else 6) * np.abs(np.subtract.outer(np.log2(pitches), np.log2(pitches)))
     best, back = score[0], np.zeros((len(score), len(pitches)), np.int16)
     for i in range(1, len(score)):
         options = best[:, None] - jump
@@ -228,7 +288,7 @@ def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: in
     tone = around(0, len(pitch), 1)
     loud = 10 * np.log10(np.convolve(tone, np.ones(3) / 3, "same") + 1e-13)
     peak = np.percentile(loud, 99)
-    on = (loud > peak - (30 if whole else 22)) & (tone > 0.2 * power[:, int(300 / width) :].sum(1))
+    on = (loud > peak - (30 if whole else 22)) & (tone > (0.1 if every else 0.2) * power[:, int(300 / width) :].sum(1))
     edges = np.flatnonzero(np.diff(np.r_[0, on.astype(np.int8), 0]))
     step = BIRD_HOP / BIRD_RATE
     runs: list[list[int]] = []
@@ -237,11 +297,13 @@ def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: in
             runs[-1][1] = b
         else:
             runs.append([a, b])
+    if every:
+        runs = [part for run in runs for part in pulses(loud, pitch, *run)]
     found = []
     for a, b in runs:
-        if (b - a) * step < shortest or loud[a:b].max() < peak - (26 if whole else 15):  # clicks and echoes
+        if (b - a) * step < shortest or loud[a:b].max() < peak - (26 if whole else 20 if every else 15):  # clicks and echoes
             continue
-        points = max(BIRD_POINTS, round((b - a) * step * DENSE)) if whole else BIRD_POINTS
+        points = max(BIRD_POINTS, round((b - a) * step * DENSE)) if whole else max(6, round((b - a) * step * DENSE)) if every else BIRD_POINTS
         x, rows = np.linspace(a, b - 1, points), np.arange(a, b)
         parts = [np.sum(around(a, b, k)) if pitch[a:b].mean() * k < BIRD_RATE / 2 else 0 for k in range(1, 9)]
         over = [round(float(10 * np.log10(p / max(parts) + 1e-6))) for p in parts]
@@ -285,17 +347,32 @@ def sections(found: list[dict]) -> list[dict]:
     return out
 
 
-def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int, ending: str, start: float, end: float, whole: bool = False) -> dict:
-    """The phrase between `start` and `end`, from its first note on. A `whole` one keeps each note where it was."""
+def motifs(found: list[dict]) -> list[dict]:
+    """Every note where it was, in groups that a short silence parts. Three overtones are all one hears of such high ones."""
+    groups: list[list[dict]] = []
+    end = -1.0
+    for note in found:
+        if note["at"] - end > SILENCE:
+            groups.append([])
+        # short ones would click if they began and ended at full loudness
+        level = [min(note["level"][0], -18), *note["level"][1:-1], min(note["level"][-1], -18)]
+        groups[-1].append({**note, "level": level, "overtones": note["overtones"][:3]})
+        end = max(end, note["at"] + note["seconds"])
+    return [{"at": g[0]["at"], "notes": [{**note, "at": round(note["at"] - g[0]["at"], 3)} for note in g]} for g in groups]
+
+
+def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int, ending: str, start: float, end: float, whole: bool = False, every: bool = False) -> dict:
+    """The phrase between `start` and `end`, from its first note on. A `whole` one keeps each note where it was, with finer
+    curves, `every` one keeps them too, in motifs."""
     early = max(0.0, start - 3)
     command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, number, ending))]
     raw = subprocess.run([*command, "-ac", "1", "-ar", str(BIRD_RATE), "-f", "f32le", "-"], capture_output=True, check=True)
-    found = notes(np.frombuffer(raw.stdout, np.float32), round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE), *setup, whole)
+    found = notes(np.frombuffer(raw.stdout, np.float32), round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE), *setup, whole, every)
     if not found:
         raise ValueError(f"no notes in {number} between {start} and {end} s")
     first = found[0]["at"]
     moved = [{**note, "at": round(note["at"] - first, 3)} for note in found]
-    parts = [{"at": 0, "notes": moved}] if whole else sections(moved)
+    parts = [{"at": 0, "notes": moved}] if whole else motifs(moved) if every else sections(moved)
     return {"seconds": round(max(n["at"] + n["seconds"] for n in found) - first, 3), "sections": parts}
 
 
@@ -409,7 +486,7 @@ if __name__ == "__main__":
     for kind, (setup, rows) in BIRDS.items():
         if only and kind not in only:
             continue
-        table[kind] = [phrase(folder, setup, *row, whole=kind in WHOLE) for row in rows]
+        table[kind] = [phrase(folder, setup, *row, whole=kind in WHOLE, every=kind in EVERY) for row in rows]
         for row, found in zip(rows, table[kind]):
             pitches = [n["pitch"][len(n["pitch"]) // 2] for s in found["sections"] for n in s["notes"]]
             print(f"{kind} {row[0]} {row[2]:6.2f} s {found['seconds']:.2f} s, {len(pitches)} notes: {pitches}, times {[s.get('times', 1) for s in found['sections']]}")

@@ -92,6 +92,7 @@ const HOMES = {
   raven: ["mountain", 10, 2], gulls: ["coast", 10, 6], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
   greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], oriole: ["pond", 7, 6],
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
+  nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
   deer: ["forest", 19, 10], seals: ["coast", 8],
 };
 /** The months of the other animals that keep to a season: red deer roar while they rut. */
@@ -132,6 +133,13 @@ const HABITS = {
     level: 0.25, often: 0.6, months: [[5, 7]], place: { coast: 1, pond: 0.8, mountain: 0.5, forest: 0.3 }, rain: 0.25, warm: [0.35, 0.55], wind: [0.6, 0.95],
     hours: (h) => above(h, 6, 7.5) * (1 - above(h, SUNSET, SUNSET + 0.5)) * Math.max(0.4, around(h, SUNSET - 1, 1.3)),
   },
+  nightingale: { // in thickets near water, through the night and most of all before sunrise; from late April on
+    level: 0.55, often: 0.7, months: [[4.6, 6]], place: { pond: 1, forest: 0.6 }, rain: 0.5,
+    hours: (h) => Math.max(above(h, SUNSET, SUNSET + 0.5), 1 - above(h, SUNRISE + 1, SUNRISE + 2.5), 0.15),
+  },
+  robin: { level: 0.35, often: 0.6, months: [[9, 6]], place: { forest: 1, pond: 0.5, mountain: 0.3 }, hours: daily(60, 0.4, 1, 35), rain: 0.6 },
+  wren: { level: 0.3, often: 0.55, months: [[9, 7]], place: { forest: 1, pond: 0.5, mountain: 0.3, coast: 0.2 }, hours: daily(35, 0.6, 0.5, 0), rain: 0.6 },
+  skylark: { level: 0.35, often: 0.75, months: [[2, 7]], place: { coast: 0.8, mountain: 0.7, pond: 0.5 }, hours: daily(50, 1, 0.6, 0), rain: 0.35, wind: [0.5, 0.9] },
   nightjar: {
     level: 0.4, often: 0.6, months: [[5, 8]], place: { forest: 1, mountain: 0.3, coast: 0.3 }, rain: 0.25, warm: [0.45, 0.65],
     hours: (h) => Math.max(above(h, SUNSET + 0.6, SUNSET + 1), 1 - above(h, SUNRISE - 0.8, SUNRISE - 0.4)),
@@ -227,7 +235,7 @@ function scene(w) {
     thunder: storming * (0.5 + 0.25 * w.storm), lightning: storming * (0.6 + 0.4 * w.storm), distance: w.distance,
     strikes: -1 + 2.8 * w.storm * (0.4 + 0.6 * close), power: 0.2 + 0.65 * w.storm, bangs: 0.5 * above(w.storm, 0.6, 1), // only a heavy storm bangs
     hoot: w.hoot, strength: 0.08 + 0.42 * wind, swing: w.swing, pace: -0.5 + 0.9 * wind, brightness: -0.45 + 0.35 * wind + w.tone, width: w.width,
-    lively: { blackbirds: fresh, thrush: fresh, greattit: mild, chaffinch: mild, chiffchaff: mild, swift: mild, nightjar: mild, crickets: mild, frogs: 0.7 + 0.5 * wet },
+    lively: { blackbirds: fresh, thrush: fresh, greattit: mild, chaffinch: mild, chiffchaff: mild, swift: mild, nightjar: mild, nightingale: mild, robin: mild, wren: mild, skylark: mild, crickets: mild, frogs: 0.7 + 0.5 * wet },
   };
 }
 
