@@ -575,15 +575,22 @@ const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swel
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 8.6, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 5.2,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
-  raven: -2, gulls: -2.5, toads: -8.2, cowbells: -7, bees: -21.5, whales: 3.5,
+  raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
 };
-/** Four cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the recordings. */
+/**
+ * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
+ * recordings. The first three are small and clatter.
+ */
 const BELLS = [
   [[490, -5, 0.2, 2], [295, -14, 0.1, 1], [1188, -14, 0.3, 3], [1249, -7, 0.14, 3], [2199, -9, 0.2, 4], [3460, -8, 0.12, 5], [5230, -21, 0.05, 6]],
   [[760, 0, 0.09, 2], [625, -14, 0.04, 1], [1484, -10, 0.07, 3], [1938, -5, 0.1, 3], [2857, -5, 0.14, 4], [3042, -9, 0.1, 4], [4762, -17, 0.05, 5]],
   [[1074, 0, 0.07, 2], [625, -14, 0.04, 1], [1966, -9, 0.17, 3], [2564, -5, 0.08, 3], [3486, -12, 0.11, 4], [3953, -17, 0.14, 5], [4992, -21, 0.05, 6]],
   [[450, 0, 0.24, 2], [595, -10, 0.1, 2], [1408, -7, 0.07, 3], [1951, -6, 0.09, 4], [2110, -12, 0.08, 4], [3222, -12, 0.13, 5], [3900, -19, 0.1, 6]],
+  // the largest, at 390 Hz, rings round and long. It is not quite even: its main pitch is there twice, a little apart, so that the tone sways.
+  [[390, 0, 0.24, 2], [397, -6, 0.2, 2], [593, -10, 0.12, 3], [995, -3, 0.18, 3], [1330, -7, 0.12, 4], [1853, -10, 0.12, 5], [2379, -14, 0.1, 5]],
 ];
+/** From this bell on they are large: their heavy clappers swing slowly, stay longer on the metal and click less. */
+const DEEP = 3;
 /** Where the rain lands: metres away over the ground and height. */
 const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
 const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
@@ -1271,11 +1278,13 @@ class Engine {
     animals.ravens = [{ ...spot(0.3, 70, 30), wait: 1.5 }, { ...spot(-0.7, 180, 50), wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.85, 1) }));
     animals.gulls = [{ ...spot(-0.4, 60, 15), wait: 2 }, { ...spot(0.6, 100, 25), wait: uniform(8, 30) }, { ...spot(0.1, 150, 30), wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.86, 1) }));
     animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
-    animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 40], [-0.2, 60]].map(([pan, far], n) => {
-      const bell = BELLS[n], size = uniform(0.95, 1.05); // every herd has its own bells: the shape shifts each pitch a little on its own
+    animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 20], [-0.2, 45], [0.4, 30]].map(([pan, far], n) => {
+      const deep = n >= DEEP, bell = BELLS[n];
+      // every herd has its own bells: the shape shifts each pitch a little on its own, less so on the large ones, whose tone would turn rough
+      const size = uniform(0.95, 1.05), uneven = deep ? 0.004 : 0.03;
       return {
-        ...spot(pan, far, 1.2), pitch: bell[0][0] * size, wait: uniform(0, 3), singing: uniform(20, 60),
-        bell: bell.map(([hz, level, fade, waves]) => ({ pitch: hz * size * uniform(0.97, 1.03), loud: 10 ** (level / 20), fade: fade * uniform(0.85, 1.15), waves, node: uniform(0, Math.PI) })),
+        ...spot(pan, far, 1.2), deep, pitch: bell[0][0] * size, wait: uniform(0, 3), singing: uniform(20, 60),
+        bell: bell.map(([hz, level, fade, waves]) => ({ pitch: hz * size * uniform(1 - uneven, 1 + uneven), loud: 10 ** (level / 20), fade: fade * uniform(0.85, 1.15), waves, node: uniform(0, Math.PI) })),
       };
     });
     animals.bee = { ...spot(0.3, 3, 0.8), pitch: logUniform([140, 165]), wait: 0.5 }; // `pitch`: its wingbeat in Hz
@@ -1293,13 +1302,16 @@ class Engine {
   /**
    * A new humpback song: themes in a fixed order, each a phrase of a few units that is sung again and again for `seconds`
    * and slowly changes on the way, by `bend` semitones and `grow` in length (Payne and McVay 1971; a song lasts 7 to 30
-   * minutes). Each theme leads with another kind of call, so all kinds come up.
+   * minutes). Each theme leads with another kind of call, so all kinds come up. Every other theme answers it with a wail,
+   * the long held tone, so that any stretch of the song has both those and the short, bending calls.
    */
   whaleSong() {
     const calls = this.measured.whale, kinds = Object.keys(calls).sort(() => Math.random() - 0.5);
-    const unit = (kind) => ({ kind, call: any(calls[kind]), stretch: uniform(1.1, 1.5), tune: uniform(-2, 2), gap: uniform(0.6, 2) });
+    // `gap`: the silence after it, longer after the long wail
+    const unit = (kind) => ({ kind, call: any(calls[kind]), stretch: uniform(1.1, 1.5), tune: uniform(-2, 2), gap: kind === "wail" ? uniform(1, 3.2) : uniform(0.6, 2) });
     return Array.from({ length: 7 + Math.floor(4 * Math.random()) }, (_, n) => {
-      const lead = kinds[n % kinds.length], other = unit(any(kinds.filter((k) => k !== lead))), units = [unit(lead)];
+      const lead = kinds[n % kinds.length], units = [unit(lead)];
+      const other = unit(n % 2 && lead !== "wail" ? "wail" : any(kinds.filter((k) => k !== lead)));
       // a few calls of the leading kind, then another kind once or twice, sometimes a third
       for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(unit(lead));
       for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(other);
@@ -1589,26 +1601,28 @@ class Engine {
     if (cowbells > AUDIBLE) {
       for (const cow of kind.cows) {
         if (!due("cowbells", cow, [30, 120], [5, 40])) continue;
-        // the clapper swings when the cow pulls at the grass, takes a step or shakes its head, and often bounces off
+        // the clapper swings when the cow pulls at the grass, takes a step or shakes its head, and often bounces off.
+        // That of a large bell seldom bounces or rubs.
+        const { deep } = cow;
         let at = 0.002, first;
         const clank = (strength) => {
           // it swings to and fro and lands somewhere near either end: where it hits decides which pitches ring, and a
           // hard hit is a short one, which rings the high pitches more. Sometimes it only rubs along and damps the bell.
-          const rub = Math.random() < 0.1, hit = rub ? 0.3 * strength : strength, angle = (Math.random() < 0.5 ? 0 : Math.PI) + 0.35 * gauss();
+          const rub = !deep && Math.random() < 0.1, hit = rub ? 0.3 * strength : strength, angle = (Math.random() < 0.5 ? 0 : Math.PI) + 0.35 * gauss();
           const modes = cow.bell.map(({ pitch, loud, fade, waves, node }) => [pitch, loud * (0.15 + 0.85 * Math.abs(Math.cos(waves * (angle - node)))) * hit ** (0.25 * Math.log2(pitch / cow.pitch)), rub ? 0.35 * fade : fade]);
-          return call("cowbells", cow, { wait: at, pitch: cow.pitch, strikes: [{ at: 0, loud: hit }], modes, loose: 0.004, attack: rub ? 0.006 : 0.0008, click: rub ? 0 : 0.2, loud: 1.1, wet: 0.6 }, Knocks);
+          return call("cowbells", cow, { wait: at, pitch: cow.pitch, strikes: [{ at: 0, loud: hit }], modes, loose: deep ? 0.001 : 0.004, attack: rub ? 0.006 : deep ? 0.002 : 0.0008, click: rub ? 0 : deep ? 0.08 : 0.2, loud: 1.1, wet: 0.6 }, Knocks);
         };
-        for (let n = 1 + Math.floor(6 * Math.random() ** 1.5); n > 0; n--) {
+        for (let n = 1 + Math.floor((deep ? 4 : 6) * Math.random() ** 1.5); n > 0; n--) {
           const strength = Math.exp(0.6 * clamp(gauss(), -2, 1)), struck = clank(strength);
           first ??= struck;
-          if (Math.random() < 0.25) {
+          if (Math.random() < (deep ? 0.1 : 0.25)) {
             at += uniform(0.06, 0.11);
             clank(strength * uniform(0.25, 0.6));
           }
-          at += logUniform([0.18, 0.6]);
+          at += logUniform(deep ? [0.45, 1.1] : [0.18, 0.6]);
         }
         tell(first, at);
-        cow.wait = at + logUniform([0.8, 7]);
+        cow.wait = at + logUniform(deep ? [1.5, 9] : [0.8, 7]);
       }
     }
     if (bees > AUDIBLE && due("bees", kind.bee)) {
@@ -1619,7 +1633,7 @@ class Engine {
     }
     if (whales > AUDIBLE) {
       // recordings don't tell how loud one kind is next to another; these even them out, and keep the deep grunts from booming
-      const louder = { grunt: 1.2, moan: 1.5, whoop: 1.6, glide: 1.4, cry: 1.6 };
+      const louder = { grunt: 1.2, moan: 1.5, whoop: 1.6, glide: 1.4, cry: 1.6, wail: 1.4 };
       for (const whale of kind.whales) {
         whale.left -= dt;
         whale.dive -= dt;

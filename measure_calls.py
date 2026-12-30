@@ -64,6 +64,8 @@ WHALES: dict[str, list[tuple[str, float, float, int, int, int]]] = {
         ("listeningtowhales/326532", 159.45, 160.3, 450, 800, 1024),
     ],
 }
+# One more kind: wails, long held tones with a quick rise and a fall, picked automatically like the calls in SOURCES.
+WAILS = ("listeningtowhales/321497", 90, 900, 0.5, 4.0, 14, WHALE_OVERTONES, (120, 277), 18)
 
 
 def audio(folder: pathlib.Path, source: str, part: tuple[float, float]) -> np.ndarray:
@@ -132,9 +134,12 @@ def picked(folder: pathlib.Path, source: str, start: float, end: float, low: flo
     inside = loud[first : first + round((end - start) * RATE / HOP)]
     heard = first + np.flatnonzero(inside > inside.max() - 18)
     call = curves(pitch, tone, loud, int(heard[0]), int(heard[-1]), WHALE_POINTS)
-    # overtones 40 dB under the strongest can't be heard, and each costs the page time
-    last = max(n for n, db in enumerate(call["overtones"]) if db > -40)
-    return {"at": round(start - 3 + heard[0] * HOP / RATE, 2), **call, "overtones": call["overtones"][: last + 1]}
+    return {"at": round(start - 3 + heard[0] * HOP / RATE, 2), **call, "overtones": audible(call["overtones"])}
+
+
+def audible(overtones: list[int]) -> list[int]:
+    """Without the last ones 40 dB under the strongest: they can't be heard, and each costs the page time."""
+    return overtones[: max(n for n, db in enumerate(overtones) if db > -40) + 1]
 
 
 def calls(sound: np.ndarray, low: float, high: float, shortest: float, longest: float, count: int, overtones: int, depth: float) -> list[dict]:
@@ -170,6 +175,8 @@ if __name__ == "__main__":
             print(f"  {c['at']:6.2f} s {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}  {c['loud']} dB")
     if not only or "whale" in only:
         table["whale"] = {kind: [picked(folder, *row) for row in rows] for kind, rows in WHALES.items()}
+        source, low, high, shortest, longest, count, overtones, part, depth = WAILS
+        table["whale"]["wail"] = [c | {"overtones": audible(c["overtones"])} for c in calls(audio(folder, source, part), low, high, shortest, longest, count, overtones, depth)]
         for kind, found in table["whale"].items():
             for c in found:
                 print(f"{kind} {c['at']:7.2f} s {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}")
