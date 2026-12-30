@@ -16,7 +16,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Wind** has a speed in metres per second, with gusts like the ones measured over open land. Grass, needles and twigs hum in it, and the faster it blows, the higher they hum. Gaps in the rock have a tone of their own, which jumps when the wind gets stronger.
 
-**Waves** come in all sizes, and big ones often follow each other. Height, length and the slope of the beach decide whether a wave spills softly or crashes down, how much air it traps and how the water runs back.
+**Waves** come in groups, a few bigger ones and then smaller ones again. Each one swells, crashes and runs back, while the foam bursts and gurgles between the stones.
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
@@ -116,7 +116,6 @@ The recordings below belong to the people who made them, and some may only be us
 The physics behind the sounds:
 
 - **Wind:** gusts after [Kaimal and others (1972)](https://doi.org/10.1002/qj.49709841707), wind noise at the ears after [van den Berg (2006)](https://pure.rug.nl/ws/portalfiles/portal/14548137/17_thesis.pdf), tones of gaps after [Rossiter](https://cwrowley.princeton.edu/papers/RowleyARFM2006.pdf)
-- **Waves:** how they break after [Battjes (1974)](https://doi.org/10.9753/icce.v14.26), the air they trap after [Loewen and Melville (1994)](https://airsea.ucsd.edu/wp-content/uploads/sites/10/2019/06/1994_LOEWEN_MELVILLE-JOURNAL_OF_THE_ACOUSTICAL_SOCIETY_OF_AMERICA_vol_95.pdf), bubble sizes after [Deane and Stokes (2002)](https://www.nature.com/articles/nature00967)
 - **Rain:** drop sizes after Marshall and Palmer (1948), their speed after Atlas and others (1973), bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
