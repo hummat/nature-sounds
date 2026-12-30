@@ -20,7 +20,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
-**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Songbirds have rules of their own: a great tit repeats one song several times and then picks another, while a song thrush sings each phrase two or three times and rarely comes back to it. Some animals are lower than in reality, since high sounds get annoying quickly.
+**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Songbirds have rules of their own: a great tit repeats one song several times and then picks another, while a song thrush sings each phrase two or three times and rarely comes back to it. The roar of a stag rings in a calculated throat. Some animals are lower than in reality, since high sounds get annoying quickly.
 
 **Thunder** starts with a random, crooked bolt of lightning. Every piece of it sends out a short shock wave, and the nearest ones reach you first. Many at once make the crack; stragglers and echoes make it roll for another 20 seconds. The more energy the lightning has, the louder and deeper it gets. "Loud bangs" adds a very strong strike close by every now and then. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
 
@@ -74,7 +74,7 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | `sw.js` | offline use |
 | `manifest.webmanifest`, `icon.svg`, `icon-*.png` | name and icon of the installed app; the PNGs are drawn from `icon.svg` without its round corners |
 | `analyse.py` | recreates wind, waves and rain in `model.json` from a folder of recordings named `<freesound id>.mp3` |
-| `measure_calls.py` | downloads recordings of birds, toads and whales and updates the measured calls in `model.json` |
+| `measure_calls.py` | downloads recordings of birds, toads, whales, deer and seals and updates the measured calls in `model.json` |
 | `measure_animals.py` | downloads recordings of most other animals and prints pitch, length and rhythm of their calls |
 | `measure_rain.py` | does the same for single drops on leaves, tents, roofs and metal |
 | `compare/` | compares every sound with real recordings, see [below](#comparing-with-real-recordings) |
@@ -128,9 +128,10 @@ The physics behind the sounds:
 
 - **Wind:** gusts after [Kaimal and others (1972)](https://doi.org/10.1002/qj.49709841707), wind noise at the ears after [van den Berg (2006)](https://pure.rug.nl/ws/portalfiles/portal/14548137/17_thesis.pdf), tones of gaps after [Rossiter](https://cwrowley.princeton.edu/papers/RowleyARFM2006.pdf)
 - **Rain:** drop sizes after Marshall and Palmer (1948), their speed after Atlas and others (1973), bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
+- **Red deer:** the resonances of the throat, which gets longer while the stag roars, after [Fitch and Reby (2001)](https://doi.org/10.1098/rspb.2001.1704)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-There are 231 recordings, from [Freesound](https://freesound.org) and, for some birds, [iNaturalist](https://www.inaturalist.org):
+There are 243 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>
@@ -159,6 +160,8 @@ There are 231 recordings, from [Freesound](https://freesound.org) and, for some 
 - **Loon:** [432603](https://freesound.org/people/nicStage/sounds/432603/), [432604](https://freesound.org/people/nicStage/sounds/432604/) and [432605](https://freesound.org/people/nicStage/sounds/432605/) by nicStage, [120325](https://freesound.org/people/laurent/sounds/120325/) by laurent
 - **Tawny owl:** [202917](https://freesound.org/people/sean.townsend/sounds/202917/) by sean.townsend, [745208](https://freesound.org/people/Patrick_Corra/sounds/745208/) by Patrick_Corra, [59517](https://freesound.org/people/Sparrer/sounds/59517/) by Sparrer, [116663](https://freesound.org/people/Benboncan/sounds/116663/) by Benboncan
 - **Wolves:** [500646](https://freesound.org/people/betchkal/sounds/500646/) by betchkal, [762242](https://freesound.org/people/Sacha.Julien/sounds/762242/) by Sacha.Julien, [253087](https://freesound.org/people/YleArkisto/sounds/253087/) by YleArkisto, [143568](https://freesound.org/people/ondrosik/sounds/143568/) by ondrosik, [158780](https://freesound.org/people/Paresh/sounds/158780/) by Paresh
+- **Red deer:** [757773](https://freesound.org/people/naturenotesuk/sounds/757773/) by naturenotesuk, [776204](https://freesound.org/people/Robert.Crosley/sounds/776204/) by Robert.Crosley, [104609](https://freesound.org/people/dobroide/sounds/104609/) and [104656](https://freesound.org/people/dobroide/sounds/104656/) by dobroide, [826421](https://freesound.org/people/Sadiquecat/sounds/826421/) by Sadiquecat
+- **Grey seals:** [740052](https://freesound.org/people/naturenotesuk/sounds/740052/) by naturenotesuk, [862151](https://freesound.org/people/Sandy-Ogilvie/sounds/862151/) by Sandy-Ogilvie, [638047](https://freesound.org/people/macpanda/sounds/638047/) by macpanda
 
 From iNaturalist:
 
@@ -171,5 +174,7 @@ From iNaturalist:
 - **Cranes:** [1839463](https://www.inaturalist.org/observations/347245636) by andrejus, [215734](https://www.inaturalist.org/observations/78031894) by radoslawpuchalka, [2218141](https://www.inaturalist.org/observations/412559670) by theworldofpaolo, [1842258](https://www.inaturalist.org/observations/347594116) by spiphany, [2202031](https://www.inaturalist.org/observations/409427806) by o-12, [1307958](https://www.inaturalist.org/observations/261832242) by donalddavesne
 - **Curlew:** [1698326](https://www.inaturalist.org/observations/327364884) by yvesbas, [189333](https://www.inaturalist.org/observations/74245668) and [752780](https://www.inaturalist.org/observations/169727548) by christoph_moning, [1731737](https://www.inaturalist.org/observations/333314789) by u101125, [1672835](https://www.inaturalist.org/observations/322035226) by doviende, [2167346](https://www.inaturalist.org/observations/402270845) by hamsambly
 - **Nightjar:** [721971](https://www.inaturalist.org/observations/165042611) by olliedavis, [195378](https://www.inaturalist.org/observations/75256106) by genghisattenborough, [476331](https://www.inaturalist.org/observations/122464223) by beetle23, [1508965](https://www.inaturalist.org/observations/287391472) by vasquez, [2042059](https://www.inaturalist.org/observations/375181997) by fredeenrich, [574364](https://www.inaturalist.org/observations/144676229) by a_emmerson
+- **Red deer:** [548017](https://www.inaturalist.org/observations/138361274) by andrew_skotnicki, [1645759](https://www.inaturalist.org/observations/316061376) by jo-s, [1202696](https://www.inaturalist.org/observations/242145891) by ddutrey
+- **Grey seals:** [1285833](https://www.inaturalist.org/observations/258494470) and [1285834](https://www.inaturalist.org/observations/258494470) by valentinmoser, [2151576](https://www.inaturalist.org/observations/398513890) by scaup, [1200282](https://www.inaturalist.org/observations/241559793) by dhgadd, [2112017](https://www.inaturalist.org/observations/376463207) by gussoni
 
 </details>

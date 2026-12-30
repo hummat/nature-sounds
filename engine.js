@@ -552,13 +552,14 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "swift", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "swift", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2, chaffinch: -2, thrush: -2.5, chiffchaff: -1, oriole: 5.5, swift: -3.5, crane: 7, curlew: -1.5, nightjar: -4.5,
+  deer: 1, seals: 5,
 };
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
@@ -795,6 +796,42 @@ class Passing extends Call {
     const alive = super.play(block, rate);
     this.place = this.at(this.age / rate);
     return alive;
+  }
+}
+
+/** Overtones of a roar. */
+const ROAR = 20;
+
+/**
+ * The roar of a red deer stag. His vocal folds give a buzz rich in overtones, which rings in throat and mouth, a tube
+ * closed at one end that resonates at (k + 1/2) times a spacing. While he roars, the stag pulls his larynx down towards
+ * the breastbone (Fitch and Reby 2001), so the tube grows and the resonances sink from `tract[0]` to `tract[1]` Hz apart.
+ * `tilt` in dB per octave is how the buzz fades towards high pitches (a mouth is a poor loudspeaker for wavelengths much
+ * longer than itself, so the low ones fade too), `damp` how flat the resonances are, `chaos`
+ * [amount, moment, width] a stretch where the folds no longer swing evenly and the voice turns rough.
+ */
+class Roar extends Call {
+  constructor({ tract, tilt, damp, chaos, through = () => 1, ...options }) {
+    super({ ...options, through, call: { ...options.call, overtones: new Array(ROAR).fill(0) } });
+    const source = Float64Array.from({ length: ROAR }, (_, n) => (n + 1) ** (-tilt / 6.02));
+    Object.assign(this, { tract, damp, chaos, source, through, smooth: this.rough[0], rough: [...this.rough] });
+  }
+  play(block, rate) {
+    const { tract, damp, chaos, source, partials, through, pitch, last } = this;
+    const u = Math.min(1, this.age / rate / this.length), at = u * last, k = Math.min(last - 1, Math.floor(at));
+    const main = 2 ** (pitch[k] + (pitch[k + 1] - pitch[k]) * (at - k));
+    // the larynx is down after about a third of a second, and comes up again as the roar ends
+    const down = Math.exp((-u * this.length) / 0.35) + Math.max(0, u - 0.85) * 2, spacing = tract[1] + (tract[0] - tract[1]) * down;
+    let power = 0;
+    for (let n = 0; n < ROAR; n++) {
+      const f = main * (n + 1), open = sine(f / (2 * spacing) + 0.25), flat = damp * (1 + f / 1500);
+      partials[n] = (source[n] * f * f) / ((f * f + 330 * 330) * Math.sqrt(open * open + flat * flat));
+      power += partials[n] ** 2;
+    }
+    const even = 1.6 / Math.sqrt(power) / through(main);
+    for (let n = 0; n < ROAR; n++) partials[n] *= even * through(main * (n + 1));
+    this.rough[0] = this.smooth + chaos[0] * Math.exp(-(((u - chaos[1]) / chaos[2]) ** 2));
+    return super.play(block, rate);
   }
 }
 
@@ -1367,6 +1404,78 @@ class Engine {
     animals.loons = [{ ...spot(-0.25, 60), wait: 2 }, { ...spot(0.7, 180), wait: uniform(20, 50) }].map((bird) => ({ ...bird, pitch: uniform(0.93, 1.04) })); // on the lake
     animals.owls = [{ ...spot(0.4, 40, 10), pitch: uniform(0.96, 1.04), wait: 2 }, { ...spot(-0.8, 120, 12), pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
     this.setupBirds(animals);
+    this.setupRut(animals);
+    this.setupHaulout(animals);
+  }
+
+  /** Stags far off among the trees. `pitch` is a factor on the recorded roars, `spacing` of the resonances in Hz: a large stag has both low. */
+  setupRut(animals) {
+    const stags = [[-0.5, 200, 10, 0.74, 255], [0.65, 420, 30, 0.83, 275], [0.15, 750, 70, 0.66, 235]]
+      .map(([pan, far, z, pitch, spacing]) => ({ ...spot(pan, far, z), pitch: pitch * uniform(0.97, 1.03), spacing: spacing * uniform(0.97, 1.03) }));
+    animals.deer = { wait: uniform(1, 4), turn: 0, stags };
+  }
+
+  /**
+   * One stag roars a bout: a few roars, the first one long, the rest shorter, now and then with grunts at the end. Often
+   * another one answers; after that all are quiet for a while.
+   */
+  rut(kind, { call, tell, due }) {
+    const herd = kind.deer;
+    if (!due("deer", herd)) return;
+    const stag = herd.stags[herd.turn], roars = this.measured.roar;
+    let at = 0.002, first;
+    const roar = (measured, seconds, loud, rough) => {
+      // no lower than the deepest recorded stag
+      const shift = Math.max(stag.pitch * uniform(0.94, 1.06), 100 / middlePitch(measured));
+      const voice = call("deer", stag, {
+        wait: at, call: measured, stretch: seconds / measured.seconds, shift, pitch: middlePitch(measured) * shift,
+        tract: [stag.spacing * uniform(1.25, 1.45), stag.spacing * uniform(0.95, 1.05)], tilt: uniform(2, 4), damp: uniform(0.2, 0.3),
+        chaos: [rough, uniform(0.2, 0.75), uniform(0.08, 0.25)], rough: [uniform(0.03, 0.07), 45], growl: [uniform(0.08, 0.2), uniform(25, 45)],
+        air: [0.06, 350, 800], loud, water: true, wet: 0.55,
+      }, Roar);
+      first ??= voice;
+      at += seconds + uniform(0.25, 0.9);
+    };
+    const count = 1 + Math.floor(4 * Math.random() ** 1.3);
+    let previous;
+    for (let n = 0; n < count; n++) {
+      let measured;
+      do measured = any(roars); while (measured === previous || (!n && measured.seconds < 1.3));
+      previous = measured;
+      roar(measured, n ? clamp(measured.seconds * uniform(0.5, 0.85), 0.7, 2.2) : clamp(measured.seconds * uniform(0.95, 1.3), 1.6, 3.6),
+        1.5 * (n ? uniform(0.55, 0.85) : uniform(0.9, 1.1)), Math.random() < 0.4 ? uniform(0.15, 0.45) : 0);
+    }
+    if (Math.random() < 0.3) {
+      for (let n = 1 + Math.floor(3 * Math.random()); n > 0; n--) roar(any(roars), uniform(0.25, 0.45), uniform(0.4, 0.7), uniform(0.2, 0.45));
+    }
+    tell(first, at);
+    herd.turn = (herd.turn + 1 + Math.floor((herd.stags.length - 1) * Math.random())) % herd.stags.length;
+    herd.wait = at + (Math.random() < 0.55 ? uniform(0.3, 6) : logUniform([18, 70]));
+  }
+
+  /** Grey seals of different size hauled out on a bank off to both sides; `pitch` is a factor on the recorded moans. */
+  setupHaulout(animals) {
+    const seals = [[-0.75, 70, 0.86], [-0.5, 95, 0.72], [-0.62, 130, 1.02], [0.35, 160, 0.8], [0.55, 110, 0.94]]
+      .map(([pan, far, pitch]) => ({ ...spot(pan, far), pitch: pitch * uniform(0.97, 1.03) }));
+    animals.seals = { wait: uniform(0.5, 3), singing: uniform(40, 100), last: 0, seals };
+  }
+
+  /** One seal moans, then another; often one takes it up before the last has finished. Now and then they all doze. */
+  haulout(kind, { voice, tell, due }) {
+    const bank = kind.seals;
+    if (!due("seals", bank, [40, 150], [12, 50])) return;
+    let next = Math.floor((bank.seals.length - 1) * Math.random());
+    if (next >= bank.last) next++;
+    bank.last = next;
+    let call;
+    do call = any(this.measured.seal); while (call === bank.call);
+    bank.call = call;
+    const moan = voice("seals", bank.seals[next], call, {
+      wait: 0.002, stretch: uniform(0.85, 1.15), loud: uniform(0.6, 1.1), rough: [0.1, 70], growl: [uniform(0.1, 0.3), uniform(4, 9)], air: [0.08, 300, 600],
+      fade: 0.15, water: true, wet: 0.3,
+    });
+    tell(moan, moan.note.length);
+    bank.wait = Math.random() < 0.4 ? moan.note.length * uniform(0.35, 0.9) : moan.note.length + logUniform([1, 12]);
   }
 
   /** One row of state per bird of BIRDS: the whole species waits on one clock, so that its birds take turns. */
@@ -1744,6 +1853,8 @@ class Engine {
       return animal.wait <= 0;
     };
     this.birdsong(kind, { call, tell, due, dt });
+    if (this.volume.deer > AUDIBLE) this.rut(kind, { call, tell, due });
+    if (this.volume.seals > AUDIBLE) this.haulout(kind, { voice, tell, due });
     if (crickets > AUDIBLE) {
       for (const c of kind.crickets) {
         if (!due("crickets", c, [15, 90], [4, 45])) continue;
@@ -2812,7 +2923,7 @@ class Engine {
     put("breakers", spot(0, BEACH));
     for (const [layer, [far, z]] of Object.entries(FALLS)) put(layer, ...rain.sides.map(([pan]) => spot(pan, far, z)));
     put("thunder", storm.place);
-    for (const [layer, list] of [["blackbirds", animals.blackbirds], ["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["bees", [animals.bee]], ["whales", animals.whales]]) put(layer, ...list);
+    for (const [layer, list] of [["blackbirds", animals.blackbirds], ["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["bees", [animals.bee]], ["whales", animals.whales], ["deer", animals.deer.stags], ["seals", animals.seals.seals]]) put(layer, ...list);
     for (const name of Object.keys(BIRDS)) if (name !== "crane" || animals.crane.flight) put(name, ...animals[name].birds);
     return out;
   }
