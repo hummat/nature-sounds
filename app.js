@@ -40,7 +40,6 @@ for (const name of LAYERS) live[name] = $(name).previousElementSibling;
 const groupOf = (name) => $(name).closest("section").id.slice(6);
 const mixing = $("mix").elements; // the settings of random mixes
 const { ears } = controls.elements; // loudspeakers or headphones: belongs to the device, so no mix or preset touches it
-$("volume").closest(".row").after($("listening"));
 try { ears.value = localStorage.getItem("ears") ?? "1"; } catch { /* blocked: it just isn't remembered */ }
 const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
   const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
@@ -271,7 +270,8 @@ const presets = Object.entries(PRESETS).map(([name, values]) => {
   $("presets").append(button);
   return { button, picture, values };
 });
-const mark = (chosen) => { for (const { button } of presets) button.ariaPressed = button === chosen; };
+let own = false; // is this a mix of one's own?
+const mark = (chosen) => { own = !chosen; for (const { button } of presets) button.ariaPressed = button === chosen; };
 
 // ---- landscape ----
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -393,7 +393,12 @@ for (const place of [$("scene"), document.querySelector(".hero")]) place.addEven
 $("random").addEventListener("click", () => { mark(); return playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 }); });
 for (const button of controls.querySelectorAll("h2 button")) button.addEventListener("click", () => { const section = button.closest("section"); turn(section, section.classList.contains("off")); apply(); });
 $("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
-$("rules").addEventListener("click", () => $("mix").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+// down to the settings, and back up from there
+$("rules").addEventListener("click", () => {
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", { top } = $("mix").getBoundingClientRect();
+  if (top < 0.65 * innerHeight && Math.abs(top - $("bar").getBoundingClientRect().bottom) < 40) scrollTo({ top: 0, behavior });
+  else $("mix").scrollIntoView({ behavior });
+});
 $("mix").addEventListener("input", () => { path = undefined; if (mixing.auto.value !== "off") mark(); apply(); });
 $("mix").addEventListener("submit", (e) => e.preventDefault());
 $("timer").addEventListener("change", setTimer);
@@ -454,6 +459,13 @@ $("take").addEventListener("play", () => { if (playing) stop(); });
 $("repeat").addEventListener("change", (e) => { $("take").loop = e.target.checked; });
 if (WEB) {
   navigator.serviceWorker?.register("sw.js");
+  // An installed app can stay open for days. Whoever comes back to it gets the newest version, unless that would stop the sound or lose a mix.
+  document.addEventListener("visibilitychange", async () => {
+    const idle = () => !document.hidden && !playing && !worker && !own;
+    if (!idle()) return;
+    const page = await fetch("./", { method: "HEAD", cache: "no-cache" }).catch(() => undefined);
+    if (page?.ok && Date.parse(page.headers.get("last-modified")) > Date.parse(document.lastModified) && idle()) location.reload();
+  });
   caches.open(STORE).then((store) => store.match("recording")).then(async (saved) => {
     if (saved) showRecording(await saved.blob(), saved.headers.get("x-minutes"));
   });
