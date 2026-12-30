@@ -16,7 +16,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Wind** has a speed in metres per second, with gusts like the ones measured over open land. Grass, needles and twigs hum in it, and the faster it blows, the higher they hum. Gaps in the rock have a tone of their own, which jumps when the wind gets stronger.
 
-**Waves** come in groups, a few bigger ones and then smaller ones again. Each one swells, crashes and runs back, while the foam bursts and gurgles between the stones. Farther along the beach, other waves break at their own times, so the sea never falls quiet in between.
+**Waves** come in groups, a few bigger ones and then smaller ones again, but never on a beat: how high they are and how long the next one takes varies as at sea. Each one swells, crashes and runs back, while the foam bursts and gurgles between the stones. Farther along the beach, other waves break at their own times, so the sea never falls quiet in between.
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
@@ -139,7 +139,8 @@ The app wears one of the heads in `heads.json` (`EAR` in `engine.js` chooses it)
 The physics behind the sounds:
 
 - **Wind:** gusts after [Kaimal and others (1972)](https://doi.org/10.1002/qj.49709841707), wind noise at the ears after [van den Berg (2006)](https://pure.rug.nl/ws/portalfiles/portal/14548137/17_thesis.pdf), tones of gaps after [Rossiter](https://cwrowley.princeton.edu/papers/RowleyARFM2006.pdf)
-- **Brook:** bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
+- **Waves:** their heights after [Longuet-Higgins (1952)](https://elischolar.library.yale.edu/journal_of_marine_research/774/)
+- **Brook:** bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf), but gliding as little as in recordings
 - **Campfire:** a low roar of the flame with crackles on top, an idea from [Chadwick and James (2011)](https://www.cs.cornell.edu/projects/Sound/fire/)
 - **Rain:** drop sizes after Marshall and Palmer (1948), their speed after Atlas and others (1973), bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
 - **Red deer:** the resonances of the throat, which gets longer while the stag roars, after [Fitch and Reby (2001)](https://doi.org/10.1098/rspb.2001.1704)
@@ -149,7 +150,7 @@ The physics behind the sounds:
 - **Skylark:** a song flight of several minutes without a break after [Briefer and others (2008)](https://doi.org/10.1242/jeb.013359)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-There are 279 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
+There are 276 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>

@@ -373,8 +373,12 @@ class Gusts {
 const EDDIES = [[0.15, 0.28], [1, 0.57], [7, 0.77]]; // memory in heights over speed, share
 /** Mean wind in m/s by the level of the tide (0 to 1): from a gentle breeze to a near gale. */
 const meanWind = (level) => 4 + 10 * level;
-/** Where the wind is heard: height of the eddies in m, turbulence intensity (spread of the speed over its mean, about 1 / ln(height / roughness)). */
-const GRASS = [1.6, 0.2], CREST = [5, 0.15], CROWNS = [10, 0.3];
+/**
+ * Where the wind is heard: height of the eddies in m, turbulence intensity (spread of the speed over its mean). At one point
+ * it would be about 1 / ln(height / roughness), 0.2 over grass and 0.3 in the trees. But a gust reaches a whole meadow or
+ * wood bit by bit, and in recordings the wind swells and ebbs far less than that.
+ */
+const GRASS = [1.6, 0.12], CREST = [5, 0.15], CROWNS = [10, 0.18];
 
 /** Band fluctuations with the measured strength per speed, in dB. */
 class Flutter {
@@ -418,10 +422,10 @@ const unit = (grain) => {
 
 /**
  * Different versions of a short sound. They're made one by one while they are needed, so that playing can start at once.
- * Those whose pitches one would come to know are replaced now and then, with the chance `renew` whenever one could be.
+ * Later they are replaced one by one, with the chance `renew` whenever one could be, so that none is heard again and again.
  */
 class Bank {
-  constructor(make, count = 150, renew = 0) { Object.assign(this, { make, count, renew, grains: [], shape: undefined, shaped: 0 }); }
+  constructor(make, count = 150, renew = 0.02) { Object.assign(this, { make, count, renew, grains: [], shape: undefined, shaped: 0 }); }
   /** Add one version: often while there are only a few, then over several seconds. Tells whether it did. */
   grow() {
     const { length } = this.grains, full = length >= this.count, due = length < 6 || Math.random() < (full ? this.renew : 0.2);
@@ -624,7 +628,7 @@ function crackle(rate, { low, high, burst, modes = 0, from, to, ring, body }) {
 
 /** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, blur into the splashing. */
 const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
-const SPLASH = 0.004; // how loud the splashing between the bubbles is
+const SPLASH = 0.01; // how loud the splashing between the bubbles is
 /** Where the water of the brook gurgles: pan and metres away. */
 const BROOK = [[-0.75, 9], [-0.3, 4.5], [0.2, 4], [0.7, 7]];
 const HEARTH = [0.3, 2.5, 0.3]; // the campfire: pan, metres away, height
@@ -807,12 +811,12 @@ class Strike {
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
+  original: -6, open: -3, mountain: -7, forest: -3, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 6, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1, seals: 5,
-  brook: 2, campfire: 15.5,
+  brook: 2.8, campfire: 15.5,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -1854,16 +1858,16 @@ class Engine {
       const power = 2e-5 * rushing ** 2 * Math.exp(0.3 * shimmer.next()) * (from.gain / home.gain) ** 2;
       this.paint((x) => between(x, Math.log(250), Math.log(1000), 2), power, from, true);
     });
-    const splash = [0, 0]; // where the bubbles crowd, the water splashes with them, left and right
+    const splash = [0, 0]; // the water splashes evenly wherever it bubbles, left and right
     for (const place of kind.places) {
       // how busy the water is here: it swells over seconds and flickers within them
-      const slow = place.slow.next(), quick = place.quick.next(), busy = Math.exp(clamp(0.6 * slow + 0.8 * quick, -2, 1.3));
+      const slow = place.slow.next(), quick = place.quick.next(), busy = Math.exp(clamp(0.2 * slow + 0.3 * quick, -1, 0.6));
       const now = this.at(place), flat = Math.hypot(now.x, now.y);
       // so many bubbles that none stands alone
       const rate = (60 + 180 * size) * busy, gain = 0.02 * level * place.gain * (now === place ? 1 : spread(flat) / spread(Math.hypot(place.x, place.y)));
       const from = { pan: now.x / flat, az: Math.atan2(now.x, now.y), el: Math.atan2(now.z - HEAD, flat) };
       const middle = Math.log(place.radius * (0.8 + 0.6 * size) * Math.exp(0.15 * slow));
-      splash[from.pan < 0 ? 0 : 1] += (gain * busy) ** 2;
+      splash[from.pan < 0 ? 0 : 1] += gain ** 2;
       let sum = 0;
       const shares = BUBBLES.map(([lo, hi]) => {
         const share = Math.exp(-0.5 * ((Math.log(lo * hi) / 2 - middle) / 0.4) ** 2);
@@ -2024,6 +2028,7 @@ class Engine {
     rain.tide = new Tide(...slow);
     rain.local = new Tide(...showers);
     rain.sides = [[-0.6, new Smooth(4, this.dt)], [0.6, new Smooth(4, this.dt)]];
+    rain.lean = [new Smooth(3, this.dt), new Smooth(20, this.dt)];
     // drops of each size on each thing, duller and brighter ones for the brightness setting
     rain.hit = Object.fromEntries(Object.entries(HIT).map(([name, on]) => [name, [0.75, 1.5].map((tone) => DROPS.map((d) => new Bank(struck(this.rate, on, d, tone), 30, on.renew)))]));
     // the faint ones further off are cut short: they come by the hundred, and their tails are lost among one another
@@ -3426,9 +3431,10 @@ class Engine {
     if (kind.wait <= 0) {
       const size = clamp(0.9 + 0.12 * group, 0.65, 1.1);
       const start = uniform(-0.8, 0.8);
-      // a steady beat with small deviations
-      kind.wait = clamp(1 + 0.08 * kind.beat + 0.07 * gauss(), 0.75, 1.3);
-      const height = (0.5 + 0.5 * tide) * uniform(0.7, 1) * size;
+      // on real beaches waves come far less regularly than one remembers
+      kind.wait = clamp(Math.exp(0.45 * gauss() + 0.1 * kind.beat - 0.1), 0.4, 2.6);
+      // the heights of sea waves follow Rayleigh's distribution (Longuet-Higgins 1952), up to what the shallow water lets through
+      const height = (0.5 + 0.5 * tide) * clamp(0.8 * Math.sqrt(-Math.log(1 - Math.random())), 0.3, 1.2) * size;
       // The crest closes over its tube of air piece by piece: when (s after it tips over), the pitch at which each plume of air
       // rings (lower from a bigger wave) and how strongly.
       const thuds = [[0.15, 1], [uniform(0.35, 0.9), uniform(0.4, 0.9)], [uniform(1, 1.8), uniform(0.25, 0.7)]]
@@ -3437,7 +3443,7 @@ class Engine {
       kind.breakers.push({
         bearing: kind.bearing,
         soft: Math.random() * (swell + breakers) < swell,
-        age: 0, up: uniform(1.4, 2), crash: logUniform([0.25, 0.7]), down: logUniform([0.45, 0.9]), foam: logUniform([0.9, 1.9]),
+        age: 0, up: uniform(1, 3), crash: logUniform([0.2, 1.2]), down: logUniform([0.4, 2.2]), foam: logUniform([0.7, 3.5]),
         height, thuds, pan: start, travel: uniform(-0.12, 0.12), run: uniform(2, 3.2) * Math.sqrt(height), // s for the broken water to cross the surf zone
         drain: logUniform([2.2, 3.5]), // s: the foam sinks into the sand and between the stones long after it stops bursting
         tilt: uniform(-3, 1), wash: uniform(-10, -5), flutter: new Flutter(kind.quick, this.dt),
@@ -3588,10 +3594,11 @@ class Engine {
     };
     /** Drops of one size from a bank for dull and one for bright settings. */
     const both = ([dull, clear], rate, loudness, layer) => {
-      const from = { pan: 0, width: 0.95, ...where(layer) };
-      this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), from, 0.5, 0.05);
-      this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), from, 0.5, 0.05);
+      const from = { pan: 0, width: 0.95, ...where(layer) }, variety = layer === "drops" ? 0.9 : 0.5; // close by on soft ground, no two are alike
+      this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), from, variety, 0.05);
+      this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), from, variety, 0.05);
     };
+    const lean = 0.08 * kind.lean[0].next() + 0.1 * kind.lean[1].next(); // rain gets a little duller and brighter all the time
     /**
      * The drops on `area` m² of `on`, which are near enough to be heard one by one. `most` caps how many of each size are
      * made per second; the energy of the rest is shared among those.
@@ -3604,7 +3611,7 @@ class Engine {
     /** Noise of countless drops from both sides, `power` of it, between the pitches as `shaped`. */
     const beside = (layer, shaped, power, uneven, air) => {
       const { el, around, high } = where(layer), above = high === el ? undefined : turnAt(0, high);
-      for (const [pan, shimmer] of kind.sides) this.paint(shaped, power * Math.exp(uneven * shimmer.next()), { pan, turn: turnAt(Math.asin(pan), el), around, above }, true, false, air);
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => shaped(x) * Math.exp(lean * (x - Math.log(700))), power * Math.exp(uneven * shimmer.next()), { pan, turn: turnAt(Math.asin(pan), el), around, above }, true, false, air);
     };
     /** Countless drops further off as noise between two pitches. */
     const bed = ({ low, high, share }, gain, layer) => beside(layer, (x) => between(x, low, high, 1.5), share * gain ** 2, 0.2);
