@@ -4,7 +4,7 @@ const GRID = 64, SOUND_SPEED = 343; // cells across the map for the front of the
 const SPAN = 20, COLUMNS = 400, ROWS = 96; // seconds, and steps in time and pitch, of the sound picture
 const DEEP = 35, HIGH = 12000; // Hz, as in the profiles
 const PITCHES = [[60, "rumble"], [400, "voice"], [2200, "birdsong"], [7000, "hiss"]];
-const ONE = { blackbirds: "Blackbird", gulls: "Gull", crickets: "Cricket", frogs: "Frog", toads: "Midwife toad", wolves: "Wolf", cowbells: "Cow bell", whales: "Whale", thunder: "Thunderstorm", swell: "Wave", breakers: "Breaking wave" };
+const ONE = { blackbirds: "Blackbird", gulls: "Gull", crickets: "Cricket", frogs: "Frog", toads: "Midwife toad", wolves: "Wolf", cowbells: "Cow bell", whales: "Whale", swift: "Swift", crane: "Crane", thunder: "Thunderstorm", swell: "Wave", breakers: "Breaking wave" };
 const LAKE = ["swell", "breakers", "loon", "whales"], ROOFS = ["tent", "roof", "metal"], DROPS = ["distant", "drops", "plinks", "heavy"];
 
 /** Distance from the middle of the map, from 0 to 1. Every ring is ten times as far away as the one before, so 2 m and 5 km both fit. */

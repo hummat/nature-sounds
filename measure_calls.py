@@ -6,7 +6,8 @@
 
 uv run measure_calls.py <directory for the downloads> [animals]   updates "calls" in model.json
 
-The page rebuilds the calls from these numbers alone, with new variations every time.
+The page rebuilds the calls from these numbers alone, with new variations every time. Whatever goes into model.json
+of the birds in BIRDS comes from recordings under CC0 or CC BY.
 """
 
 import json
@@ -66,6 +67,164 @@ WHALES: dict[str, list[tuple[str, float, float, int, int, int]]] = {
 }
 # One more kind: wails, long held tones with a quick rise and a fall, picked automatically like the calls in SOURCES.
 WAILS = ("listeningtowhales/321497", 90, 900, 0.5, 4.0, 14, WHALE_OVERTONES, (120, 277), 18)
+
+
+# Birds are measured in phrases: the notes between two moments, each with its own curves. A new bird needs a line here
+# (lowest and highest pitch, window in samples, how many harmonics help to find the pitch, the shortest note in seconds
+# that counts) and its phrases as (iNaturalist sound, file type, from, to). All under CC0 or CC BY.
+BIRD_RATE, BIRD_HOP, BIRD_POINTS = 32000, 48, 10
+BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int, str, float, float]]]] = {
+    # one teaching "tea-cher" each
+    "greattit": ((2500, 8000, 256, 1, 0.03), [
+        (1037758, "mp3", 0.36, 0.77), (72902, "wav", 19.84, 20.22), (1807123, "wav", 41.37, 41.57), (1303259, "wav", 10.62, 11.07),
+        (1303259, "wav", 17.67, 18.1), (1861119, "wav", 9.2, 9.5),
+    ]),
+    # one whole song each
+    "chaffinch": ((1800, 8500, 256, 1, 0.02), [
+        (1081674, "mp3", 12.8, 15.0), (501078, "m4a", 45.3, 48.5), (1081674, "mp3", 25.5, 28.6), (1822263, "m4a", 3.0, 5.1),
+        (60710, "mp3", 1.0, 3.5), (1460177, "wav", 8.6, 10.7),
+    ]),
+    # one motif each, which the bird then repeats
+    "thrush": ((1400, 8000, 256, 2, 0.03), [
+        (106908, "wav", 0.6, 0.95), (106908, "wav", 2.7, 3.05), (106908, "wav", 7.03, 7.2), (106908, "wav", 10.55, 10.9),
+        (106908, "wav", 12.64, 13.1), (927661, "wav", 26.82, 27.12), (927661, "wav", 28.18, 28.47), (927661, "wav", 29.8, 30.28),
+        (927661, "wav", 30.55, 31.02), (927661, "wav", 32.6, 32.86), (976904, "wav", 0.54, 1.15), (265259, "m4a", 12.1, 12.42),
+        (854841, "mp3", 9.33, 10.15), (854841, "mp3", 10.47, 10.99), (854841, "mp3", 14.24, 14.65), (1717560, "wav", 6.68, 7.12),
+    ]),
+    # stretches of song, of which the single notes are used
+    "chiffchaff": ((2500, 8500, 256, 1, 0.04), [(72900, "wav", 0.0, 3.0), (934687, "wav", 1.0, 3.7), (992396, "wav", 2.0, 5.0)]),
+    "oriole": ((700, 3200, 512, 2, 0.03), [
+        (440760, "wav", 0.05, 1.0), (440760, "wav", 12.6, 13.7), (485567, "wav", 14.6, 15.5), (485569, "wav", 11.9, 13.0),
+        (104845, "wav", 10.1, 11.6), (1575365, "wav", 14.0, 15.1),
+    ]),
+    "swift": ((3000, 8000, 256, 2, 0.15), [(739862, "m4a", 10.6, 12.5), (419335, "mp3", 0.1, 2.8), (742491, "m4a", 4.4, 6.1), (1882412, "wav", 6.0, 8.0)]),
+    "crane": ((600, 1600, 1024, 5, 0.15), [
+        (1839463, "mp3", 5.93, 8.09), (215734, "wav", 0.0, 1.25), (215734, "wav", 5.03, 6.53), (2218141, "wav", 3.08, 5.89), (1842258, "wav", 16.6, 17.7),
+    ]),
+    "curlew": ((900, 3200, 512, 3, 0.15), [(1698326, "wav", 0.7, 4.0)]),  # the slow whistles at the start of the song
+    "curlewtrill": ((900, 3200, 512, 3, 0.08), [(189333, "mp3", 5.8, 8.2), (1698326, "wav", 8.6, 10.8)]),
+    "curlewcall": ((900, 3200, 512, 3, 0.15), [(1731737, "mp3", 2.0, 2.75), (1731737, "mp3", 9.1, 9.95)]),
+}
+
+
+def download(folder: pathlib.Path, number: int, ending: str) -> pathlib.Path:
+    """A sound of iNaturalist, under a name that can't collide with a Freesound number."""
+    path = folder / f"inat{number}.{ending}"
+    if not path.exists():
+        url = f"https://static.inaturalist.org/sounds/{number}.{ending}"
+        head = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"}
+        path.write_bytes(urllib.request.urlopen(urllib.request.Request(url, headers=head)).read())
+    return path
+
+
+def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, harmonics: int, shortest: float) -> list[dict]:
+    """The notes between the samples `start` and `end`: runs down to 22 dB under the loudest, each with its curves.
+    The sound around them shows what is always there."""
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::BIRD_HOP]
+    power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 4 * size)) ** 2 / size**2
+    power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[start // BIRD_HOP : end // BIRD_HOP]
+    width = BIRD_RATE / (4 * size)
+    pitches = np.geomspace(low, high, 240)
+    at = lambda f: power[:, np.minimum(np.round(f / width).astype(int), power.shape[1] - 1)]
+    top = power[:, int(low * 0.9 / width) : int(min(high * 1.1, BIRD_RATE / 2) / width)].max(1)
+    floor = top[:, None] * 1e-3 + 1e-13
+    score = sum(np.log(at(pitches * k) + floor) / k**0.7 for k in range(1, harmonics + 1))
+    score *= np.clip(top / (np.percentile(top, 95) + 1e-13), 0.05, 1)[:, None]  # quiet frames follow their neighbours
+    jump = 6 * np.abs(np.subtract.outer(np.log2(pitches), np.log2(pitches)))
+    best, back = score[0], np.zeros((len(score), len(pitches)), np.int16)
+    for i in range(1, len(score)):
+        options = best[:, None] - jump
+        back[i] = options.argmax(0)
+        best = options[back[i], np.arange(len(pitches))] + score[i]
+    path = np.empty(len(score), int)
+    path[-1] = best.argmax()
+    for i in range(len(score) - 1, 0, -1):
+        path[i - 1] = back[i, path[i]]
+    pitch = median_filter(pitches[path], 3)
+    for i, f in enumerate(pitch):  # the exact peak: a parabola through the strongest bin near the path
+        a, b = int(f * 0.97 / width), int(f * 1.03 / width) + 2
+        k = min(max(a + int(power[i, a:b].argmax()), 1), power.shape[1] - 2)
+        left, middle, right = np.log(power[i, k - 1 : k + 2])
+        bend = left - 2 * middle + right
+        pitch[i] = (k + (np.clip(0.5 * (left - right) / bend, -1, 1) if bend < 0 else 0)) * width
+
+    def around(a: int, b: int, factor: int) -> np.ndarray:
+        """Power near the `factor`th harmonic, per frame from `a` to `b`."""
+        bins = np.round(pitch[a:b] * factor / width).astype(int)
+        span = int(1.5 * BIRD_RATE / size / width)
+        rows = np.arange(a, b)
+        return sum(np.where(bins + d < power.shape[1], power[rows, np.minimum(bins + d, power.shape[1] - 1)], 0) for d in range(-span, span + 1))
+
+    tone = around(0, len(pitch), 1)
+    loud = 10 * np.log10(np.convolve(tone, np.ones(3) / 3, "same") + 1e-13)
+    peak = np.percentile(loud, 99)
+    on = (loud > peak - 22) & (tone > 0.2 * power[:, int(300 / width) :].sum(1))
+    edges = np.flatnonzero(np.diff(np.r_[0, on.astype(np.int8), 0]))
+    step = BIRD_HOP / BIRD_RATE
+    runs: list[list[int]] = []
+    for a, b in zip(edges[::2], edges[1::2]):
+        if runs and (a - runs[-1][1]) * step < 0.006:
+            runs[-1][1] = b
+        else:
+            runs.append([a, b])
+    found = []
+    for a, b in runs:
+        if (b - a) * step < shortest or loud[a:b].max() < peak - 15:  # clicks and echoes
+            continue
+        x, rows = np.linspace(a, b - 1, BIRD_POINTS), np.arange(a, b)
+        parts = [np.sum(around(a, b, k)) if pitch[a:b].mean() * k < BIRD_RATE / 2 else 0 for k in range(1, 9)]
+        over = [round(float(10 * np.log10(p / max(parts) + 1e-6))) for p in parts]
+        while over[-1] < -35:  # too faint to hear, and each costs the page time
+            over.pop()
+        found.append({
+            "at": round(float(a * step), 3),
+            "seconds": round(float((b - a) * step), 3),
+            "pitch": [round(float(v)) for v in np.interp(x, rows, pitch[a:b])],
+            "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, rows, loud[a:b]) - loud[a:b].max())],
+            "overtones": over,
+            "loud": round(float(loud[a:b].max() - peak)),
+        })
+    return found
+
+
+def alike(a: dict, b: dict) -> bool:
+    """Whether two notes are the same syllable."""
+    apart = 12 * np.mean(np.abs(np.log2(np.array(a["pitch"]) / np.array(b["pitch"]))))
+    return bool(apart < 2 and 0.6 < a["seconds"] / b["seconds"] < 1.6)
+
+
+def sections(found: list[dict]) -> list[dict]:
+    """A trill is one syllable, of up to three notes, `times` over, one `every` so many seconds: kept once."""
+    out, i = [], 0
+    while i < len(found):
+        period, times = 1, 1
+        for size in (1, 2, 3):
+            n = 1
+            while i + (n + 1) * size <= len(found) and all(alike(found[i + n * size + k], found[i + k]) for k in range(size)):
+                n += 1
+            if n > 1 and n * size > period * times:
+                period, times = size, n
+        run = found[i : i + period * times]
+        middle = run[period * (times // 2) : period * (times // 2) + period]
+        section = {"at": run[0]["at"], "notes": [{**note, "at": round(note["at"] - middle[0]["at"], 3)} for note in middle]}
+        if times > 1:
+            section |= {"times": times, "every": round((run[-period]["at"] - run[0]["at"]) / (times - 1), 3)}
+        out.append(section)
+        i += period * times
+    return out
+
+
+def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int, ending: str, start: float, end: float) -> dict:
+    """The phrase between `start` and `end`, from its first note on."""
+    early = max(0.0, start - 3)
+    command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, number, ending))]
+    raw = subprocess.run([*command, "-ac", "1", "-ar", str(BIRD_RATE), "-f", "f32le", "-"], capture_output=True, check=True)
+    found = notes(np.frombuffer(raw.stdout, np.float32), round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE), *setup)
+    if not found:
+        raise ValueError(f"no notes in {number} between {start} and {end} s")
+    first = found[0]["at"]
+    parts = sections([{**note, "at": round(note["at"] - first, 3)} for note in found])
+    return {"seconds": round(max(n["at"] + n["seconds"] for n in found) - first, 3), "sections": parts}
 
 
 def audio(folder: pathlib.Path, source: str, part: tuple[float, float]) -> np.ndarray:
@@ -165,7 +324,14 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind == "whale"}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind == "whale"}
+    for kind, (setup, rows) in BIRDS.items():
+        if only and kind not in only:
+            continue
+        table[kind] = [phrase(folder, setup, *row) for row in rows]
+        for row, found in zip(rows, table[kind]):
+            pitches = [n["pitch"][len(n["pitch"]) // 2] for s in found["sections"] for n in s["notes"]]
+            print(f"{kind} {row[0]} {row[2]:6.2f} s {found['seconds']:.2f} s, {len(pitches)} notes: {pitches}, times {[s.get('times', 1) for s in found['sections']]}")
     for kind, (source, low, high, shortest, longest, count, overtones, part, depth) in SOURCES.items():
         if only and kind not in only:
             continue

@@ -9,6 +9,8 @@ function pick(weights) {
 const blend = (a, b, t) => Object.fromEntries(Object.keys(b).map((key) => [key, a[key] + (b[key] - a[key]) * t]));
 /** 0 below `lo`, 1 above `hi`. */
 const above = (x, lo, hi) => smoothstep(clamp((x - lo) / (hi - lo), 0, 1));
+/** 1 at the hour `time`, fading over `width` hours on both sides, around the clock. */
+const around = (hour, time, width) => Math.exp(-(((((hour - time + 36) % 24) - 12) / width) ** 2));
 
 /** Any sounds together: one leads, others may join more quietly. Only harsh and extreme settings are avoided. */
 function anyMix(free) {
@@ -29,7 +31,8 @@ function anyMix(free) {
   if (Object.keys(groups).length) add(near(0.55, 0.9));
   if (Object.keys(groups).length && chance(0.55)) add(near(0.2, 0.6));
   if (Object.keys(groups).length && chance(0.15)) add(near(0.1, 0.3));
-  for (const animal of LAYERS.animals) if (chance(0.065)) mix[animal] = near(0.15, 0.5);
+  // about one animal per mix, however many there are to choose from
+  for (const animal of LAYERS.animals) if (chance(0.975 / LAYERS.animals.length)) mix[animal] = near(0.15, 0.5);
   if (only.length) mix[only[Math.floor(Math.random() * only.length)]] = near(0.3, 0.6);
   const alone = only && !only.length;
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
@@ -58,17 +61,17 @@ function weather(last) {
   const rain = Math.max(raining ? clamp(near(0.05, 0.75) + 0.4 * (wind - 0.4), 0.08, 1) : 0, downpour({ storm, distance })); // storms bring the heavy rain
   // out in the open, or listening from below something
   const shelter = last && last[place] === 1 ? SHELTERS.find((name) => last[name] === 1) : pick({ open: 3, tent: 2, roof: 2, metal: 1 });
+  // the time of year, 0 at New Year, mostly spring and summer; it only counts up, and decides which birds are around
+  const season = last ? last.season + uniform(0.004, 0.012) : chance(0.8) ? uniform(2.5, 7.5) / 12 : Math.random();
   const visits = (p) => (chance(p) ? 1 : 0);
   return {
     ...Object.fromEntries(PLACES.map((name) => [name, name === place ? 1 : 0])),
     ...Object.fromEntries(SHELTERS.map((name) => [name, name === shelter ? 1 : 0])),
-    wind, rain, storm, distance, coming, warm,
-    hour: last ? last.hour + uniform(2, 4) : chance(0.7) ? uniform(18, 30) : uniform(6, 18), // most animals call between dusk and dawn
+    wind, rain, storm, distance, coming, warm, season,
+    hour: last ? last.hour + uniform(2, 4) : chance(0.6) ? uniform(18, 30) : uniform(5, 18), // most animals call between dusk and dawn
     sea: last ? 0.5 * (last.wind + wind) : clamp(wind + near(-0.2, 0.2), 0, 1), // waves build up and calm down later than the wind
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
-    blackbirds: visits(0.8), cuckoo: visits(0.45), pigeon: visits(0.55), woodpecker: visits(0.55), loon: visits(0.55),
-    crickets: visits(0.85), frogs: visits(0.8), owl: visits(0.55), wolves: visits(0.35),
-    raven: visits(0.45), gulls: visits(0.75), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
+    crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
     whales: 0, // nobody hears them above the water
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
@@ -78,33 +81,116 @@ const FAR = 4.4; // about 21 km, the limit of hearing
 const gusts = ({ storm, distance }) => 0.8 * storm * (1 - above(distance, 1.2, 3.2));
 const downpour = ({ storm, distance }) => (0.4 + 0.55 * storm) * above(storm, 0, 0.3) * (1 - above(distance, 0.8, 2.6));
 const PLACES = ["coast", "forest", "mountain", "pond"], SHELTERS = ["open", "tent", "roof", "metal"];
-/** Where and at what hour each animal is sure to call. */
+/** Where and at what hour each animal is sure to call, and for birds in which month. */
 const HOMES = {
-  blackbirds: ["forest", 6], cuckoo: ["forest", 8], pigeon: ["forest", 9], woodpecker: ["forest", 8], loon: ["pond", 21],
-  owl: ["forest", 24], crickets: ["pond", 23], frogs: ["pond", 22], wolves: ["mountain", 25],
-  raven: ["mountain", 10], gulls: ["coast", 10], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
+  blackbirds: ["forest", 6, 5], cuckoo: ["forest", 8, 5], pigeon: ["forest", 9, 5], woodpecker: ["forest", 8, 4], loon: ["pond", 21, 5],
+  owl: ["forest", 24, 3], crickets: ["pond", 23], frogs: ["pond", 22], wolves: ["mountain", 25],
+  raven: ["mountain", 10, 2], gulls: ["coast", 10, 6], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
+  greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], oriole: ["pond", 7, 6],
+  swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
 };
+
+const SUNRISE = 6, SUNSET = 20;
+/**
+ * The day of a bird that sings by daylight: it starts `before` minutes ahead of sunrise, sings most until mid-morning,
+ * then `day` as much and towards evening `dusk` as much, and stops `after` minutes past sunset.
+ */
+const daily = (before, day, dusk, after) => (h) => above(h, SUNRISE - before / 60, SUNRISE - before / 60 + 0.25)
+  * (1 - above(h, SUNSET + after / 60 - 0.25, SUNSET + after / 60))
+  * Math.max(1 - above(h, 7.5, 9.5), day, dusk * around(h, SUNSET - 0.5, 1.3));
+/**
+ * When and where each bird is heard in Central Europe (the loon is North American and stays out of the dawn chorus).
+ * `level` in a mix: soft fluty voices lead, busy ones stay behind. `often`: chance to be there at a fitting place and
+ * time. `months`: first and last one. `warm`: how warm it has to be. `rain` and `wind`: what silences it.
+ */
+const HABITS = {
+  blackbirds: { level: 0.55, often: 0.8, months: [[2, 7]], place: { forest: 1, pond: 1, mountain: 0.4 }, hours: daily(53, 0.5, 1, 19), rain: 0.5 },
+  thrush: { level: 0.5, often: 0.7, months: [[3, 7]], place: { forest: 1, pond: 0.6, mountain: 0.2 }, hours: daily(49, 0.3, 1, 28), rain: 0.9, warm: [0.05, 0.2] },
+  cuckoo: { level: 0.5, often: 0.6, months: [[4, 6]], place: { forest: 1, pond: 0.7, mountain: 0.4 }, hours: daily(50, 0.8, 0.5, 0), rain: 0.3 },
+  greattit: { level: 0.3, often: 0.65, months: [[1, 6]], place: { forest: 1, pond: 0.7, mountain: 0.3, coast: 0.3 }, hours: daily(31, 0.5, 0.2, -16), rain: 0.4 },
+  chiffchaff: { level: 0.25, often: 0.5, months: [[3, 7]], place: { forest: 1, pond: 0.8, coast: 0.2 }, hours: daily(25, 0.7, 0.3, -10), rain: 0.4 },
+  chaffinch: { level: 0.3, often: 0.65, months: [[2, 7]], place: { forest: 1, pond: 0.5, mountain: 0.6 }, hours: daily(10, 0.7, 0.3, -26), rain: 0.4 },
+  pigeon: { level: 0.5, often: 0.55, months: [[12, 9]], place: { forest: 1, pond: 0.3, coast: 0.2 }, hours: daily(-5, 0.8, 0.5, 0), rain: 0.7 },
+  woodpecker: { level: 0.5, often: 0.65, months: [[1, 6]], place: { forest: 1, mountain: 0.5, pond: 0.4 }, hours: daily(0, 0.6, 0, -120), rain: 0.3 },
+  oriole: {
+    level: 0.5, often: 0.4, months: [[5, 7]], place: { pond: 1, forest: 0.6 }, rain: 0.3, warm: [0.35, 0.55],
+    hours: (h) => Math.max(daily(60, 0.15, 0, 0)(h), 0.7 * around(h, 18.5, 1.3)),
+  },
+  crane: { level: 0.4, often: 0.35, months: [[2, 5], [10, 11]], place: { pond: 1, forest: 0.5, coast: 0.5, mountain: 0.3 }, hours: daily(30, 0.6, 0.8, 30), rain: 0.6, wind: [0.6, 0.95] },
+  curlew: {
+    level: 0.4, often: 0.45, months: [[3, 6]], place: { pond: 1, coast: 0.8, mountain: 0.2 }, rain: 0.4,
+    hours: (h) => Math.max(daily(60, 0.7, 1, 30)(h), 0.3), // at night too
+  },
+  swift: { // screaming parties, most before sunset
+    level: 0.25, often: 0.6, months: [[5, 7]], place: { coast: 1, pond: 0.8, mountain: 0.5, forest: 0.3 }, rain: 0.25, warm: [0.35, 0.55], wind: [0.6, 0.95],
+    hours: (h) => above(h, 6, 7.5) * (1 - above(h, SUNSET, SUNSET + 0.5)) * Math.max(0.4, around(h, SUNSET - 1, 1.3)),
+  },
+  nightjar: {
+    level: 0.4, often: 0.6, months: [[5, 8]], place: { forest: 1, mountain: 0.3, coast: 0.3 }, rain: 0.25, warm: [0.45, 0.65],
+    hours: (h) => Math.max(above(h, SUNSET + 0.6, SUNSET + 1), 1 - above(h, SUNRISE - 0.8, SUNRISE - 0.4)),
+  },
+  raven: { level: 0.4, often: 0.45, months: [[1, 12]], place: { mountain: 1, forest: 0.4 }, hours: daily(0, 1, 0.5, -30), rain: 0.5 },
+  gulls: { level: 0.35, often: 0.75, months: [[1, 12]], place: { coast: 1 }, hours: daily(30, 1, 0.6, 0), rain: 0.6, wind: [0.7, 1] },
+  loon: { // evenings and nights, gone before the first songbird starts
+    level: 0.5, often: 0.55, months: [[4, 9]], place: { pond: 1 }, rain: 0.4,
+    hours: (h) => Math.max(above(h, SUNSET - 1, SUNSET + 1), 1 - above(h, SUNRISE - 2, SUNRISE - 1.3)),
+  },
+  owl: { level: 0.5, often: 0.55, months: [[1, 12]], place: { forest: 1, pond: 0.3 }, hours: (h) => 1 - above(h, 5, 7) * (1 - above(h, 19, 21)), rain: 0.25 },
+};
+/** 1 while the time of year `season` is within the months, with a short way in and out. */
+const inSeason = (months, season) => Math.max(...months.map(([first, last]) => {
+  const long = ((last - first + 12) % 12) + 1, into = ((((season % 1) * 12 - first + 1) % 12) + 12) % 12;
+  return above(Math.min(into, long - into), -0.15, 0.15);
+}));
+/** How much bird `name` sings in weather `w`, from 0 to 1. */
+function song(name, w) {
+  const { months, place, hours, rain, warm = [-1, 0], wind = [0.35, 0.8] } = HABITS[name];
+  const calm = (1 - above(w.wind, ...wind)) * (1 - 0.9 * above(w.storm, 0, 0.3) * (1 - above(w.distance, 0.5, 3.5)));
+  return calm * PLACES.reduce((sum, p) => sum + w[p] * (place[p] ?? 0), 0) * inSeason(months, w.season) * hours(((w.hour % 24) + 24) % 24)
+    * above(w.warm, ...warm) * (1 - above(w.rain, 0.4 * rain, rain));
+}
+/**
+ * Set which birds are there in weather `w`: a few species that sing then, mostly two to four and up to six at dawn.
+ * Those of `last` tend to stay, `must` is there for sure, and only `free` ones are chosen; `held` others already sing.
+ */
+function flock(w, last, free, held, must) {
+  const hour = ((w.hour % 24) + 24) % 24;
+  let room = Number(pick(hour > SUNRISE - 1.2 && hour < SUNRISE + 2.5 ? { 3: 1, 4: 2, 5: 2, 6: 2 } : { 2: 2, 3: 3, 4: 2 })) - held;
+  const there = {};
+  // on the way from one mix to the next, the old and the new birds sing together, so only a few can be new
+  let fresh = 6 - held;
+  for (const [name, { often }] of Object.entries(HABITS)) {
+    w[name] = 0;
+    if (last?.[name]) fresh--;
+    const likely = last?.[name] ? Math.min(1, 1.5 * often) : often;
+    if (name !== must && free.has(name) && song(name, w) > 0.1 && chance(likely)) there[name] = likely;
+  }
+  if (must in HABITS) {
+    w[must] = 1;
+    room--;
+    if (!last?.[must]) fresh--;
+  }
+  while (room > 0 && Object.keys(there).length) {
+    const name = pick(there);
+    delete there[name];
+    if (!last?.[name] && fresh-- <= 0) continue;
+    w[name] = 1;
+    room--;
+  }
+}
 
 /** What one would hear in weather `w`; `lively` is how often each animal calls compared to normal. */
 function scene(w) {
   const { coast, forest, mountain, pond, open, wind, sea, rain, wet, warm } = w, hour = ((w.hour % 24) + 24) % 24;
-  const around = (time, width) => Math.exp(-(((((hour - time + 36) % 24) - 12) / width) ** 2));
-  const dawn = around(5.5, 1.8), dusk = around(20, 1.8), day = above(hour, 5, 7) * (1 - above(hour, 19, 21)), night = 1 - day;
+  const day = above(hour, 5, 7) * (1 - above(hour, 19, 21)), night = 1 - day, dusk = around(hour, 20, 1.8);
   const storming = above(w.storm, 0, 0.3), close = 1 - above(w.distance, 0.5, 3.5);
   const calm = (1 - above(wind, 0.35, 0.8)) * (1 - 0.9 * storming * close), dry = (limit) => 1 - above(rain, 0.4 * limit, limit);
   const surf = coast * (0.4 + 0.45 * sea), pours = Math.sqrt(rain);
   const animals = {
-    blackbirds: 0.55 * w.blackbirds * Math.max(dawn, dusk, 0.5 * day) * calm * dry(0.5) * (forest + pond + 0.4 * mountain),
-    cuckoo: 0.5 * w.cuckoo * Math.max(dawn, 0.8 * day) * calm * dry(0.3) * (forest + 0.7 * pond + 0.4 * mountain),
-    pigeon: 0.5 * w.pigeon * Math.max(0.6 * dawn, 0.8 * day) * calm * dry(0.4) * (forest + 0.3 * pond),
-    woodpecker: 0.5 * w.woodpecker * Math.max(0.8 * day, around(8, 2.5)) * calm * dry(0.3) * (forest + 0.5 * mountain + 0.4 * pond),
-    loon: 0.5 * w.loon * Math.max(dawn, dusk, 0.7 * night) * calm * dry(0.4) * pond,
-    owl: 0.5 * w.owl * night * calm * dry(0.25) * (forest + 0.3 * pond),
+    ...Object.fromEntries(Object.entries(HABITS).map(([name, { level }]) => [name, level * w[name] * song(name, w)])),
     crickets: 0.32 * w.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
     frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
     wolves: 0.5 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
-    raven: 0.4 * w.raven * day * calm * dry(0.5) * (mountain + 0.4 * forest),
-    gulls: 0.35 * w.gulls * Math.max(0.8 * dawn, day) * (1 - 0.9 * storming * close) * (1 - above(wind, 0.7, 1)) * dry(0.6) * coast,
     toads: 0.35 * w.toads * night * above(warm, 0.25, 0.55) * calm * dry(0.5) * (pond + 0.4 * forest),
     cowbells: 0.35 * w.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
     bees: 0.25 * w.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
@@ -112,6 +198,8 @@ function scene(w) {
   };
   // the wind only takes the lead when it is strong or nothing else is there
   const alone = 1 - above(Math.max(surf, pours, storming * close, ...Object.values(animals)), 0.05, 0.35), blow = 0.2 + 0.6 * wind + 0.25 * alone;
+  // songbirds sing most in light rain and right after it, or when it is warm; crickets chirp faster then
+  const fresh = 0.7 + 0.8 * above(wet, 0.05, 0.4), mild = 0.7 + 0.6 * warm;
   return {
     ...animals,
     original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
@@ -125,8 +213,7 @@ function scene(w) {
     thunder: storming * (0.5 + 0.25 * w.storm), lightning: storming * (0.6 + 0.4 * w.storm), distance: w.distance,
     strikes: -1 + 2.8 * w.storm * (0.4 + 0.6 * close), power: 0.2 + 0.65 * w.storm, bangs: 0.5 * above(w.storm, 0.6, 1), // only a heavy storm bangs
     hoot: w.hoot, strength: 0.08 + 0.42 * wind, swing: w.swing, pace: -0.5 + 0.9 * wind, brightness: -0.45 + 0.35 * wind + w.tone, width: w.width,
-    // birds sing most in light rain and right after it; crickets chirp faster when it is warm
-    lively: { blackbirds: 0.7 + 0.8 * above(wet, 0.05, 0.4), crickets: 0.7 + 0.6 * warm, frogs: 0.7 + 0.5 * wet },
+    lively: { blackbirds: fresh, thrush: fresh, greattit: mild, chaffinch: mild, chiffchaff: mild, swift: mild, nightjar: mild, crickets: mild, frogs: 0.7 + 0.5 * wet },
   };
 }
 
@@ -200,12 +287,17 @@ class Mixer {
     }
     w.wet = Math.max(w.wet, w.rain);
     const callers = noise || only ? [] : LAYERS.animals.filter((animal) => free.has(animal) || held(animal) > 0);
+    let caller;
     if (callers.length) { // animals alone: a place and time where they call
-      const [home, hour] = HOMES[callers[Math.floor(callers.length * Math.random())]];
+      caller = callers[Math.floor(callers.length * Math.random())];
+      const [home, hour, month] = HOMES[caller];
       for (const name of PLACES) w[name] = name === home ? 1 : 0;
       Object.assign(w, { wind: 0.2, rain: 0, wet: 0.05, warm: 0.8, storm: 0, hour: last ? last.hour + ((((hour - last.hour) % 24) + 24) % 24) : hour + uniform(-0.7, 0.7) });
+      // the nearest such month, unless the bird is around anyway
+      if (month && inSeason(HABITS[caller].months, w.season) < 1) w.season = (month - 0.5) / 12 + Math.round(w.season - (month - 0.5) / 12);
       for (const animal of LAYERS.animals) w[animal] = 1;
     }
+    flock(w, last, free, Object.keys(HABITS).filter((name) => held(name) > 0).length, free.has(caller) ? caller : undefined);
     return w;
   }
   /** Leave the current settings gently, within `seconds`. */

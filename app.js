@@ -14,9 +14,10 @@ const SECTIONS = {
     ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
-  birds: ["Birds", [
-    ["blackbirds", "Blackbirds"], ["cuckoo", "Cuckoo"], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"], ["raven", "Raven"], ["gulls", "Gulls"],
-    ["loon", "Loon"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1],
+  birds: ["Birds", [ // by name
+    ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["crane", "Cranes"], ["cuckoo", "Cuckoo"], ["curlew", "Curlew"],
+    ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["nightjar", "Nightjar"], ["raven", "Raven"],
+    ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"]]],
   overall: ["Overall", [["volume", "Volume", 0.7], ["strength", "Wind and surf strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
@@ -102,6 +103,52 @@ if (navigator.mediaSession) {
   navigator.mediaSession.metadata = new MediaMetadata({ title: "Nature sounds", artist: "hummat.com" });
   navigator.mediaSession.setActionHandler("play", () => { if (!playing) start(); });
   for (const action of ["pause", "stop"]) navigator.mediaSession.setActionHandler(action, () => { if (playing) stop(); });
+}
+
+// Long categories show a slider only for the sounds in them; the others wait below as names, one tap away.
+const waiting = ["birds", "animals"].flatMap((group) => {
+  const [title, rows] = SECTIONS[group], list = document.createElement("div");
+  list.className = "names";
+  list.role = "group";
+  list.ariaLabel = `More ${title.toLowerCase()}`;
+  $(`group-${group}`).append(list);
+  return rows.filter(([name]) => LAYERS.includes(name)).map(([name, label]) => {
+    const slider = $(name), row = slider.closest(".row"), tick = ticks.find((t) => t.value === name);
+    const add = document.createElement("button"), drop = document.createElement("button");
+    add.type = drop.type = "button";
+    add.innerHTML = `${row.querySelector(".pick svg").outerHTML}${label}`;
+    drop.className = "drop";
+    drop.ariaLabel = `Remove ${label}`;
+    drop.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>`;
+    row.querySelector("output").replaceWith(drop); // a level shows no number
+    row.hidden = true;
+    list.append(add);
+    // both count as moving the slider; a keyboard goes along to what takes their place
+    add.addEventListener("click", ({ detail }) => {
+      set(name, 0.35);
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      slider.focus({ preventScroll: detail > 0 });
+    });
+    drop.addEventListener("click", ({ detail }) => {
+      set(name, 0);
+      tick.checked = false;
+      row.hidden = true;
+      mark();
+      apply();
+      add.focus({ preventScroll: detail > 0 });
+    });
+    return { slider, row, tick, add, label };
+  });
+});
+/** A slider stays while its sound plays, and while a locked one is pulled to zero; removing it is up to its button. */
+function tidy() {
+  for (const { slider, row, tick, add, label } of waiting) {
+    row.hidden = !(slider.value > 0 || (!row.hidden && (!tick.checked || slider === document.activeElement)));
+    add.hidden = !row.hidden;
+    add.classList.toggle("locked", !tick.checked);
+    add.ariaLabel = tick.checked ? `Add ${label}` : `Add ${label}, locked off`;
+  }
+  $("hoot").closest(".row").hidden = $("owl").closest(".row").hidden;
 }
 
 /** Is the category of this setting switched off? */
@@ -233,6 +280,7 @@ const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group:
 
 const behind = new Behind({ box: $("behind"), map: $("map"), spectrum: $("spectrum"), spotted: $("spotted"), layers: view.layers });
 function look(values) {
+  tidy();
   view.levels(values);
   view.strength = 0.3 + values.strength;
   if (!playing) small();

@@ -20,7 +20,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
-**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Some animals are lower than in reality, since high sounds get annoying quickly.
+**Animals** are built from simple tones, plus a bit of noise for breath and friction. Their pitch, length and rhythm come from real calls. A cuckoo needs only two whistles and a woodpecker a few knocks, while more complicated voices (gulls or whales, for example) follow the measured pitch and loudness of single calls. Songbirds have rules of their own: a great tit repeats one song several times and then picks another, while a song thrush sings each phrase two or three times and rarely comes back to it. Some animals are lower than in reality, since high sounds get annoying quickly.
 
 **Thunder** starts with a random, crooked bolt of lightning. Every piece of it sends out a short shock wave, and the nearest ones reach you first. Many at once make the crack; stragglers and echoes make it roll for another 20 seconds. The more energy the lightning has, the louder and deeper it gets. "Loud bangs" adds a very strong strike close by every now and then. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
 
@@ -28,14 +28,14 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute. Wind roughens the lake: it's a mirror when it's calm, and gusts darken it in patches. Rain draws rings on it, more and bigger ones the harder it falls.
 
-**Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, and then follows a few rules: strong wind makes the waves break, blackbirds sing most at dawn, gulls stay at the coast, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
+**Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, and then follows a few rules: strong wind makes the waves break, most birds sing where, when and in which season they do in Central Europe, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
 
 ## Usage
 
 - Pick a preset, like "Evening lake" or "Summer storm". A click on the landscape starts and stops the sound.
 - Press "Random mix" for something new. The button next to it leads to the rules: which sounds may be combined, whether the mix changes on its own, and what it may change.
 - Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
-- Don't like an animal? Pull its slider to zero. The button next to a heading switches off the whole group.
+- Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again. The button next to a heading switches off the whole group.
 - Wearing headphones? Choose "Headphones" at the top of the sliders, and every sound comes from its own direction.
 - "Behind the sound" shows a map with you in the middle and every sound around you, and the last 20 seconds taken apart by pitch. Thunder spreads across the map at the speed of sound.
 - Save up to an hour as an audio file.
@@ -74,7 +74,7 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | `sw.js` | offline use |
 | `manifest.webmanifest`, `icon.svg`, `icon-*.png` | name and icon of the installed app; the PNGs are drawn from `icon.svg` without its round corners |
 | `analyse.py` | recreates wind, waves and rain in `model.json` from a folder of recordings named `<freesound id>.mp3` |
-| `measure_calls.py` | downloads recordings of five animals and updates the measured calls in `model.json` |
+| `measure_calls.py` | downloads recordings of birds, toads and whales and updates the measured calls in `model.json` |
 | `measure_animals.py` | downloads recordings of most other animals and prints pitch, length and rhythm of their calls |
 | `measure_rain.py` | does the same for single drops on leaves, tents, roofs and metal |
 | `compare/` | compares every sound with real recordings, see [below](#comparing-with-real-recordings) |
@@ -94,7 +94,17 @@ uv run compare/compare.py page thunder     # listen to recordings and the app si
 - `round <list.json>` asks which of two versions sounds better and saves the answers. It works on a phone too, with `--host 0.0.0.0`.
 - `prove` tests the score itself: it recognises about three quarters of the recordings and rejects nearly all the noise that only has the same frequencies. The sounds marked UNSURE need more recordings or better measures, so trust your ears there.
 
-To add a recording, put its Freesound number and its clean parts into `compare/recordings.json`.
+To add a recording, put its Freesound number, or its address and page for other sites, and its clean parts into `compare/recordings.json`.
+
+### Adding a bird
+
+A bird that sings in phrases needs no new code:
+
+1. Find a few clean recordings and add a row to `BIRDS` in `measure_calls.py`, with the times of single phrases.
+2. `uv run measure_calls.py ~/.cache/nature-sounds <name>` measures them and writes the calls to `model.json`.
+3. Describe its song in `BIRDS` in `engine.js`: where the birds sit, how many songs each one knows, how often it repeats them and how long it pauses. Add the name to `LAYERS` and its loudness to `BALANCE`.
+4. Add its slider in `app.js`, and in `mixer.js` its places, hours and months (`HABITS`).
+5. To compare it with recordings, add it to `recordings.json`, `settings.json` and `EVENTS` in `score.py`, and to `ANIMALS` in `render.mjs`, all in `compare/`.
 
 ### Checking playback on a phone
 
@@ -120,7 +130,7 @@ The physics behind the sounds:
 - **Rain:** drop sizes after Marshall and Palmer (1948), their speed after Atlas and others (1973), bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-All 177 recordings are from [Freesound](https://freesound.org):
+There are 231 recordings, from [Freesound](https://freesound.org) and, for some birds, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>
@@ -149,5 +159,17 @@ All 177 recordings are from [Freesound](https://freesound.org):
 - **Loon:** [432603](https://freesound.org/people/nicStage/sounds/432603/), [432604](https://freesound.org/people/nicStage/sounds/432604/) and [432605](https://freesound.org/people/nicStage/sounds/432605/) by nicStage, [120325](https://freesound.org/people/laurent/sounds/120325/) by laurent
 - **Tawny owl:** [202917](https://freesound.org/people/sean.townsend/sounds/202917/) by sean.townsend, [745208](https://freesound.org/people/Patrick_Corra/sounds/745208/) by Patrick_Corra, [59517](https://freesound.org/people/Sparrer/sounds/59517/) by Sparrer, [116663](https://freesound.org/people/Benboncan/sounds/116663/) by Benboncan
 - **Wolves:** [500646](https://freesound.org/people/betchkal/sounds/500646/) by betchkal, [762242](https://freesound.org/people/Sacha.Julien/sounds/762242/) by Sacha.Julien, [253087](https://freesound.org/people/YleArkisto/sounds/253087/) by YleArkisto, [143568](https://freesound.org/people/ondrosik/sounds/143568/) by ondrosik, [158780](https://freesound.org/people/Paresh/sounds/158780/) by Paresh
+
+From iNaturalist:
+
+- **Great tit:** [1037758](https://www.inaturalist.org/observations/215676787), [1861119](https://www.inaturalist.org/observations/350050256), [1807123](https://www.inaturalist.org/observations/343103885), [1303259](https://www.inaturalist.org/observations/261107556) and [2266313](https://www.inaturalist.org/observations/421023948) by gianni_del_bufalo, [72902](https://www.inaturalist.org/observations/42838777) by rowan_m
+- **Chaffinch:** [1081674](https://www.inaturalist.org/observations/221067206) by noncorpum, [501078](https://www.inaturalist.org/observations/126596464) by andrew_skotnicki, [695617](https://www.inaturalist.org/observations/161447082) by oakleafe, [1822263](https://www.inaturalist.org/observations/345067986) by slaven_kljucanin, [60710](https://www.inaturalist.org/observations/39743500) by svendhansen, [1460177](https://www.inaturalist.org/observations/280853667) by vladimir_fuka
+- **Song thrush:** [976904](https://www.inaturalist.org/observations/208478153) by solokultas, [265259](https://www.inaturalist.org/observations/85127017) by wildhamandpetersham, [854841](https://www.inaturalist.org/observations/192840294) by spiphany, [106908](https://www.inaturalist.org/observations/49488669) by tbachrach, [927661](https://www.inaturalist.org/observations/202333544) by biocelt, [1717560](https://www.inaturalist.org/observations/330961554) by sharpsparks
+- **Chiffchaff:** [72900](https://www.inaturalist.org/observations/42838775) by rowan_m, [934687](https://www.inaturalist.org/observations/203140676) by vladimir_fuka, [992396](https://www.inaturalist.org/observations/210399655) by nbrodin, [1807472](https://www.inaturalist.org/observations/343151164) by luckilucki, [423728](https://www.inaturalist.org/observations/115178125) by tkoffel, [1250213](https://www.inaturalist.org/observations/251550184) by gianni_del_bufalo
+- **Golden oriole:** [440760](https://www.inaturalist.org/observations/117300118) by yvesbas, [485567](https://www.inaturalist.org/observations/123944148), [485569](https://www.inaturalist.org/observations/123944148) and [485568](https://www.inaturalist.org/observations/123944148) by sastreo, [104845](https://www.inaturalist.org/observations/49001635) by fittinger, [1575365](https://www.inaturalist.org/observations/290624706) by alex2608h
+- **Swifts:** [739862](https://www.inaturalist.org/observations/167591704) by francesco_001, [419335](https://www.inaturalist.org/observations/114588956) by margherita_bg, [742491](https://www.inaturalist.org/observations/167960192) by gijsroaming, [749679](https://www.inaturalist.org/observations/169151159) by botaflo, [1882412](https://www.inaturalist.org/observations/352920962) by alejanroza, [537228](https://www.inaturalist.org/observations/135420567) by corehope
+- **Cranes:** [1839463](https://www.inaturalist.org/observations/347245636) by andrejus, [215734](https://www.inaturalist.org/observations/78031894) by radoslawpuchalka, [2218141](https://www.inaturalist.org/observations/412559670) by theworldofpaolo, [1842258](https://www.inaturalist.org/observations/347594116) by spiphany, [2202031](https://www.inaturalist.org/observations/409427806) by o-12, [1307958](https://www.inaturalist.org/observations/261832242) by donalddavesne
+- **Curlew:** [1698326](https://www.inaturalist.org/observations/327364884) by yvesbas, [189333](https://www.inaturalist.org/observations/74245668) and [752780](https://www.inaturalist.org/observations/169727548) by christoph_moning, [1731737](https://www.inaturalist.org/observations/333314789) by u101125, [1672835](https://www.inaturalist.org/observations/322035226) by doviende, [2167346](https://www.inaturalist.org/observations/402270845) by hamsambly
+- **Nightjar:** [721971](https://www.inaturalist.org/observations/165042611) by olliedavis, [195378](https://www.inaturalist.org/observations/75256106) by genghisattenborough, [476331](https://www.inaturalist.org/observations/122464223) by beetle23, [1508965](https://www.inaturalist.org/observations/287391472) by vasquez, [2042059](https://www.inaturalist.org/observations/375181997) by fredeenrich, [574364](https://www.inaturalist.org/observations/144676229) by a_emmerson
 
 </details>

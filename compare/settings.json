@@ -27,5 +27,14 @@
   "wolves": {"fixed": {"wolves": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "cowbells": {"fixed": {"cowbells": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "bees": {"fixed": {"bees": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
-  "whales": {"fixed": {"whales": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
+  "whales": {"fixed": {"whales": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "greattit": {"fixed": {"greattit": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "chaffinch": {"fixed": {"chaffinch": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "thrush": {"fixed": {"thrush": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "chiffchaff": {"fixed": {"chiffchaff": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "oriole": {"fixed": {"oriole": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "swift": {"fixed": {"swift": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "crane": {"fixed": {"crane": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "curlew": {"fixed": {"curlew": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "nightjar": {"fixed": {"nightjar": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
 }

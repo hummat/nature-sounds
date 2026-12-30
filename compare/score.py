@@ -29,12 +29,13 @@ from typing import IO
 import numpy as np
 import sounds
 from scipy import fft, ndimage
-from sounds import CACHE, Recording, clips, download, recordings
+from sounds import CACHE, Recording, clips, download, path, recordings
 
 RATE = 44100
 ENV_RATE = 400
 EVENTS = frozenset(
-    ["thunder", "bees", "blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "whales"]
+    ["thunder", "bees", "blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "whales",
+     "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar"]
 )
 CORES = min(8, len(os.sched_getaffinity(0)))
 PARTS = 4  # parts of one recording that are used
@@ -381,7 +382,7 @@ def keep(path: Path, write: Callable[[IO[bytes]], object]) -> None:
 
 
 def _key(recording: Recording) -> Path:
-    content = blake2b((CACHE / f"{recording.id}.mp3").read_bytes(), digest_size=16)
+    content = blake2b(path(recording).read_bytes(), digest_size=16)
     content.update(repr((recording.parts, recording.sound in EVENTS)).encode())
     return CACHE / "descriptions" / f"{CODE}-{content.hexdigest()}.npz"
 
@@ -432,7 +433,6 @@ def _described(clip: Clip, sound: str) -> dict[str, np.ndarray]:
         while len(_RECENT) > 16:
             _RECENT.pop(next(iter(_RECENT)), None)
     return found
-
 
 _LOCK = threading.Lock()
 

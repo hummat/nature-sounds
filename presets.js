@@ -9,6 +9,7 @@ const PRESETS = {
   "Calm bay": { swell: 0.6, original: 0.35, gulls: 0.3, strength: 0.15, spacing: 7.5, brightness: -0.35 },
   "Atlantic surf": { breakers: 0.85, swell: 0.35, open: 0.6, strength: 0.42, spacing: 9.5, swing: 1.5 },
   "Forest morning": { forest: 0.7, original: 0.3, blackbirds: 0.25, cuckoo: 0.3, pigeon: 0.4, woodpecker: 0.4, strength: 0.15 },
+  "Dawn chorus": { original: 0.4, forest: 0.2, thrush: 0.35, blackbirds: 0.3, greattit: 0.15, chaffinch: 0.15, strength: 0.12, brightness: -0.35 },
   "After the rain": { leaves: 0.25, plinks: 0.22, blackbirds: 0.35, original: 0.45, strength: 0.14 },
   "In the tent": { tent: 0.65, distant: 0.3, leaves: 0.25, forest: 0.25, strength: 0.25, brightness: -0.35 },
   "Under the roof": { roof: 0.6, distant: 0.3, plinks: 0.1, original: 0.35, thunder: 1, lightning: 0.5, distance: 2.3, strikes: 1, power: 0.4, brightness: -0.35 },

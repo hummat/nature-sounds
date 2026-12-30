@@ -1,4 +1,4 @@
-"""The recordings in recordings.json: downloaded once from Freesound, decoded and cut to their clean parts."""
+"""The recordings in recordings.json: downloaded once from Freesound, or from their `url`, decoded and cut to their clean parts."""
 
 import json
 import os
@@ -30,6 +30,9 @@ class Recording:
     parts: list[list[float]]  # [from, to] in seconds
     labels: dict
     note: str
+    url: str = ""  # the file itself, for recordings that are not on Freesound
+    licence: str = ""
+    page: str = ""
 
 
 def recordings(sound: str | None = None) -> list[Recording]:
@@ -38,7 +41,9 @@ def recordings(sound: str | None = None) -> list[Recording]:
 
 
 def _get(url: str, attempt: int = 1) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    # only Freesound's pages get the browser-like name; everyone else is told who asks
+    agent = "Mozilla/5.0" if "freesound.org" in url else "nature-sounds (https://github.com/hummat/nature-sounds)"
+    request = urllib.request.Request(url, headers={"User-Agent": agent})
     try:
         with SLOTS, urllib.request.urlopen(request, timeout=120) as response:
             return response.read()
@@ -49,18 +54,28 @@ def _get(url: str, attempt: int = 1) -> bytes:
     return _get(url, attempt + 1)
 
 
+def path(recording: Recording) -> Path:
+    """Where the file of a recording is cached. Those with a `url` are iNaturalist's, whose numbers overlap with Freesound's."""
+    if recording.url:
+        return CACHE / f"inat{recording.id}{Path(recording.url).suffix}"
+    return CACHE / f"{recording.id}.mp3"
+
+
 def _path(recording: Recording) -> Path:
-    """The preview MP3 of a recording, downloaded if it isn't cached yet."""
-    path = CACHE / f"{recording.id}.mp3"
-    if path.exists():
-        return path
-    page = f"https://freesound.org/people/{urllib.parse.quote(recording.user)}/sounds/{recording.id}/"
+    """The file of a recording (on Freesound its preview MP3), downloaded if it isn't cached yet."""
+    cached = path(recording)
+    if cached.exists():
+        return cached
+    page = recording.page or f"https://freesound.org/people/{urllib.parse.quote(recording.user)}/sounds/{recording.id}/"
     gone = f"recording {recording.id} by {recording.user} ({recording.sound}) has vanished: {page}"
     try:
-        found = re.search(r'https://cdn\.freesound\.org/previews/[^"\']+-hq\.mp3', _get(page).decode("utf8", "replace"))
-        if not found:
-            raise FileNotFoundError(gone)
-        data = _get(found[0])
+        if recording.url:
+            data = _get(recording.url)
+        else:
+            found = re.search(r'https://cdn\.freesound\.org/previews/[^"\']+-hq\.mp3', _get(page).decode("utf8", "replace"))
+            if not found:
+                raise FileNotFoundError(gone)
+            data = _get(found[0])
     except urllib.error.HTTPError as error:
         if error.code in (404, 410):
             raise FileNotFoundError(gone) from error
@@ -69,8 +84,8 @@ def _path(recording: Recording) -> Path:
     handle, temporary = tempfile.mkstemp(dir=CACHE, suffix=".part")
     with os.fdopen(handle, "wb") as file:
         file.write(data)
-    os.replace(temporary, path)  # never leave half a file under the final name
-    return path
+    os.replace(temporary, cached)  # never leave half a file under the final name
+    return cached
 
 
 def download(wanted: list[Recording]) -> None:

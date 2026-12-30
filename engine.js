@@ -570,12 +570,13 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -1.2, breakers: -4, distant: 0, drops: 3.5, plinks: 8.6, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 5.2,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: -2, gulls: -2.5, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
+  greattit: -2, chaffinch: -2, thrush: -2.5, chiffchaff: -1, oriole: 5.5, swift: -3.5, crane: 7, curlew: -1.5, nightjar: -4.5,
 };
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
@@ -591,6 +592,58 @@ const BELLS = [
 ];
 /** From this bell on they are large: their heavy clappers swing slowly, stay longer on the metal and click less. */
 const DEEP = 3;
+/**
+ * The birds that sing phrases of measured notes. Their notes are `calls` of model.json (measure_calls.py), so that a new
+ * one is mostly a row here. Of each bird there is one close by and one or two farther off, which answer each other.
+ * `places` [pan, metres, height], the first one close; `bout` [seconds of singing, of silence];
+ * `answer` how often another bird takes over, instead of the same one going on.
+ * A bird draws `types` songs once and keeps them; it sings `strophes` of one type, then another. A strophe is its
+ * `stages` one after the other: a phrase of `pool` (measured calls; the bird's own by default) `repeats` times, `gap`
+ * seconds apart, or `every` so many seconds from start to start. `slow` widens the gaps towards the end (under 1: narrows
+ * them), `rise` adds semitones per repeat, `vibrato` is [semitones, per second], `once` sings a trill within a phrase once,
+ * `notes` takes single notes instead of phrases, `mixed` draws each repeat from that many of them.
+ * `splice` puts a type together from the start of one phrase and the end of another; `tune` is how many semitones a type
+ * may lie above or below the recordings, `shift` moves the whole bird, `voice` goes to Call.
+ */
+const BIRDS = {
+  greattit: {
+    places: [[-0.6, 14, 6], [0.7, 45, 9], [0.15, 80, 12]], bout: [[40, 150], [25, 90]], answer: 0.5,
+    types: [2, 6], strophes: [2, 6], pause: [5, 13], tune: 1,
+    stages: [{ repeats: [3, 8], gap: [0.07, 0.12], slow: 1.4, once: true }],
+  },
+  chaffinch: {
+    places: [[0.55, 12, 7], [-0.75, 40, 10], [0.05, 75, 12]], bout: [[40, 120], [30, 90]], answer: 0.45,
+    types: [2, 3], strophes: [3, 8], pause: [8, 15], tune: 0.7, splice: true,
+    stages: [{ repeats: [1, 1] }],
+  },
+  thrush: {
+    places: [[-0.3, 22, 14], [0.8, 90, 16]], bout: [[60, 200], [30, 90]], answer: 0.07,
+    types: [60, 90], strophes: [1, 1], pause: [1.7, 4.2], tune: 2.5,
+    stages: [{ repeats: [2, 3], gap: [0.12, 0.3], once: true }],
+  },
+  chiffchaff: {
+    places: [[0.35, 16, 8], [-0.65, 55, 11]], bout: [[40, 150], [20, 80]], answer: 0.4,
+    types: [6, 9], strophes: [1, 3], pause: [8, 18], tune: 0.5,
+    stages: [{ notes: true, mixed: 3, repeats: [8, 22], every: [0.27, 0.33] }],
+  },
+  oriole: {
+    places: [[-0.7, 60, 18], [0.5, 140, 20]], bout: [[45, 120], [30, 100]], answer: 0.5,
+    types: [8, 14], strophes: [1, 2], pause: [15, 40], tune: 1.5, lead: 3, voice: { stretch: 1.15 },
+    stages: [{ repeats: [1, 1] }],
+  },
+  curlew: {
+    places: [[0.4, 70, 8], [-0.6, 180, 15]], bout: [[60, 150], [30, 100]], answer: 0.3,
+    types: [3, 5], strophes: [1, 2], pause: [18, 45], tune: 0.7,
+    stages: [
+      { repeats: [2, 4], gap: [0.45, 0.6], slow: 0.45, rise: 0.6, key: -1.5, once: true },
+      { pool: "curlewtrill", repeats: [3, 5], gap: [0.02, 0.06], rise: 0.15, vibrato: [0.8, 17.5] },
+      { pool: "curlewcall", repeats: [0, 2], gap: [0.7, 1.4] },
+    ],
+  },
+  swift: { sing: "screamingParty", places: [[0, 18, 12]], bout: [[30, 100], [20, 90]], pause: [3, 18], shift: -4 },
+  crane: { sing: "flock", places: [[0, 200, 130]], bout: [[200, 500], [60, 200]] },
+  nightjar: { sing: "churr", places: [[-0.45, 90, 5], [0.65, 170, 8]], bout: [[60, 200], [20, 90]] },
+};
 /** Where the rain lands: metres away over the ground and height. */
 const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
 const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
@@ -706,7 +759,7 @@ class Note {
  * `through` as in `way`, `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice.
  */
 class Call {
-  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], through = () => 1 }) {
+  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], through = () => 1, fade }) {
     const last = call.pitch.length - 1, bend = uniform(-0.03, 0.03), arch = uniform(-0.02, 0.02);
     this.pitch = call.pitch.map((f, n) => Math.log2(f * shift) + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last));
     this.level = call.level.map((db) => db + uniform(-1.5, 1.5));
@@ -714,6 +767,9 @@ class Call {
     this.partials = call.overtones.map((db, n) => (10 ** ((db + bright * n) / 20) * through(main * (n + 1))) / ground);
     if (air[2]) air = [(air[0] * through(air[2])) / ground, air[1], air[2]];
     Object.assign(this, { wait, loud: loud * 10 ** ((call.loud ?? 0) / 20), length: call.seconds * stretch, growl, rough, air, last, age: 0, phase: 0, turn: 0.25, beat: Math.random(), now: 0 });
+    // the start and end are rounded off over 5 and 7 % of the call, or over `fade` seconds
+    this.rise = fade ? this.length / fade : 20;
+    this.fall = fade ? this.length / fade : 14;
   }
   play(block, rate) {
     this.breath ??= new Breath(rate, this.rough[1]);
@@ -725,14 +781,14 @@ class Call {
       this.wait -= first / rate;
     }
     const { pitch, level, last, partials, growl } = this, whirl = this.air[2] / rate, waves = this.waver.map((w, n) => partials[n] * 10 ** ((n ? 3 : 1) * clamp(w.next(), -2, 1.5) / 20));
-    const breath = this.breath.next(), wind = this.wind.next(), rough = this.rough[0], air = this.air[0];
+    const air = this.air[0], breath = this.breath.next(), wind = air ? this.wind.next() : breath, rough = this.rough[0];
     for (let i = first; i < block.length;) {
       const t = this.age / rate, u = t / this.length;
       if (u >= 1) return false;
       const at = u * last, k = Math.min(last - 1, Math.floor(at)), x = at - k, a = pitch[Math.max(0, k - 1)], b = pitch[k], c = pitch[k + 1], d = pitch[Math.min(last, k + 2)];
       const step = 2 ** (b + 0.5 * x * (c - a + x * (2 * a - 5 * b + 4 * c - d + x * (3 * (b - c) + d - a)))) / rate;
       this.beat += (growl[1] * uniform(0.4, 1.6) * 16) / rate;
-      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, 20 * u, 14 * (1 - u)));
+      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, this.rise * u, this.fall * (1 - u)));
       const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16;
       let { now, phase, turn } = this;
       this.age += until - i;
@@ -744,6 +800,39 @@ class Call {
     }
     return true;
   }
+}
+
+/** A call of a bird on the wing, which flies straight past: `at(seconds into the call)` is where it is then. */
+class Passing extends Call {
+  constructor(options) {
+    super(options);
+    this.at = options.path;
+    this.place = this.at(0);
+  }
+  play(block, rate) {
+    const alive = super.play(block, rate);
+    this.place = this.at(this.age / rate);
+    return alive;
+  }
+}
+
+/** A whole number from `lo` to `hi`, both included. */
+const count = ([lo, hi]) => lo + Math.floor((hi - lo + 1) * Math.random());
+const middlePitch = (note) => note.pitch[note.pitch.length >> 1];
+
+/** The curves of a note with a regular vibrato of `depth` semitones, `speed` times a second, on top. */
+function trembling(note, depth, speed) {
+  const points = Math.ceil(note.seconds * speed * 6) + 2;
+  const between = (curve, u) => {
+    const at = u * (curve.length - 1), k = Math.min(curve.length - 2, Math.floor(at));
+    return curve[k] + (curve[k + 1] - curve[k]) * (at - k);
+  };
+  const phase = uniform(0, 1);
+  return {
+    ...note,
+    pitch: Array.from({ length: points }, (_, i) => between(note.pitch, i / (points - 1)) * 2 ** ((depth * sine(phase + (speed * note.seconds * i) / (points - 1))) / 12)),
+    level: Array.from({ length: points }, (_, i) => between(note.level, i / (points - 1))),
+  };
 }
 
 /** Loudness in dB of the partials of a hovering bumblebee's wings, from the wingbeat upwards, after the recordings; their phases are spread so that they never add up to one sharp pulse per beat. */
@@ -1297,6 +1386,269 @@ class Engine {
     animals.whales[1].theme = Math.floor(animals.song.length * Math.random()) - 1;
     animals.loons = [{ ...spot(-0.25, 60), wait: 2 }, { ...spot(0.7, 180), wait: uniform(20, 50) }].map((bird) => ({ ...bird, pitch: uniform(0.93, 1.04) })); // on the lake
     animals.owls = [{ ...spot(0.4, 40, 10), pitch: uniform(0.96, 1.04), wait: 2 }, { ...spot(-0.8, 120, 12), pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
+    this.setupBirds(animals);
+  }
+
+  /** One row of state per bird of BIRDS: the whole species waits on one clock, so that its birds take turns. */
+  setupBirds(animals) {
+    for (const [name, { places, bout }] of Object.entries(BIRDS)) {
+      const birds = places.map(([pan, far, z]) => ({ ...spot(pan, far, z), pitch: uniform(0.97, 1.03), songs: null, song: 0, left: 0 }));
+      animals[name] = { wait: uniform(0.3, 3), busy: 0, singing: uniform(...bout[0]), turn: 0, birds, flight: null };
+    }
+  }
+
+  /** The measured phrases of `pool`: each as its sections, or with `notes` every single note as a phrase of its own. */
+  phrases(pool, notes) {
+    const phrases = this.measured[pool];
+    return notes ? phrases.flatMap((p) => p.sections.flatMap((s) => s.notes.map((n) => ({ sections: [{ at: 0, notes: [{ ...n, at: 0 }] }] })))) : phrases;
+  }
+
+  /** The songs a bird knows: drawn once, without repeating a phrase until all of them are used. */
+  repertoire(name) {
+    const def = BIRDS[name], bags = def.stages.map(() => []);
+    const draw = (s) => {
+      const stage = def.stages[s], pool = this.phrases(stage.pool ?? name, stage.notes);
+      if (!bags[s].length) bags[s] = pool.slice();
+      return bags[s].splice(Math.floor(bags[s].length * Math.random()), 1)[0];
+    };
+    const size = (p) => p.sections.reduce((n, s) => n + s.notes.length, 0);
+    return Array.from({ length: count(def.types) }, () => ({
+      key: uniform(-def.tune, def.tune), stretch: uniform(0.94, 1.06),
+      stages: def.stages.map((stage, s) => {
+        if (stage.mixed) {
+          // notes of clearly different pitch, such as a chiff and a chaff
+          const chosen = [draw(s)];
+          for (let tries = 0; tries < 30 && chosen.length < stage.mixed; tries++) {
+            const next = draw(s);
+            if (chosen.every((p) => Math.abs(Math.log2(middlePitch(p.sections[0].notes[0]) / middlePitch(next.sections[0].notes[0]))) > 1.5 / 12)) chosen.push(next);
+          }
+          return chosen;
+        }
+        let phrase = draw(s);
+        if (def.splice) {
+          // the start of one song and the end of another
+          const other = draw(s), cut = phrase.seconds * uniform(0.45, 0.7), from = other.seconds * uniform(0.45, 0.7);
+          const head = phrase.sections.filter((p) => p.at < cut), tail = other.sections.filter((p) => p.at >= from);
+          if (head.length && tail.length) {
+            const last = head.at(-1), end = last.at + ((last.times ?? 1) - 1) * (last.every ?? 0) + Math.max(...last.notes.map((n) => n.at + n.seconds));
+            phrase = { sections: [...head, ...tail.map((p) => ({ ...p, at: end + 0.03 + p.at - tail[0].at }))] };
+          }
+        }
+        if (def.lead && size(phrase) < def.lead) {
+          // too few notes: the first one of another phrase goes before it
+          const first = draw(s).sections[0].notes[0], after = first.seconds + uniform(0.08, 0.16);
+          phrase = { sections: [{ at: 0, notes: [{ ...first, at: 0 }] }, ...phrase.sections.map((p) => ({ ...p, at: p.at + after }))] };
+        }
+        return [{ sections: phrase.sections.map((p) => (p.times ? { ...p, times: Math.max(2, p.times + count([-1, 1])) } : p)) }];
+      }),
+    }));
+  }
+
+  /**
+   * What `bird` sings next: the notes of a strophe with the seconds from its start, the pitch in semitones from measured
+   * and the stretch of each. Drawn here apart from the sound, so that it can be looked at.
+   */
+  strophe(name, bird) {
+    const def = BIRDS[name];
+    bird.songs ??= this.repertoire(name);
+    if (bird.left <= 0) { // on to another song
+      const next = Math.floor(Math.random() * (bird.songs.length - 1));
+      bird.song = next < bird.song ? next : next + 1;
+      bird.left = count(def.strophes);
+    }
+    bird.left--;
+    const song = bird.songs[bird.song], out = [];
+    let at = 0;
+    def.stages.forEach((stage, s) => {
+      const choices = song.stages[s], repeats = count(stage.repeats);
+      let previous = -1, run = 0;
+      for (let r = 0; r < repeats; r++) {
+        let pick = Math.floor(choices.length * Math.random());
+        if (pick === previous && ++run > 1 && choices.length > 1) pick = (pick + 1) % choices.length;
+        if (pick !== previous) { previous = pick; run = 0; }
+        const key = (def.shift ?? 0) + song.key + (stage.key ?? 0) + (stage.rise ?? 0) * r + uniform(-0.12, 0.12);
+        let end = at;
+        for (const section of choices[pick].sections) {
+          for (let k = 0; k < (stage.once ? 1 : section.times ?? 1); k++) {
+            for (const note of section.notes) {
+              const start = at + (section.at + k * (section.every ?? 0) + note.at) * song.stretch, stretch = song.stretch * uniform(0.95, 1.05);
+              out.push({ at: start, note, semitones: key + uniform(-0.06, 0.06), stretch, stage });
+              end = Math.max(end, start + note.seconds * stretch);
+            }
+          }
+        }
+        if (r === repeats - 1) at = end + (stage.gap ? uniform(...stage.gap) : 0.3);
+        else if (stage.every) at += uniform(...stage.every);
+        else at = end + uniform(...(stage.gap ?? [0.1, 0.2])) * (stage.slow ?? 1) ** (r / Math.max(1, repeats - 1));
+      }
+    });
+    return { notes: out, seconds: Math.max(0, ...out.map((n) => n.at + n.note.seconds * n.stretch)) };
+  }
+
+  /** The birds of BIRDS, as far as they can be heard. `tools` are the helpers of `animals`. */
+  birdsong(kind, tools) {
+    for (const [name, def] of Object.entries(BIRDS)) {
+      if (this.volume[name] <= AUDIBLE) continue;
+      const state = kind[name];
+      if (state.flight) this.soar(state);
+      // `busy` while a strophe lasts, however lively; only the silence after it gets shorter or longer
+      if (state.busy > 0) {
+        state.busy -= this.dt;
+        state.singing -= tools.dt;
+        continue;
+      }
+      const now = tools.due(name, state, ...def.bout);
+      if (state.moved) { // a new bout has begun: the silence before it is no part of it
+        state.moved = false;
+        state.singing += state.wait;
+        if (!state.flight) state.birds.forEach((bird, i) => {
+          const [pan, far, z] = def.places[i];
+          Object.assign(bird, spot(clamp(pan + uniform(-0.25, 0.25), -0.9, 0.9), far * uniform(0.75, 1.35), z * uniform(0.8, 1.25)));
+        });
+      }
+      if (!now) continue;
+      if (def.sing) this[def.sing](name, state, tools);
+      else this.turn(name, state, tools);
+    }
+  }
+
+  /** One strophe of one bird, then the pause before the same one goes on or another answers. */
+  turn(name, state, { call, tell }) {
+    const def = BIRDS[name], bird = state.birds[state.turn];
+    const { notes, seconds } = this.strophe(name, bird);
+    let first;
+    for (const { at, note, semitones, stretch, stage } of notes) {
+      const measured = stage.vibrato ? trembling(note, ...stage.vibrato) : note;
+      const sung = this.chirp(call, name, bird, measured, { wait: 0.002 + at, shift: bird.pitch * 2 ** (semitones / 12), stretch: stretch * (def.voice?.stretch ?? 1) });
+      first ??= sung;
+    }
+    state.busy = seconds;
+    if (first) tell(first, seconds);
+    if (Math.random() < def.answer && state.birds.length > 1) {
+      // the neighbour answers, with the same phrase if it knows it
+      let next = Math.floor(Math.random() * (state.birds.length - 1));
+      if (next >= state.turn) next++;
+      const other = state.birds[next], phrase = bird.songs[bird.song].stages[0][0];
+      other.songs ??= this.repertoire(name);
+      const same = other.songs.findIndex((song) => song.stages[0][0].sections[0].notes[0].pitch === phrase.sections[0].notes[0].pitch);
+      if (same >= 0 && Math.random() < 0.6) { other.song = same; other.left = count(def.strophes); }
+      state.turn = next;
+      state.wait = uniform(0.3, 1.6);
+    } else state.wait = logUniform(def.pause);
+  }
+
+  /** A note of `bird`; high ones are turned down, since they get annoying quickly. */
+  chirp(call, layer, bird, note, more, Voice = Call) {
+    const pitch = middlePitch(note) * more.shift;
+    return call(layer, bird, { call: note, pitch, loud: 1.4 * uniform(0.85, 1) * Math.min(1, 4500 / pitch) ** 2, bright: -1.5, rough: [0.05, 90], air: [0, 100, 0], wet: 0.45, ...more }, Voice);
+  }
+
+  /** A few swifts race past in a tight group, screaming: straight by at about 20 m/s. */
+  screamingParty(name, state, { call, tell }) {
+    const def = BIRDS[name], [[, far, z]] = def.places, pool = this.phrases(name, true);
+    const way = Math.random() < 0.5 ? -1 : 1, seconds = uniform(2.4, 4), speed = uniform(17, 23), closest = far * uniform(0.6, 1.3), height = z * uniform(0.8, 1.4);
+    // one object for all of them, which the map shows; at most 40 m to the side, so that the sound is never long on its way
+    const group = { x: -way * Math.min(40, (speed * seconds) / 2), y: closest, z: height };
+    let first;
+    for (let bird = count([4, 7]); bird > 0; bird--) {
+      const dx = uniform(-4, 4), dy = uniform(-3, 3), dz = uniform(-2, 2), voice = uniform(0.93, 1.07);
+      for (let n = count([1, 3]), at = uniform(0, seconds - 1); n > 0 && at < seconds - 0.3; n--) {
+        const note = any(pool).sections[0].notes[0], start = at;
+        const path = (t) => ({ x: clamp(way * speed * (start + t - seconds / 2) + dx, -40, 40), y: closest + dy, z: height + dz });
+        const scream = this.chirp(call, name, group, { ...note, overtones: [0] }, {
+          wait: 0.002 + start, shift: voice * 2 ** (def.shift / 12), stretch: uniform(0.8, 1.2), path, growl: [0.45, 120], rough: [0.3, 400], wet: 0.2,
+        }, Passing);
+        first ??= scream;
+        at += note.seconds + uniform(0.05, 0.6);
+      }
+    }
+    state.birds = [group];
+    state.busy = seconds;
+    if (first) tell(first, seconds);
+    state.wait = logUniform(def.pause);
+  }
+
+  /** Keep the flock of `state` flying on; once it has passed, the next one takes a while. */
+  soar(state) {
+    const flight = state.flight, [flock] = state.birds;
+    flight.t += this.dt;
+    flock.x = flight.x + flight.speed * flight.t;
+    if (flight.t <= flight.seconds) return;
+    state.flight = null;
+    state.wait = logUniform([25, 100]);
+  }
+
+  /**
+   * Cranes pass high up, calling all the time: many short trumpeting calls with a roll of about 20 pulses a second, and
+   * now and then a duet, his long low note and her two to four higher ones.
+   */
+  flock(name, state, { call, tell }) {
+    const pool = this.phrases(name, true).map((p) => p.sections[0].notes[0]), [[, far, z]] = BIRDS[name].places;
+    if (!state.flight) {
+      const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(150, 300), speed = way * uniform(12, 17);
+      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members: Array.from({ length: count([4, 7]) }, () => uniform(0.92, 1.08)) };
+      state.birds = [{ x, y: far * uniform(0.5, 1.2), z: z * uniform(0.7, 1.3) }];
+    }
+    const { flight } = state, [flock] = state.birds, seconds = uniform(1.8, 3.5);
+    let first;
+    const trumpet = (at, voice, note, stretch, loud) => {
+      const place = { x: flock.x + flight.speed * at + uniform(-12, 12), y: flock.y + uniform(-15, 15), z: flock.z + uniform(-8, 8) };
+      // approaching it sounds higher, leaving lower
+      const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
+      const sung = this.chirp(call, name, place, note, { wait: 0.002 + at, shift: voice * (SPEED / (SPEED - closing)), stretch, growl: [0.85, uniform(18, 22)], bright: 0, wet: 0.5, rough: [0.15, 200] });
+      sung.note.loud *= loud;
+      first ??= sung;
+    };
+    for (let n = count([4, 9]); n > 0; n--) trumpet(uniform(0, seconds - 0.4), any(flight.members) * uniform(0.97, 1.03), any(pool), uniform(0.9, 1.3), uniform(0.5, 1));
+    if (Math.random() < 0.2) {
+      const sorted = [...pool].sort((a, b) => middlePitch(a) - middlePitch(b)), low = sorted[count([0, 2])], high = sorted[sorted.length - 1 - count([0, 2])];
+      const start = uniform(0, 0.6), long = uniform(0.45, 0.6);
+      trumpet(start, 0.95, low, long / low.seconds, 1.2);
+      for (let k = 0, at = start + long + 0.05, n = count([2, 4]); k < n; k++, at += uniform(0.24, 0.3)) trumpet(at, 1.08, high, 0.2 / high.seconds, 1);
+    }
+    state.busy = seconds;
+    if (first) tell(first, seconds);
+    state.wait = logUniform([0.05, 0.8]);
+  }
+
+  /**
+   * A nightjar churrs without a break for a minute or more, as the bout lasts: a longer phrase at about 2.1 kHz with 27
+   * pulses a second, a shorter one at about 1.85 kHz with 40, and so on. Turning its head, it gets louder or softer. In the
+   * end it slows down. Each call here makes about six seconds of it.
+   */
+  churr(name, state, { call, tell }) {
+    const bird = state.birds[state.turn];
+    if (bird.gain === undefined || state.fresh) { bird.gain = 1; bird.tilt = 0; bird.turns = 0; state.fresh = false; }
+    let at = 0, first;
+    const phrase = (seconds, pitch, rate, loud) => {
+      const note = { seconds, pitch: [pitch, pitch * uniform(0.995, 1.005)], level: [uniform(-2, 0), uniform(-2, 0)], overtones: [0] };
+      const sung = this.chirp(call, name, bird, note, { wait: 0.002 + at, shift: bird.pitch * 2 ** (bird.tilt / 12), stretch: 1, fade: 0.012, growl: [0.92, rate], wet: 0.5 });
+      sung.note.loud *= bird.gain * loud;
+      first ??= sung;
+      at += seconds;
+    };
+    const ending = state.singing < 12;
+    if (ending) {
+      for (let k = 0; k < 10; k++) phrase(uniform(0.3, 0.4) + 0.05 * k, 2000 * uniform(0.99, 1.01), 27 * 0.88 ** k * uniform(0.93, 1.07), 1 - 0.07 * k);
+    } else {
+      while (at < 6) {
+        if ((bird.turns -= 3) <= 0) { // the head turns
+          bird.turns = uniform(3, 15);
+          bird.gain = 10 ** (uniform(-8, 0) / 20);
+          bird.tilt = uniform(-0.3, 0.3);
+        }
+        phrase(uniform(1.2, 3.2), 2080, uniform(26, 28), 1);
+        phrase(uniform(0.4, 1), 1840, uniform(38, 41), 0.8);
+      }
+    }
+    tell(first, at);
+    state.busy = at - this.dt / 2;
+    state.wait = 0;
+    if (ending) { // another one takes over after a while
+      state.singing = 0;
+      state.turn = (state.turn + 1) % state.birds.length;
+      state.fresh = true;
+    }
   }
 
   /**
@@ -1382,7 +1734,7 @@ class Engine {
     const { crickets, blackbirds, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales } = this.volume, { brightness, lively } = this.params;
     // `wet` of a note is how much its surroundings throw back: open grass little, rock, forest and water much
     const call = (layer, animal, note, Voice = Note) => {
-      const from = way(animal), moving = Voice === Bee, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
+      const from = way(animal), moving = Voice === Bee || Voice === Passing, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
       const loud = gain * (note.pitch / 1500) ** (brightness / 2) * note.loud;
       const voice = {
         layer, pan: from.pan, ear: direction(from.side), wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,
@@ -1411,6 +1763,7 @@ class Engine {
       }
       return animal.wait <= 0;
     };
+    this.birdsong(kind, { call, tell, due, dt });
     if (crickets > AUDIBLE) {
       for (const c of kind.crickets) {
         if (!due("crickets", c, [15, 90], [4, 45])) continue;
@@ -1663,7 +2016,7 @@ class Engine {
       block.fill(0);
       const alive = v.note.play(block, this.rate);
       if (this.watched) this.track(v.layer, block, this.volume[v.layer] * (v.moving ? v.gain : 1));
-      if (v.moving) return this.fly(v, block, kind.bee, alive);
+      if (v.moving) return this.fly(v, block, alive);
       const angle = ((clamp(v.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, gain = Math.SQRT2 * this.volume[v.layer];
       const l = gain * Math.cos(angle), r = gain * Math.sin(angle), wet = this.volume[v.layer] * v.wet, { send } = v;
       if (!turning) {
@@ -1693,10 +2046,10 @@ class Engine {
    * A voice on its way, at `v.note.place`: what it sends now arrives after as long as the way takes, so its pitch shifts as it passes.
    * Writes into `block`; tells whether there is more to come.
    */
-  fly(v, block, bee, alive) {
+  fly(v, block, alive) {
     const { rate, worn, before } = this, [left, right] = this.tail, size = 8192, mask = size - 1;
     const { place } = v.note, from = way(place), angle = Math.acos(clamp(from.side, -1, 1));
-    Object.assign(bee, place);
+    Object.assign(v.place, place);
     const pan = ((clamp(from.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, volume = this.volume[v.layer], late = from.delay * rate;
     const k = 2 * rate, scale = 1 / (BETA + k), goal = {
       gain: from.gain, late, l: Math.SQRT2 * volume * Math.cos(pan), r: Math.SQRT2 * volume * Math.sin(pan),
@@ -2490,6 +2843,7 @@ class Engine {
     for (const [layer, [far, z]] of Object.entries(FALLS)) put(layer, ...rain.sides.map(([pan]) => spot(pan, far, z)));
     put("thunder", storm.place);
     for (const [layer, list] of [["blackbirds", animals.blackbirds], ["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["bees", [animals.bee]], ["whales", animals.whales]]) put(layer, ...list);
+    for (const name of Object.keys(BIRDS)) if (name !== "crane" || animals.crane.flight) put(name, ...animals[name].birds);
     return out;
   }
 
