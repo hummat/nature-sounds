@@ -274,5 +274,8 @@
  {"id": 790754, "user": "JWS24", "sound": "campfire", "parts": [[1, 13], [14, 26]], "labels": {}, "note": "Open log fire.", "licence": "CC0"},
  {"id": 721816, "user": "ghosting11", "sound": "campfire", "parts": [[19, 31], [31, 43], [47, 59]], "labels": {}, "note": "Campfire in the desert at night, after the coyotes; a faint road far off.", "licence": "CC0"},
  {"id": 714776, "user": "KVV_Audio", "sound": "campfire", "parts": [[1, 13], [20, 32], [36, 48]], "labels": {}, "note": "Backyard campfire in winter.", "licence": "CC0"},
- {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"}
+ {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"},
+ {"id": 361111, "user": "YleArkisto", "sound": "lapping", "parts": [[12, 24], [60, 72], [100, 112], [175, 187]], "labels": {"water": "lake", "floor_db": -20}, "note": "Fibreglass rowing boat drifting on a lake, waves against the hull."},
+ {"id": 637980, "user": "kyles", "sound": "lapping", "parts": [[5, 17], [30, 42], [60, 72], [90, 102]], "labels": {"floor_db": -20}, "note": "Waves lap at the hull of a small boat; distant birds."},
+ {"id": 637645, "user": "kyles", "sound": "lapping", "parts": [[2, 14], [16, 28], [30, 42]], "labels": {"water": "lake", "floor_db": -20}, "note": "Lake waves against the hull of a fishing boat; some people."}
 ]

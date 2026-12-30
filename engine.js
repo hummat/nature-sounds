@@ -6,7 +6,8 @@
 //
 // Every source has a place in metres: x to the right, y ahead, z up, the listener at the origin with the head `HEAD` above it.
 // `way` tells what arrives from there. Two channels are made from it for loudspeakers (only loudness differs) or, with
-// `params.ears`, for headphones (a sphere as a head: each ear has its own delay and shadow).
+// `params.ears`, for headphones: a measured head filters every direction (see `Ears`). `params.place` is where the listener
+// is (0 in front of it, 1 in the middle, 2 on the water), which moves the sources around (see `at`).
 const N = 2048, HOP = 512, HALF = N / 2, BANDS = 32, LEVELS = 10, COMPS = 6, MODS = 12;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const uniform = (lo, hi) => lo + (hi - lo) * Math.random();
@@ -31,10 +32,9 @@ function sine(turns) {
 
 const HEAD = 1.6, SPEED = 343, HEAD_RADIUS = 0.0875; // m, m/s, m
 
-/** The place `far` metres away over the ground at height `z`; `pan` is the sine of its direction (-1 left, 1 right), `side` the same seen from the head. */
+/** The place `far` metres away over the ground at height `z`, seen from in front of it; `pan` is the sine of its direction (-1 left, 1 right). */
 function spot(pan, far, z = 0) {
-  const x = far * pan;
-  return { x, y: far * Math.sqrt(Math.max(0, 1 - pan * pan)), z, pan, side: x / Math.hypot(far, z - HEAD) };
+  return { x: far * pan, y: far * Math.sqrt(Math.max(0, 1 - pan * pan)), z, pan };
 }
 
 /**
@@ -89,12 +89,195 @@ const seaLoss = (f) => {
 function way({ x, y, z }) {
   const flat = Math.hypot(x, y), metres = Math.hypot(flat, z - HEAD);
   return {
-    pan: flat ? x / flat : 0, side: x / metres, gain: spread(metres), delay: metres / SPEED, echo: Math.min(1.5, Math.sqrt(metres / 40)),
+    pan: flat ? x / flat : 0, turn: turnAt(Math.atan2(x, y), Math.atan2(z - HEAD, flat)), gain: spread(metres), delay: metres / SPEED, echo: Math.min(1.5, Math.sqrt(metres / 40)),
     through: z < 0 ? (f) => 10 ** ((-seaLoss(f) * metres) / 20000) : (f) => 10 ** ((-absorption(f) * metres) / 20),
   };
 }
 
-// The head. Angles count from the axis of one ear (0: the source is right beside that ear), directions are kept every 5 degrees.
+const COS = Float64Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N));
+const SIN = Float64Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N));
+const SWAPS = {};
+/** Pairs of places whose bits are in reverse order, for a transform of `size`. */
+function swapsFor(size) {
+  const swaps = [];
+  for (let i = 1, j = 0; i < size; i++) {
+    let bit = size >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) swaps.push(i, j);
+  }
+  return Uint16Array.from(swaps);
+}
+
+/**
+ * In-place inverse FFT (unscaled) of `re` and `im`, a power of two up to N long, and at least 16. With the two swapped,
+ * `transform(im, re)`, it goes forwards.
+ */
+function transform(re, im) {
+  const size = re.length, swaps = (SWAPS[size] ??= swapsFor(size));
+  for (let n = 0; n < swaps.length; n += 2) {
+    const i = swaps[n], j = swaps[n + 1];
+    let t = re[i]; re[i] = re[j]; re[j] = t;
+    t = im[i]; im[i] = im[j]; im[j] = t;
+  }
+  for (let a = 0; a < size; a += 4) { // the first two rounds need no multiplication
+    const b = a + 1, c = a + 2, d = a + 3;
+    const sr = re[a] + re[b], si = im[a] + im[b], dr = re[a] - re[b], di = im[a] - im[b];
+    const tr = re[c] + re[d], ti = im[c] + im[d], er = re[c] - re[d], ei = im[c] - im[d];
+    re[a] = sr + tr; im[a] = si + ti;
+    re[b] = dr - ei; im[b] = di + er;
+    re[c] = sr - tr; im[c] = si - ti;
+    re[d] = dr + ei; im[d] = di - er;
+  }
+  const odd = Math.log2(size) % 2 === 1;
+  for (let j = 0; odd && j < 4; j++) { // one round on its own, if the number of rounds is odd
+    const wr = COS[(j * N) / 8], wi = SIN[(j * N) / 8];
+    for (let a = j; a < size; a += 8) {
+      const b = a + 4, xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+      re[b] = re[a] - xr; im[b] = im[a] - xi;
+      re[a] += xr; im[a] += xi;
+    }
+  }
+  for (let span = odd ? 32 : 16; span <= size; span <<= 2) { // two rounds at once save a quarter of the multiplications and half of the memory access
+    const part = span >> 2, step = N / span;
+    for (let j = 0; j < part; j++) {
+      const at = j * step, wr = COS[at], wi = SIN[at], vr = COS[2 * at], vi = SIN[2 * at], ur = COS[3 * at], ui = SIN[3 * at];
+      for (let a = j; a < size; a += span) {
+        const b = a + part, c = b + part, d = c + part;
+        const ar = re[a], ai = im[a], bx = re[b], by = im[b], cx = re[c], cy = im[c], dx = re[d], dy = im[d];
+        const br = bx * vr - by * vi, bi = bx * vi + by * vr, cr = cx * wr - cy * wi, ci = cx * wi + cy * wr, dr = dx * ur - dy * ui, di = dx * ui + dy * ur;
+        const pr = ar + br, pi = ai + bi, mr = ar - br, mi = ai - bi, sr = cr + dr, si = ci + di, tr = cr - dr, ti = ci - di;
+        re[a] = pr + sr; im[a] = pi + si;
+        re[b] = mr - ti; im[b] = mi + tr;
+        re[c] = pr - sr; im[c] = pi - si;
+        re[d] = mr + ti; im[d] = mi - tr;
+      }
+    }
+  }
+}
+
+// Directions from the head for headphones: every 7.5 degrees around (clockwise from ahead) and every 15 degrees up from 30
+// below. A direction is one number, `turn`.
+const AROUND = 48, RINGS = 9, RING = Math.PI / 12, LOWEST = -Math.PI / 6;
+function turnAt(azimuth, elevation) {
+  const ring = clamp(Math.round((elevation - LOWEST) / RING), 0, RINGS - 1);
+  return ring * AROUND + (ring === RINGS - 1 ? 0 : (Math.round((azimuth * AROUND) / (2 * Math.PI)) % AROUND + AROUND) % AROUND);
+}
+/** Noise or drops at the ears' height or at `elevation`, from where `pan` is in front. */
+const toward = (pan, elevation = 0) => ({ pan, turn: turnAt(Math.asin(clamp(pan, -1, 1)), elevation) });
+/** An angle between -pi and pi. */
+const wrap = (angle) => angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
+
+// The measured head that is worn, one of heads.json (see `load` in compare/ears.py for its format). Its levels are unpacked
+// before they get here, because the audio thread of a browser has no `atob`.
+const EAR = 0;
+const headOf = ({ heads, ...grid }) => ({ ...grid, ...heads[EAR], db: Array.from(Int8Array.from(atob(heads[EAR].db), (c) => c.charCodeAt(0))) });
+// Filters are designed on `DESIGN` points, `TAPS` of them are kept; `LATE` samples before both ears leave room for the delays.
+const DESIGN = 512, TAPS = 96, LATE = 8, BLOCK = 2 * HOP;
+/** Drops are filtered one by one and need less care, so only this much of each filter is used for them. */
+const SHORT = 64;
+
+/**
+ * The measured head: each ear is minimum phase with the measured loudness, then delayed. For every `turn` there is that
+ * `design` (all that noise needs), the impulse responses (`taps`, for drops) and their spectra on `BLOCK` points
+ * (`spectrum`, for the buses). Each is made when first needed and kept.
+ */
+class Ears {
+  constructor({ points: [low, high, count], elevations, azimuth, db_step: step, db, itd_us: itd }, rate) {
+    Object.assign(this, { rate, elevations, azimuth, itd, points: count, designs: [], responses: [], spectra: [] });
+    this.db = Float32Array.from(db, (v) => v * step);
+    // between which of the points each bin lies; outside them the level stays at the end value
+    this.at = Array.from({ length: DESIGN / 2 + 1 }, (_, k) => {
+      const at = clamp((Math.log(Math.max(1, (k * rate) / DESIGN) / low) / Math.log(high / low)) * (count - 1), 0, count - 1.001);
+      return [Math.floor(at), at % 1];
+    });
+    this.re = new Float64Array(DESIGN);
+    this.im = new Float64Array(DESIGN);
+    this.blockRe = new Float64Array(BLOCK);
+    this.blockIm = new Float64Array(BLOCK);
+  }
+  /** The grid directions around `turn` and their shares. */
+  around(turn) {
+    const { elevations, azimuth } = this, ring = Math.round(360 / azimuth);
+    const degrees = (turn % AROUND) * (360 / AROUND), up = clamp((Math.floor(turn / AROUND) * RING + LOWEST) * (180 / Math.PI), elevations[0], 90);
+    const heights = [...elevations, 90], above = Math.max(1, heights.findIndex((h) => h >= up)), share = (up - heights[above - 1]) / (heights[above] - heights[above - 1]);
+    const left = Math.floor(degrees / azimuth), turned = degrees / azimuth - left;
+    return [[above - 1, 1 - share], [above, share]].flatMap(([row, part]) => (row === elevations.length
+      ? [[row * ring, part]]
+      : [[row * ring + left, part * (1 - turned)], [row * ring + ((left + 1) % ring), part * turned]]));
+  }
+  /** Level (natural logarithm) and minimum phase of each ear at the bins of `DESIGN`, and its delay in samples. */
+  design(turn) {
+    return (this.designs[turn] ??= this.make(turn));
+  }
+  make(turn) {
+    const { re, im, at, points, rate } = this, n = DESIGN, half = n / 2;
+    const level = [new Float32Array(points), new Float32Array(points)];
+    let itd = 0;
+    for (const [direction, share] of this.around(turn)) {
+      if (!share) continue;
+      itd += share * this.itd[direction];
+      for (let ear = 0; ear < 2; ear++) for (let p = 0; p < points; p++) level[ear][p] += share * this.db[(2 * direction + ear) * points + p];
+    }
+    // minimum phase from the cepstrum of the levels; both ears share the transforms, as real and imaginary part
+    for (let k = 0; k <= half; k++) {
+      const [i, t] = at[k];
+      for (let ear = 0; ear < 2; ear++) (ear ? im : re)[k] = (level[ear][i] + (level[ear][i + 1] - level[ear][i]) * t) * (Math.LN10 / 20) / n;
+      re[(n - k) % n] = re[k];
+      im[(n - k) % n] = im[k];
+    }
+    transform(re, im);
+    for (let i = 1; i < half; i++) { re[i] *= 2; im[i] *= 2; }
+    re.fill(0, half + 1);
+    im.fill(0, half + 1);
+    transform(im, re);
+    const [ll, lp, rl, rp] = Array.from({ length: 4 }, () => new Float32Array(half + 1));
+    for (let k = 0; k <= half; k++) {
+      const j = (n - k) % n;
+      ll[k] = (re[k] + re[j]) / 2; lp[k] = (im[k] - im[j]) / 2; rl[k] = (im[k] + im[j]) / 2; rp[k] = (re[j] - re[k]) / 2;
+    }
+    const [left, right] = [Math.max(itd, 0), Math.max(-itd, 0)].map((us) => LATE + us * 1e-6 * rate);
+    return { ears: [{ level: ll, phase: lp, delay: left }, { level: rl, phase: rp, delay: right }] };
+  }
+  /** The impulse responses [left, right]. */
+  taps(turn) {
+    if (this.responses[turn]) return this.responses[turn];
+    const { re, im } = this, n = DESIGN, half = n / 2, [l, r] = this.design(turn).ears;
+    for (let k = 0; k <= half; k++) {
+      const j = (n - k) % n, late = (-2 * Math.PI * k) / n, edge = k % half === 0; // at both ends the spectrum is real
+      const left = Math.exp(l.level[k]) / n, right = Math.exp(r.level[k]) / n, x = l.phase[k] + late * l.delay, y = r.phase[k] + late * r.delay;
+      const a = left * Math.cos(x), b = edge ? 0 : left * Math.sin(x), c = right * Math.cos(y), d = edge ? 0 : right * Math.sin(y);
+      re[k] = a - d; im[k] = b + c;
+      re[j] = a + d; im[j] = c - b;
+    }
+    transform(re, im);
+    const taps = [new Float32Array(TAPS), new Float32Array(TAPS)];
+    for (let i = 0; i < TAPS; i++) {
+      const fade = i < TAPS - 32 ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (i - TAPS + 33)) / 33);
+      taps[0][i] = fade * re[i];
+      taps[1][i] = fade * im[i];
+    }
+    return (this.responses[turn] = taps);
+  }
+  /** Real and imaginary part of the left ear, then of the right one, at the bins of `BLOCK` up to half of it. */
+  spectrum(turn) {
+    if (this.spectra[turn]) return this.spectra[turn];
+    const { blockRe: re, blockIm: im } = this, [left, right] = this.taps(turn);
+    re.fill(0); im.fill(0);
+    re.set(left); im.set(right);
+    transform(im, re);
+    const spectrum = Array.from({ length: 4 }, () => new Float64Array(HOP + 1)), [lr, li, rr, ri] = spectrum;
+    for (let k = 0; k <= HOP; k++) {
+      const j = (BLOCK - k) % BLOCK;
+      lr[k] = (re[k] + re[j]) / 2; li[k] = (im[k] - im[j]) / 2;
+      rr[k] = (im[k] + im[j]) / 2; ri[k] = (re[j] - re[k]) / 2;
+    }
+    return (this.spectra[turn] = spectrum);
+  }
+}
+
+// The sphere as a head, which is enough for thunder: it has next to nothing above 2 kHz. Angles count from the axis of one
+// ear (0: the source is right beside that ear), directions are kept every 5 degrees.
 const STEP = Math.PI / 36, TURNS = 37;
 const direction = (side) => Math.round(Math.acos(clamp(side, -1, 1)) / STEP); // of the right ear; the left one has TURNS - 1 - that
 const BETA = (2 * SPEED) / HEAD_RADIUS; // rad/s, the corner of the head's shadow
@@ -105,7 +288,7 @@ const lag = (angle) => (HEAD_RADIUS / SPEED) * (angle < Math.PI / 2 ? 1 - Math.c
 /** One ear at `rate`: the filter y = b0 x + b1 x1 - a y1 for the shadow, and the delay in whole and part samples. */
 function earAt(angle, rate) {
   const k = 2 * rate, gain = alpha(angle), late = lag(angle) * rate;
-  return { b0: (BETA + gain * k) / (BETA + k), b1: (BETA - gain * k) / (BETA + k), a: (BETA - k) / (BETA + k), nearest: Math.round(late), whole: Math.floor(late), part: late % 1 };
+  return { b0: (BETA + gain * k) / (BETA + k), b1: (BETA - gain * k) / (BETA + k), a: (BETA - k) / (BETA + k), whole: Math.floor(late), part: late % 1 };
 }
 
 /** The shock wave `wave` as the ear at `angle` hears it, `at` samples later. */
@@ -422,6 +605,26 @@ function crackle(rate, { low, high, burst, modes = 0, from, to, fade, body }) {
   };
 }
 
+/**
+ * A wave slaps the hull of a wooden boat: the planks answer with a few dull modes, and water splashes along them. `hollow`
+ * is how long they ring (s) and how much of it is the boat rather than the water (0 to 1).
+ */
+function slap(rate, [low, high], fade, hollow) {
+  return () => {
+    const splash = unit(splat(rate, low, high, fade * uniform(0.7, 1.3), uniform(0.004, 0.012)));
+    const out = new Float32Array(Math.max(splash.length, Math.min(N + HOP, Math.ceil(6 * hollow * rate))));
+    out.set(splash);
+    for (const pitch of [uniform(95, 130), uniform(170, 230), uniform(290, 390)]) {
+      const die = 1 / (hollow * uniform(0.6, 1.3)), loud = uniform(0.4, 1) * Math.sqrt((3 * die) / rate);
+      for (let i = 0; i < out.length; i++) {
+        const t = i / rate, end = Math.min(1, (5 * (out.length - i)) / out.length);
+        out[i] += loud * sine(pitch * t) * Math.min(1, t / 0.004) * Math.exp(-die * t) * end;
+      }
+    }
+    return unit(out);
+  };
+}
+
 /** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, are left out: they only hiss. */
 const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
 /** Where the water of the brook gurgles: pan and metres away. */
@@ -613,6 +816,8 @@ const BALANCE = {
   deer: 1, seals: 5,
   brook: 2, campfire: 15.5,
 };
+/** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
+const WORN = { greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, campfire: 2 };
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
  * recordings. The first three are small and clatter.
@@ -702,8 +907,10 @@ const BIRDS = {
 /** Where the rain lands: metres away over the ground and height. */
 const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
 const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
-/** How much a sound at a place high or low is closer to straight ahead for the ears. */
-const narrow = ([far, z]) => far / Math.hypot(far, z - HEAD);
+/** On the water the shore is this far off, to the left, with everything that is on land. */
+const SHORE = 90, SHORE_AZIMUTH = -Math.PI / 2;
+/** Where the brook runs past in the middle of it: x and y in metres of its places, from one side to the other. */
+const PAST = [[-8, -3], [-3, 1], [2, 3], [8, 5]];
 const AUDIBLE = 0.003, MASTER = 0.17;
 /** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down. */
 const CEILING = 0.7 / MASTER;
@@ -1370,7 +1577,7 @@ const band = (q, low, high) => (q * high) / ((q + low) * (q + high));
 const between = (x, low, high, steep) => 1 / ((1 + Math.exp(2 * steep * (low - x))) * (1 + Math.exp(2 * steep * (x - high))));
 
 class Engine {
-  constructor({ calls, ...model }, sampleRate) {
+  constructor({ calls, head, ...model }, sampleRate) {
     this.measured = calls; // animal calls
     this.calls = []; // {layer, x, y, z, seconds, loud} of every call and breaking wave since the caller last emptied it
     this.rate = sampleRate;
@@ -1380,6 +1587,7 @@ class Engine {
       ...silent(),
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
       ears: 0, // 0: loudspeakers, where `width` sets how far apart the channels are; 1: headphones
+      place: 0, // where the listener is: 0 in front of it, 1 in the middle, 2 on the water
       lightning: 0, strikes: 2, distance: 4, power: 0.5, bangs: 0, // strikes per minute, distance in km; lightning is only seen, never heard
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
@@ -1430,16 +1638,6 @@ class Engine {
     this.flashes = []; // lightning since the last look
     this.weather = { wind: 0, rain: 0 }; // now at the lake, in m/s and mm per hour
     this.window = Float32Array.from({ length: N }, (_, i) => Math.sin((Math.PI * i) / N));
-    this.cos = Float64Array.from({ length: N }, (_, i) => Math.cos((2 * Math.PI * i) / N));
-    this.sin = Float64Array.from({ length: N }, (_, i) => Math.sin((2 * Math.PI * i) / N));
-    const swaps = []; // pairs of places whose bits are in reverse order
-    for (let i = 1, j = 0; i < N; i++) {
-      let bit = N >> 1;
-      for (; j & bit; bit >>= 1) j ^= bit;
-      j ^= bit;
-      if (i < j) swaps.push(i, j);
-    }
-    this.swaps = Uint16Array.from(swaps);
     this.re = new Float64Array(N);
     this.im = new Float64Array(N);
     this.ll = new Float64Array(knots.length); // power in the left ear, in the right one, and what both share
@@ -1449,11 +1647,19 @@ class Engine {
     // Headphones: `headphones` for noise, drops and new thunder; `worn` moves there over a few blocks, for what plays on.
     Object.assign(this, { headphones: false, worn: 0, before: 0, skewed: false });
     this.li = new Float64Array(knots.length); // imaginary part of what both ears share
-    this.buses = []; // mono sound per direction, on its way to the two ears
-    Object.assign(this, { ahead: [new Float32Array(2 * HOP), new Float32Array(2 * HOP)], pole: [0, 0], ringing: 0 });
-    this.side = Array.from({ length: TURNS }, (_, n) => earAt(n * STEP, sampleRate));
+    this.ears = new Ears(head, sampleRate);
+    this.buses = []; // mono sound per direction in this block, on its way to the two ears
+    this.sounding = []; // the directions whose bus holds some
+    this.mixed = Array.from({ length: 4 }, () => new Float64Array(HOP + 1)); // the spectra of both ears, added up over the buses
+    this.busRe = new Float64Array(BLOCK);
+    this.busIm = new Float64Array(BLOCK);
+    this.mono = new Float32Array(HOP);
+    this.rest = 0; // blocks until the next drop may be filtered
+    this.stance = undefined; // how much of each `place` the listener is in; follows `params.place`
+    this.shifting = false; // is it on the way to another one?
+    this.moves = 0; // counts the blocks on the way
     this.heads = []; // noise weights per direction, filled when needed
-    this.everywhere = this.weights((n, f) => [1, 1, this.diffuse(f), 0]);
+    this.everywhere = this.weights((k) => [1, 1, this.diffuse(this.binFreq[k]), 0]);
     this.airs = {}; // what air leaves of the power at each knot, for far noise
     this.tail = [new Float32Array(2 * N), new Float32Array(2 * N)];
     this.out = [new Float32Array(HOP), new Float32Array(HOP)];
@@ -1468,6 +1674,71 @@ class Engine {
     this.setupAnimals();
     this.setupBrook();
     this.setupFire();
+    this.setupPlaces();
+  }
+
+  /**
+   * What the other places make of each source: `behind` mirrors it behind the listener in the middle and `up` raises it
+   * there, `middle` is where it is instead; on the water the shore takes it, unless it `stays` where it is in the middle.
+   */
+  setupPlaces() {
+    const { wind, rain } = this.kinds, { animals, brook } = this.kinds;
+    const half = (list, more) => list.forEach((source, n) => Object.assign(source, { behind: n % 2 === 1, ...more }));
+    for (const list of [wind.gaps, wind.trees]) half(list);
+    for (const source of [...wind.sources, ...wind.open]) source.stays = true;
+    wind.field.behind = true;
+    for (const list of [animals.crickets, animals.frogs, animals.toads, animals.wolves, animals.cows, animals.deer.stags]) half(list);
+    for (const list of [animals.blackbirds, animals.cuckoos, animals.pigeons, animals.woodpeckers, animals.owls, animals.ravens, animals.gulls]) half(list, { up: true });
+    for (const name of Object.keys(BIRDS)) half(animals[name].birds, { up: true });
+    animals.bee.behind = true;
+    for (const source of [...animals.loons, ...animals.whales, ...animals.seals.seals]) source.stays = true;
+    brook.places.forEach((place, n) => { place.middle = { x: PAST[n][0], y: PAST[n][1], z: 0 }; });
+    // rain on the ground and on water all around, on leaves as far as the trees
+    rain.places = Object.fromEntries(Object.entries(FALLS).map(([layer, [far, z]]) => [layer, rain.sides.map(([pan], n) => (
+      { ...spot(pan, far, z), behind: n === 1, stays: layer !== "leaves" }))]));
+    rain.above = { x: 0, y: FALLS.leaves[0], z: FALLS.leaves[1], middle: { x: 0, y: 0.5, z: HEAD + 5 } };
+  }
+
+  /** `way` from a source that does not move about, worked out again only while the listener changes places. */
+  seen(source) {
+    if (source.moves !== this.moves) {
+      source.moves = this.moves;
+      source.seen = way(this.at(source));
+    }
+    return source.seen;
+  }
+
+  /**
+   * Where a source is from where the listener is; `x`, `y` and `z` of `source` are its place seen from in front. On the way
+   * from one place to another it goes around the listener, never through.
+   */
+  at(source) {
+    const [front, middle, water] = this.stance;
+    if (front === 1) return source;
+    const { x, y, z } = source, azimuth = Math.atan2(x, y), flat = Math.hypot(x, y);
+    let turned = 0, far = flat, high = z;
+    if (source.middle) {
+      const { x, y } = source.middle;
+      turned = wrap(Math.atan2(x, y) - azimuth);
+      far = Math.hypot(x, y);
+      high = source.middle.z;
+    } else {
+      if (source.behind) turned = wrap(Math.PI - 2 * azimuth);
+      if (source.up) { // as far away, but twice as high in the sky and more
+        const slant = Math.hypot(flat, z - HEAD), up = Math.min((70 * Math.PI) / 180, 2 * Math.atan2(z - HEAD, flat) + 0.17);
+        far = slant * Math.cos(up);
+        high = HEAD + slant * Math.sin(up);
+      }
+    }
+    let swung = turned, away = far, height = high;
+    if (!source.stays) {
+      swung = wrap(SHORE_AZIMUTH + 0.5 * azimuth - azimuth);
+      away = Math.max(flat, SHORE + flat / 2);
+      height = z;
+    }
+    const around = azimuth + middle * turned + water * swung;
+    const out = Math.max(0.01, flat) ** front * Math.max(0.01, far) ** middle * Math.max(0.01, away) ** water;
+    return { x: out * Math.sin(around), y: out * Math.cos(around), z: front * z + middle * high + water * height };
   }
 
   setupBrook() {
@@ -1480,7 +1751,7 @@ class Engine {
       };
     });
     this.kinds.brook = {
-      tint: [], tone: new Float64Array(BANDS), places, banks: BUBBLES.map((radii) => new Bank(babble(this.rate, radii), 40)),
+      tint: [], tone: new Float64Array(BANDS), places, rush: [-0.6, 0.6].map((pan) => { const home = spot(pan, 5); return { ...home, gain: way(home).gain }; }), banks: BUBBLES.map((radii) => new Bank(babble(this.rate, radii), 40)),
       shimmer: [new Smooth(1.5, this.dt), new Smooth(1.5, this.dt)],
     };
   }
@@ -1495,13 +1766,17 @@ class Engine {
     this.tapInto("brook");
     const rushing = level * (0.6 + 0.8 * size);
     kind.shimmer.forEach((shimmer, n) => {
-      const power = 2e-5 * rushing ** 2 * Math.exp(0.3 * shimmer.next());
-      this.paint((x) => between(x, Math.log(250), Math.log(1000), 2), power, n ? 0.6 : -0.6, n ? 0.6 : -0.6, true);
+      const home = kind.rush[n], from = this.seen(home);
+      const power = 2e-5 * rushing ** 2 * Math.exp(0.3 * shimmer.next()) * (from.gain / home.gain) ** 2;
+      this.paint((x) => between(x, Math.log(250), Math.log(1000), 2), power, from, true);
     });
     for (const place of kind.places) {
       // how busy the water is here: it swells over seconds and flickers within them
       const slow = place.slow.next(), quick = place.quick.next(), busy = Math.exp(clamp(0.6 * slow + 0.8 * quick, -2, 1.3));
-      const rate = (60 + 180 * size) * busy, gain = 0.02 * level * place.gain; // so many bubbles that none stands alone
+      const now = this.at(place), flat = Math.hypot(now.x, now.y);
+      // so many bubbles that none stands alone
+      const rate = (60 + 180 * size) * busy, gain = 0.02 * level * place.gain * (now === place ? 1 : spread(flat) / spread(Math.hypot(place.x, place.y)));
+      const from = { pan: now.x / flat, az: Math.atan2(now.x, now.y), el: Math.atan2(now.z - HEAD, flat) };
       const middle = Math.log(place.radius * (0.8 + 0.6 * size) * Math.exp(0.15 * slow));
       let sum = 0;
       const shares = BUBBLES.map(([lo, hi]) => {
@@ -1511,12 +1786,12 @@ class Engine {
       });
       shares.forEach((share, c) => {
         const each = (rate * share) / sum;
-        this.scatter(kind.banks[c], each, gain * Math.sqrt(each / 100), place.pan, 0.12, 1.2, narrow([Math.hypot(place.x, place.y), 0]));
+        this.scatter(kind.banks[c], each, gain * Math.sqrt(each / 100), { ...from, width: 0.12 }, 1.2);
       });
       const run = place.run.next();
       if (run > 0.4) {
         const each = place.every * (run - 0.4) * 3;
-        this.scatter(place.stone, each, 0.6 * gain * Math.sqrt(each / 100), place.pan, 0.03, 0.35, narrow([Math.hypot(place.x, place.y), 0]));
+        this.scatter(place.stone, each, 0.6 * gain * Math.sqrt(each / 100), { ...from, width: 0.03 }, 0.35);
       }
     }
   }
@@ -1547,13 +1822,13 @@ class Engine {
     kind.flare *= Math.exp(-dt / 2);
     // the flicker moves the roar by only a few dB: more would sound like gusts of wind
     const blaze = Math.exp(0.14 * beat + 0.1 * flutter + 0.08 * drift + kind.flare);
-    const from = way(place), squeeze = narrow([HEARTH[1], HEARTH[2]]);
+    const now = this.at(place), from = way(now), near = from.gain / way(place).gain; // on the water the fire is on the shore
     // the murmur falls steeply above 200 Hz
     const low = Math.log(45), top = Math.log(110);
-    this.paint((x) => between(x, low, top, 2.5), 1.5e-5 * level ** 2 * blaze * blaze, from.pan, from.side);
+    this.paint((x) => between(x, low, top, 2.5), 1.5e-5 * (near * level) ** 2 * blaze * blaze, from);
     // the faint breath of the embers, far too soft to hear as hiss: it keeps the gaps between the snaps from being dead
-    this.paint((x) => between(x, Math.log(200), Math.log(1500), 2), 1.2e-8 * level ** 2 * blaze, from.pan, from.side);
-    const lively = Math.exp(0.6 * kind.activity.next());
+    this.paint((x) => between(x, Math.log(200), Math.log(1500), 2), 1.2e-8 * (near * level) ** 2 * blaze, from);
+    const lively = Math.exp(0.6 * kind.activity.next()), hearth = { pan: from.pan, width: 0.08, az: Math.atan2(now.x, now.y), el: Math.atan2(now.z - HEAD, Math.hypot(now.x, now.y)) };
     const later = (at, bank, amp) => kind.queue.push({ at, bank, amp });
     /** Crackle loudness is heavy tailed: most are faint, a few stand out, up to 28 dB over the faintest. */
     const strength = () => 0.06 * Math.min(32, (1 - Math.random()) ** -1);
@@ -1575,13 +1850,13 @@ class Engine {
     }
     // small ones on their own, all the time, and under them the countless tiny ones of the embers: a dry, fine rustle
     for (let n = Math.floor(1.2 * lively * dt + Math.random()); n > 0; n--) later(Math.random() * dt, kind.tick, 0.8 * strength());
-    this.scatter(kind.tick, 25 * lively, 0.0002 * level, from.pan, 0.15, 0.9, squeeze);
+    this.scatter(kind.tick, 25 * lively, 0.0002 * near * level, { ...hearth, width: 0.15 }, 0.9);
     if ((kind.popWait -= dt) <= 0) {
       kind.popWait = logUniform([8, 40]);
       const amp = 1.4 * uniform(0.6, 1);
       later(0, kind.pop, amp);
       if (Math.random() < 0.4) later(uniform(0.08, 0.3), kind.pop, 0.4 * amp);
-      this.calls.push({ layer: "campfire", x: place.x, y: place.y, z: place.z, seconds: 0.4, loud: this.params.campfire * from.gain });
+      this.calls.push({ layer: "campfire", x: now.x, y: now.y, z: now.z, seconds: 0.4, loud: this.params.campfire * from.gain });
     }
     if ((kind.settle -= dt) <= 0) {
       // a log gives way: it drops in a few dull knocks, the embers stir and the flame leaps up
@@ -1593,12 +1868,12 @@ class Engine {
       }
       for (let n = 0; n < 25; n++) later(0.1 + -Math.log(1 - Math.random()) * 0.5, any(), 0.7 * strength());
       kind.flare = 0.7;
-      this.calls.push({ layer: "campfire", x: place.x, y: place.y, z: place.z, seconds: 1.5, loud: this.params.campfire * from.gain });
+      this.calls.push({ layer: "campfire", x: now.x, y: now.y, z: now.z, seconds: 1.5, loud: this.params.campfire * from.gain });
     }
     // every one that is due in this block, each as a single grain somewhere in it
     kind.queue = kind.queue.filter((c) => {
       if ((c.at -= dt) > 0) return true;
-      this.scatter(c.bank, 1.0001 / dt, (level * c.amp) / (0.85 * Math.sqrt(HOP)), from.pan, 0.08, 0, squeeze);
+      this.scatter(c.bank, 1.0001 / dt, (near * level * c.amp) / (0.85 * Math.sqrt(HOP)), hearth, 0);
       return false;
     });
   }
@@ -1626,7 +1901,8 @@ class Engine {
     });
     /** Give nearer sources of one layer more of its power, without changing the whole. */
     const share = (sources) => {
-      const powers = sources.map((s) => way(s).gain ** 2), mean = powers.reduce((a, b) => a + b) / powers.length;
+      for (const s of sources) s.gain = way(s).gain; // as seen from in front
+      const powers = sources.map((s) => s.gain ** 2), mean = powers.reduce((a, b) => a + b) / powers.length;
       sources.forEach((s, n) => { s.near = powers[n] / mean; });
       return sources;
     };
@@ -1639,11 +1915,12 @@ class Engine {
     wind.gust = new Gusts(); // the largest eddies, which every place gets
     wind.gustPast = new Float32Array(wind.past.length);
     wind.sources = [[-0.85, 0, -4], [-0.3, -5, -5], [0.35, -2, -4], [0.9, -4, -4]].map(([pan, tilt, gain]) => source(wind, spot(pan, 10, 3), tilt, gain, gusts));
-    for (const s of [wind.sources[0], wind.sources[3]]) s.y = -s.y; // the outer two blow from behind, which the ears can't tell
+    for (const s of [wind.sources[0], wind.sources[3]]) s.y = -s.y; // the outer two blow from behind
     // `v`: the wind there now, in m/s
     const place = (where, more = {}) => ({ ...where, ...more, gusts: new Gusts(), v: 7 });
     wind.open = [-0.7, 0.7].map((pan) => place(spot(pan, 0.3, HEAD))); // at the ears
     wind.field = place(spot(0, 8)); // the grass around
+    wind.field.gain = way(wind.field).gain;
     // gaps in the rock: how far the wind crosses each (m) and the speed at which its tone jumps a step
     wind.gaps = share([[-0.9, 25, 4, 0.032], [-0.5, 45, 12, 0.024], [0.1, 18, 2, 0.045], [0.5, 60, 20, 0.018], [0.9, 35, 8, 0.015]].map(([pan, far, z, width]) =>
       place(spot(pan, far, z), { width, jump: uniform(7, 11), mode: 1, narrow: uniform(0.09, 0.14), turn: new Smooth(5, this.dt) })));
@@ -1670,6 +1947,12 @@ class Engine {
     }));
     waves.foam = new Bank(bubbles(this.rate, 700, 2400)); // bursting foam and gurgling water, which no wind ever does
     waves.gurgle = new Bank(bubbles(this.rate, 260, 900));
+    // lapping against the boat: the thud of the water against the planks, the splashes and gulps that follow, a knock of wood
+    waves.thud = new Bank(slap(this.rate, [60, 300], 0.009, 0.008), 20);
+    waves.splash = new Bank(slap(this.rate, [150, 1100], 0.009, 0.006), 30);
+    waves.gulp = new Bank(babble(this.rate, [0.006, 0.014]), 30);
+    waves.knock = new Bank(slap(this.rate, [80, 600], 0.003, 0.017), 8);
+    Object.assign(waves, { laps: [], lap: 0, knocking: 5 });
   }
 
   /** Pitches and rhythms follow the measured recordings; which animal sings what is drawn at random. */
@@ -1978,7 +2261,7 @@ class Engine {
     const def = BIRDS[name], [[, far, z]] = def.places, pool = this.phrases(name, true);
     const way = Math.random() < 0.5 ? -1 : 1, seconds = uniform(2.4, 4), speed = uniform(17, 23), closest = far * uniform(0.6, 1.3), height = z * uniform(0.8, 1.4);
     // one object for all of them, which the map shows; at most 40 m to the side, so that the sound is never long on its way
-    const group = { x: -way * Math.min(40, (speed * seconds) / 2), y: closest, z: height };
+    const group = { x: -way * Math.min(40, (speed * seconds) / 2), y: closest, z: height, behind: way > 0 };
     // all of one kind scream at about the same pitch, or they sound like a chord that is out of tune
     const usual = pool.map((p) => middlePitch(p.sections[0].notes[0])).sort((a, b) => a - b)[pool.length >> 1];
     let first;
@@ -2020,12 +2303,12 @@ class Engine {
       const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(150, 300), speed = way * uniform(12, 17);
       // `near`: how much closer than the flock it flies
       state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members: Array.from({ length: count([4, 7]) }, (_, n) => ({ voice: uniform(0.88, 1.04), near: n ? 1 : 0.35 })) };
-      state.birds = [{ x, y: far * uniform(0.5, 1.2), z: z * uniform(0.7, 1.3) }];
+      state.birds = [{ x, y: far * uniform(0.5, 1.2), z: z * uniform(0.7, 1.3), behind: way > 0 }];
     }
     const { flight } = state, [flock] = state.birds;
     let first, end = 0;
     const trumpet = (at, { voice, near }, note, long, loud, pulses = count([3, 6])) => {
-      const place = { x: (flock.x + flight.speed * at + uniform(-12, 12)) * near, y: (flock.y + uniform(-15, 15)) * near, z: (flock.z + uniform(-8, 8)) * near };
+      const place = { x: (flock.x + flight.speed * at + uniform(-12, 12)) * near, y: (flock.y + uniform(-15, 15)) * near, z: (flock.z + uniform(-8, 8)) * near, behind: flock.behind };
       // approaching it sounds higher, leaving lower
       const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
       const shift = voice * uniform(0.98, 1.02) * (SPEED / (SPEED - closing)), period = uniform(0.05, 0.062);
@@ -2178,10 +2461,10 @@ class Engine {
     const { crickets, blackbirds, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales } = this.volume, { brightness, lively } = this.params;
     // `wet` of a note is how much its surroundings throw back: open grass little, rock, forest and water much
     const call = (layer, animal, note, Voice = Note) => {
-      const from = way(animal), moving = Voice === Bee || Voice === Passing, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
+      const from = way(this.at(animal)), moving = Voice === Bee || Voice === Passing, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
       const loud = gain * (note.pitch / 1500) ** (brightness / 2) * note.loud;
       const voice = {
-        layer, pan: from.pan, ear: direction(from.side), wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,
+        layer, pan: from.pan, turn: from.turn, wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,
         place: animal, gain: from.gain, moving, note: new Voice({ overtone: 0.025, ...note, loud, through: from.through }),
       };
       kind.voices.push(voice);
@@ -2189,7 +2472,7 @@ class Engine {
     };
     /** Tell the page about the call that `voice` begins, as soon as it sounds. */
     const tell = (voice, seconds) => {
-      const { place: { x, y, z }, gain, layer } = voice;
+      const { place, gain, layer } = voice, { x, y, z } = this.at(place);
       voice.event = { layer, x, y, z, seconds, loud: this.params[layer] * gain };
     };
     /** A measured call, or one of a list, with everything Call understands. */
@@ -2463,25 +2746,37 @@ class Engine {
       const alive = v.note.play(block, this.rate);
       if (this.watched) this.track(v.layer, block, this.volume[v.layer] * (v.moving ? v.gain : 1));
       if (v.moving) return this.fly(v, block, alive);
-      const angle = ((clamp(v.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, gain = Math.SQRT2 * this.volume[v.layer];
-      const l = gain * Math.cos(angle), r = gain * Math.sin(angle), wet = this.volume[v.layer] * v.wet, { send } = v;
+      const gain = Math.SQRT2 * this.volume[v.layer], sides = (pan) => {
+        const angle = ((clamp(pan * this.params.width, -1, 1) + 1) * Math.PI) / 4;
+        return [gain * Math.cos(angle), gain * Math.sin(angle)];
+      };
+      const [l, r] = sides(v.pan), last = v.turn, wet = this.volume[v.layer] * v.wet, { send } = v;
+      let dl = 0, dr = 0;
+      if (this.shifting) { // the listener is on the way to another place
+        const from = way(this.at(v.place)), [toL, toR] = sides(from.pan);
+        dl = (toL - l) / HOP;
+        dr = (toR - r) / HOP;
+        v.pan = from.pan;
+        v.turn = from.turn;
+      }
       if (!turning) {
         for (let i = 0; i < HOP; i++) {
           const x = block[i];
-          left[i] += x * l;
-          right[i] += x * r;
+          left[i] += x * (l + dl * i);
+          right[i] += x * (r + dr * i);
           send[i] += x * wet;
         }
         return alive;
       }
-      const bus = this.bus(v.ear, HOP), { data } = bus, volume = this.volume[v.layer], slope = (worn - before) / HOP;
-      for (let i = 0; i < HOP; i++) {
+      const volume = this.volume[v.layer], slope = (worn - before) / HOP;
+      if (before === 1 && worn === 1) for (let i = 0; i < HOP; i++) send[i] += block[i] * wet; // all of it goes through the ears
+      else for (let i = 0; i < HOP; i++) {
         const x = block[i], share = before + slope * i;
-        left[i] += x * l * (1 - share);
-        right[i] += x * r * (1 - share);
-        data[i] += x * volume * share;
+        left[i] += x * (l + dl * i) * (1 - share);
+        right[i] += x * (r + dr * i) * (1 - share);
         send[i] += x * wet;
       }
+      if (volume > AUDIBLE) this.toBuses(block, last, v.turn, volume * before, volume * worn);
       return alive;
     });
     kind.woods.play(kind.send, left, right, before, worn);
@@ -2493,93 +2788,104 @@ class Engine {
    * Writes into `block`; tells whether there is more to come.
    */
   fly(v, block, alive) {
-    const { rate, worn, before } = this, [left, right] = this.tail, size = 8192, mask = size - 1;
-    const { place } = v.note, from = way(place), angle = Math.acos(clamp(from.side, -1, 1));
-    Object.assign(v.place, place);
-    const pan = ((clamp(from.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, volume = this.volume[v.layer], late = from.delay * rate;
-    const k = 2 * rate, scale = 1 / (BETA + k), goal = {
-      gain: from.gain, late, l: Math.SQRT2 * volume * Math.cos(pan), r: Math.SQRT2 * volume * Math.sin(pan),
-      ears: [Math.PI - angle, angle].map((a) => ({ late: late + lag(a) * rate, b0: (BETA + alpha(a) * k) * scale, b1: (BETA - alpha(a) * k) * scale })),
-    };
+    const { rate, worn, before, mono } = this, [left, right] = this.tail, size = 8192, mask = size - 1;
+    Object.assign(v.place, v.note.place);
+    const from = way(this.at(v.place)), late = from.delay * rate;
+    const pan = ((clamp(from.pan * this.params.width, -1, 1) + 1) * Math.PI) / 4, volume = this.volume[v.layer];
+    const goal = { gain: from.gain, late, turn: from.turn, l: Math.SQRT2 * volume * Math.cos(pan), r: Math.SQRT2 * volume * Math.sin(pan) };
     v.gain = from.gain;
     v.line ??= new Float32Array(size);
     v.now ??= goal;
     v.at ??= 0;
     const { line, now, at } = v;
     for (let i = 0; i < HOP; i++) line[(at + i) & mask] = block[i] * (now.gain + ((goal.gain - now.gain) * i) / HOP);
-    const read = (i, delay) => {
-      const back = at + i - delay + 2 * size, whole = Math.floor(back), low = line[whole & mask];
-      return low + (line[(whole + 1) & mask] - low) * (back - whole);
-    };
     const wet = volume * v.wet, { send } = v;
     for (let i = 0; i < HOP; i++) {
-      const t = i / HOP, share = before + (worn - before) * t, x = read(i, now.late + (goal.late - now.late) * t);
+      const t = i / HOP, share = before + (worn - before) * t, back = at + i - (now.late + (goal.late - now.late) * t) + 2 * size;
+      const whole = Math.floor(back), low = line[whole & mask], x = (mono[i] = low + (line[(whole + 1) & mask] - low) * (back - whole));
       left[i] += x * (now.l + (goal.l - now.l) * t) * (1 - share);
       right[i] += x * (now.r + (goal.r - now.r) * t) * (1 - share);
       send[i] += x * wet;
     }
-    if (worn || before) {
-      const a = this.side[0].a, state = (v.state ??= [[0, 0], [0, 0]]);
-      for (let ear = 0; ear < 2; ear++) {
-        const out = ear ? right : left, one = now.ears[ear], two = goal.ears[ear];
-        let [last, y] = state[ear];
-        for (let i = 0; i < HOP; i++) {
-          const t = i / HOP, x = read(i, one.late + (two.late - one.late) * t);
-          y = (one.b0 + (two.b0 - one.b0) * t) * x + (one.b1 + (two.b1 - one.b1) * t) * last - a * y;
-          last = x;
-          out[i] += y * volume * (before + (worn - before) * t);
-        }
-        state[ear] = [last, y];
-      }
-    }
+    if ((worn || before) && volume > AUDIBLE) this.toBuses(mono, now.turn, goal.turn, volume * before, volume * worn);
     v.at = (at + HOP) & mask;
     v.now = goal;
     if (alive) return true;
     return (v.drain ??= Math.ceil(late / HOP) + 2) > 0 && --v.drain > 0; // until the last of it has arrived
   }
 
-  /** The bus of one direction, which is about to get sound up to `until` samples from the start of this block. */
-  bus(turn, until) {
-    const bus = (this.buses[turn] ??= { data: new Float32Array(2 * N), live: 0, last: 0 });
-    if (until > bus.live) bus.live = until;
+  /** The bus of one direction, which collects this block's sound from there. */
+  bus(turn) {
+    const bus = (this.buses[turn] ??= new Float32Array(HOP));
+    if (!this.sounding.includes(turn)) {
+      bus.fill(0);
+      this.sounding.push(turn);
+    }
     return bus;
   }
 
   /**
-   * Bring the sound of every bus to the two ears, each with its own shadow and delay (to the nearest sample). All shadows
-   * share one pole, so that only the other half of each filter is worked out per bus and the pole once per ear.
+   * Add `block` to the bus of the direction `turn`, its loudness going from `from` to `to`. If the direction was `last`
+   * before, it fades over from that bus on the way.
    */
-  arrive() {
-    const { buses, side, ahead, pole } = this, [toLeft, toRight] = ahead, { a } = side[0];
-    for (let turn = 0; turn < buses.length; turn++) {
-      const bus = buses[turn];
-      if (!bus || (bus.live <= 0 && bus.last === 0)) continue;
-      const near = side[TURNS - 1 - turn], far = side[turn], { data } = bus;
-      const lb0 = near.b0, lb1 = near.b1, rb0 = far.b0, rb1 = far.b1, lat = near.nearest, rat = far.nearest;
-      let { last } = bus;
-      for (let i = 0; i < HOP; i++) {
-        const x = data[i];
-        toLeft[i + lat] += lb0 * x + lb1 * last;
-        toRight[i + rat] += rb0 * x + rb1 * last;
-        last = x;
-      }
-      bus.last = last;
-      bus.live -= HOP;
-      this.ringing = 4; // blocks until nothing is left of it
-      data.copyWithin(0, HOP);
-      data.fill(0, data.length - HOP);
+  toBuses(block, last, turn, from, to) {
+    const loudest = Math.max(from, to);
+    let quiet = 0;
+    while (quiet < HOP && loudest * Math.abs(block[quiet]) < 2e-4) quiet++;
+    if (quiet === HOP) return; // a bus costs as much for silence as for sound
+    const data = this.bus(turn), slope = (to - from) / HOP;
+    if (last === turn) {
+      for (let i = 0; i < HOP; i++) data[i] += block[i] * (from + slope * i);
+      return;
     }
-    if (!this.ringing) return;
-    this.ringing--;
-    for (let ear = 0; ear < 2; ear++) {
-      const sum = ahead[ear], out = this.tail[ear];
-      let y = pole[ear];
-      for (let i = 0; i < HOP; i++) out[i] += y = sum[i] - a * y;
-      pole[ear] = this.ringing ? y : 0;
-      sum.copyWithin(0, HOP, 2 * HOP);
-      sum.fill(0, HOP, 2 * HOP);
+    const old = this.bus(last);
+    for (let i = 0; i < HOP; i++) {
+      const x = block[i] * (from + slope * i), share = i / HOP;
+      data[i] += x * share;
+      old[i] += x * (1 - share);
     }
   }
+
+  /**
+   * Bring the sound of every bus to the two ears: each is filtered for its direction on spectra, two buses to a transform,
+   * and all are added up, so that one transform brings both ears back. What rings on past the block goes into `tail`.
+   */
+  arrive() {
+    const { sounding, buses, busRe: re, busIm: im, mixed: [leftRe, leftIm, rightRe, rightIm], tail: [left, right] } = this;
+    if (!sounding.length) return;
+    for (const sum of this.mixed) sum.fill(0);
+    for (let n = 0; n < sounding.length; n += 2) {
+      const one = sounding[n], two = sounding[n + 1];
+      re.fill(0); im.fill(0);
+      re.set(buses[one]);
+      if (two !== undefined) im.set(buses[two]);
+      transform(im, re);
+      // both spectra come out of one loop; without a second bus its part is zero, whatever filter it goes through
+      const [lr, li, rr, ri] = this.ears.spectrum(one), [mr, mi, sr, si] = this.ears.spectrum(two ?? one);
+      for (let k = 0; k <= HOP; k++) {
+        const j = (BLOCK - k) & (BLOCK - 1), x = re[k], y = im[k], u = re[j], w = im[j];
+        const a = 0.5 * (x + u), b = 0.5 * (y - w), c = 0.5 * (y + w), d = 0.5 * (u - x);
+        leftRe[k] += a * lr[k] - b * li[k] + c * mr[k] - d * mi[k];
+        leftIm[k] += a * li[k] + b * lr[k] + c * mi[k] + d * mr[k];
+        rightRe[k] += a * rr[k] - b * ri[k] + c * sr[k] - d * si[k];
+        rightIm[k] += a * ri[k] + b * rr[k] + c * si[k] + d * sr[k];
+      }
+    }
+    sounding.length = 0;
+    for (let k = 0; k <= HOP; k++) { // left as the real part of the result, right as the imaginary one
+      const j = (BLOCK - k) & (BLOCK - 1);
+      re[k] = leftRe[k] - rightIm[k]; im[k] = leftIm[k] + rightRe[k];
+      re[j] = leftRe[k] + rightIm[k]; im[j] = rightRe[k] - leftIm[k];
+    }
+    transform(re, im);
+    for (let i = 0; i < BLOCK; i++) {
+      left[i] += re[i] / BLOCK;
+      right[i] += im[i] / BLOCK;
+    }
+  }
+
+  /** The gain that makes `layer` about as loud as the others at the same level. */
+  balance(layer) { return 10 ** (((BALANCE[layer] ?? 0) + ((this.headphones && WORN[layer]) || 0)) / 20); }
 
   level(raw) {
     const { strength, swing } = this.params;
@@ -2589,9 +2895,9 @@ class Engine {
 
   /**
    * Add one source; `low` and `high` are its intensities below and above about 1.5 kHz, `cut` removes what lies below it. A `wide`
-   * one comes from all over its side, and `air` is what the way leaves at each knot.
+   * one comes from all over its side, and `air` is what the way leaves at each knot. `from` is as for `noise`.
    */
-  add(kind, low, high, extraDb, tilt, pan, flutter, cut = 0, wide = false, air) {
+  add(kind, low, high, extraDb, tilt, from, flutter, cut = 0, wide = false, air) {
     const { brightness, width } = this.params;
     for (let b = 0; b < BANDS; b++) {
       const f = this.centres[b], up = 1 / (1 + (1500 / f) ** 2);
@@ -2599,7 +2905,7 @@ class Engine {
       const v = kind.colour[i][b] * (1 - frac) + kind.colour[i + 1][b] * frac;
       this.db[b] = v + kind.tone[b] + flutter[b] + tilt * up + 3 * brightness * Math.log2(f / 700) + extraDb + kind.offset - 10 * Math.log10(1 + (cut / f) ** 4);
     }
-    const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4;
+    const angle = ((clamp(from.pan * width, -1, 1) + 1) * Math.PI) / 4;
     const left = Math.SQRT2 * Math.cos(angle), right = Math.SQRT2 * Math.sin(angle);
     const { knots, knotPower, knotShared, knotRoll } = this;
     for (let n = 0; n < knots.length; n++) {
@@ -2608,14 +2914,23 @@ class Engine {
       knotShared[n] = left * right * (1 - (1 - kind.coherence[b]) * Math.min(1, width));
     }
     if (air) for (let n = 0; n < knots.length; n++) knotPower[n] *= air[n];
-    if (this.headphones) this.hear(this.head(pan, wide));
+    if (this.headphones) this.noise(from, wide);
     else this.lay(left * left, right * right);
   }
 
-  /** Weights of noise at each knot: `at(n, pitch)` gives the power in the left and right ear and the real and imaginary part of what they share. */
+  /**
+   * Add the noise in `knotPower` as the headphones hear it `from` the direction `turn`, of which the share `around` comes
+   * from all around instead, or from the direction `above`.
+   */
+  noise({ turn, around = 0, above }, wide) {
+    if (around < 1) this.hear(this.head(turn, wide), 1 - around);
+    if (around > 0) this.hear(above === undefined ? this.everywhere : this.head(above, true), around);
+  }
+
+  /** Weights of noise at each knot: `at(bin)` gives the power in the left and right ear and the real and imaginary part of what they share. */
   weights(at) {
     const head = { gl: new Float64Array(this.knots.length), gr: new Float64Array(this.knots.length), cr: new Float64Array(this.knots.length), ci: new Float64Array(this.knots.length) };
-    this.knots.forEach((k, n) => { [head.gl[n], head.gr[n], head.cr[n], head.ci[n]] = at(n, this.binFreq[k]); });
+    this.knots.forEach((k, n) => { [head.gl[n], head.gr[n], head.cr[n], head.ci[n]] = at(k); });
     return head;
   }
 
@@ -2628,15 +2943,17 @@ class Engine {
     return Math.sin(2.2 * kd) / (2.2 * kd) / Math.sqrt(1 + (0.5 * kd) ** 4);
   }
 
-  /** The weights for noise from the direction `side`, from one point or (`wide`) from all over that side. */
-  head(side, wide) {
-    const turn = direction(side);
-    return (this.heads[wide ? turn + TURNS : turn] ??= this.weights((_, f) => {
-      const u = (2 * Math.PI * f) / BETA, over = 1 / (1 + u * u), angles = [(TURNS - 1 - turn) * STEP, turn * STEP];
-      const [a, b] = angles.map(alpha), l = (1 + (a * u) ** 2) * over, r = (1 + (b * u) ** 2) * over;
-      if (wide) return [l, r, Math.sqrt(l * r) * this.diffuse(f), 0];
-      const re = (1 + a * b * u * u) * over, im = (a - b) * u * over, late = 2 * Math.PI * f * (lag(angles[0]) - lag(angles[1]));
-      return [l, r, re * Math.cos(late) + im * Math.sin(late), im * Math.cos(late) - re * Math.sin(late)];
+  /** The weights for noise from the direction `turn`, from one point or (`wide`) from all over that side. */
+  head(turn, wide) {
+    return (this.heads[wide ? turn + AROUND * RINGS : turn] ??= this.weights((k) => {
+      // the knots are bins of `N` points, which lie `N / DESIGN` to one of the filter's design
+      const [left, right] = this.ears.design(turn).ears, at = (k * DESIGN) / N, i = Math.floor(at), t = at - i, j = Math.min(DESIGN / 2, i + 1);
+      const between = (values) => values[i] + (values[j] - values[i]) * t;
+      const l = Math.exp(2 * between(left.level)), r = Math.exp(2 * between(right.level)), both = Math.sqrt(l * r);
+      if (wide) return [l, r, both * this.diffuse(this.binFreq[k]), 0];
+      // how much later the left ear is, and by that its phase behind
+      const behind = between(left.phase) - between(right.phase) - ((2 * Math.PI * k) / N) * (left.delay - right.delay);
+      return [l, r, both * Math.cos(behind), both * Math.sin(behind)];
     }));
   }
 
@@ -2646,16 +2963,16 @@ class Engine {
   }
 
   /** Like `lay`, but for headphones. */
-  hear({ gl, gr, cr, ci }) {
+  hear({ gl, gr, cr, ci }, share = 1) {
     const { knotPower, ll, rr, lr, li, tap } = this;
     if (tap) {
       for (let p = 0; p < POINTS; p++) {
-        const { knot, share, bins } = this.points[p];
-        tap[p] += 0.5 * (gl[knot] + gr[knot]) * bins * (knotPower[knot - 1] * (1 - share) + knotPower[knot] * share);
+        const { knot, share: part, bins } = this.points[p];
+        tap[p] += share * 0.5 * (gl[knot] + gr[knot]) * bins * (knotPower[knot - 1] * (1 - part) + knotPower[knot] * part);
       }
     }
     for (let n = 0; n < knotPower.length; n++) {
-      const p = knotPower[n];
+      const p = share * knotPower[n];
       ll[n] += p * gl[n];
       rr[n] += p * gr[n];
       lr[n] += p * cr[n];
@@ -2677,7 +2994,7 @@ class Engine {
     while (waiting.length) { // two layers fit into one transform
       const pair = waiting.splice(0, 2), [a, b] = pair.map((layer) => this.tracks[layer]);
       for (let i = 0; i < N; i++) { re[i] = a[i] * window[i]; im[i] = b ? b[i] * window[i] : 0; }
-      this.transform();
+      transform(this.re, this.im);
       pair.forEach((layer, second) => {
         if (this.spectrum(this.profile[layer], second, blocks / (N * N)) < 1e-12 * blocks) delete this.tracks[layer]; // silent again
       });
@@ -2722,18 +3039,18 @@ class Engine {
   }
 
   /** Add noise whose power at the pitch x (logarithm of Hz), which is knot n, is `power(x, n)`; `echo` also sends it to the rock walls, the rest is as in `add`. */
-  paint(power, gain, pan, side = pan, wide = false, echo = false, air) {
+  paint(power, gain, from, wide = false, echo = false, air) {
     const { width, brightness } = this.params, { knotTint, knotPower, knotPitch } = this;
     if (brightness !== this.tintedFor) {
       this.tintedFor = brightness;
       for (let n = 0; n < knotTint.length; n++) knotTint[n] = this.knotRoll[n] * Math.exp(brightness * (knotPitch[n] - Math.log(700)));
     }
-    const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4;
+    const angle = ((clamp(from.pan * width, -1, 1) + 1) * Math.PI) / 4;
     const left = 2 * Math.cos(angle) ** 2, right = 2 * Math.sin(angle) ** 2;
     for (let n = 0; n < knotPower.length; n++) knotPower[n] = gain * knotTint[n] * power(knotPitch[n], n);
     if (air) for (let n = 0; n < knotPower.length; n++) knotPower[n] *= air[n];
     if (echo) for (let n = 0; n < knotPower.length; n++) this.echo[n] += knotPower[n] * 0.0567; // steady level equals the direct sound at the decay in `mountainWind`
-    if (this.headphones) return this.hear(this.head(side, wide));
+    if (this.headphones) return this.noise(from, wide);
     this.knotShared.fill(Math.sqrt(left * right) * (1 - 0.75 * width));
     this.lay(left, right);
   }
@@ -2759,11 +3076,12 @@ class Engine {
     const { knotEar, knotF4 } = this;
     for (const s of kind.open) {
       const v = this.speed(kind, s, direction, dt, GRASS), knee = (v / 0.06) ** -1.7, ears = gain * (v / 7) ** 3;
-      this.paint((x, n) => ears / (1 + knee * knotEar[n]), 1, s.pan, s.side, true);
+      this.paint((x, n) => ears / (1 + knee * knotEar[n]), 1, this.seen(s), true);
     }
     if (!grass) return;
     const s = kind.field, v = this.speed(kind, s, direction, dt, GRASS, 15), low = (40 * v) ** 4, high = (200 * v) ** 4; // Hz
-    this.paint((x, n) => band(knotF4[n], low, high), 0.35 * grass * (v / 7) ** 5, s.pan, s.side, true);
+    const from = this.seen(s);
+    this.paint((x, n) => band(knotF4[n], low, high), 0.35 * grass * (v / 7) ** 5 * (from.gain / s.gain) ** 2, from, true);
   }
 
   /**
@@ -2781,10 +3099,11 @@ class Engine {
       const hz = (0.57 * (s.mode - 0.25) * v) / s.width, pitch = Math.log(hz), high = (140 * v) ** 4;
       const blows = clamp(0.6 + 0.5 * s.turn.next(), 0.05, 1.5);
       const tone = (2.5 * blows * blows * 300) / hz / (1 + (hz / 850) ** 12); // never a whistle
+      const from = this.seen(s);
       this.paint((x, n) => {
         const a = (x - pitch) / s.narrow, rush = (knotRock[n] * high) / (knotF4[n] + high);
         return a > -3 && a < 3 ? rush + tone * Math.exp(-a * a) : rush;
-      }, gain * (v / 7) ** 5 * s.near, s.pan, s.side, false, true);
+      }, gain * (v / 7) ** 5 * s.near * (from.gain / s.gain) ** 2, from, false, true);
     }
     for (let n = 0; n < this.echo.length; n++) this.knotPower[n] = this.echo[n] * this.knotWall[n];
     if (this.headphones) return this.hear(this.everywhere);
@@ -2802,8 +3121,9 @@ class Engine {
       const v = this.speed(kind, s, direction, dt, CROWNS, 15 * s.size), pitch = (0.2 * v) / s.size; // Hz for a diameter of 1 m
       const low = (pitch / 0.0024) ** 4, high = (pitch / 0.0013) ** 4, thick = (pitch / 0.02) ** 4, thin = (pitch / 0.0025) ** 4;
       // needles, and twigs whose power falls with 1 / f
+      const from = this.seen(s);
       this.paint((x, n) => 0.2 * band(knotF4[n], low, high) + band(knotF4[n], thick, thin) * knotRock[n],
-        gain * (v / 7) ** 5 * s.near, s.pan, s.side);
+        gain * (v / 7) ** 5 * s.near * (from.gain / s.gain) ** 2, from);
     }
   }
 
@@ -2920,7 +3240,8 @@ class Engine {
       const i = this.level(0.6 * shared + 0.4 * s.local.next(dt) + 0.05 * s.wander.next());
       s.v = meanWind(i); // only for the picture
       const low = i + 0.1 * s.roar.next(), high = i + 0.12 * s.rustle.next();
-      this.add(kind, low, high, gainDb + s.gain + 8 * (i - 0.75), s.tilt, s.pan + 0.15 * s.sway.next(), s.flutter.next(this.basis), 0, true);
+      const { turn, pan } = this.seen(s), from = { turn, pan: pan + 0.15 * s.sway.next() };
+      this.add(kind, low, high, gainDb + s.gain + 8 * (i - 0.75), s.tilt, from, s.flutter.next(this.basis), 0, true);
     }
   }
 
@@ -2932,7 +3253,13 @@ class Engine {
     const tide = this.level(kind.tide.next(dt * this.params.pace));
     const far = kind.far, bed = 0.25 + 0.35 * tide;
     this.tapInto(swell > breakers ? "swell" : "breakers");
-    this.add(kind, bed, bed, gainDb + far.gain, far.tilt, 0.3 * far.sway.next(), far.flutter.next(this.basis), 0, true, this.air(SEA));
+    // on the water the swell passes under the boat: the sound of the sea comes from all around and rises with every wave
+    const water = this.stance[2];
+    let passing = 0;
+    for (const w of kind.breakers) passing = Math.max(passing, w.height * smoothstep(clamp(w.age / w.up, 0, 1)) * Math.exp(-Math.max(0, w.age - w.up) / w.down));
+    const out = { ...toward(0.3 * far.sway.next()), around: water };
+    this.add(kind, bed, bed, gainDb + far.gain + water * (7 * passing - 21), far.tilt - 8 * water, out, far.flutter.next(this.basis), 0, true, this.air(SEA));
+    if (water) this.lapping(kind, dt, water, tide, passing);
     const group = kind.groups.next();
     kind.beat = kind.period.next();
     kind.wait -= dt / this.params.spacing; // counted in waves, so a new spacing applies at once
@@ -2958,36 +3285,73 @@ class Engine {
       w.age += dt;
       const after = w.age - w.up, pan = clamp(w.pan + w.travel * w.age, -0.9, 0.9), flutter = w.flutter.next(this.basis);
       const far = BEACH / Math.sqrt(1 - pan * pan); // along the beach, so farther to the sides
-      const loud = gainDb + 4 + 8 * (w.height - 0.75) + 20 * Math.log10(spread(far) / spread(1.1 * BEACH)), h = w.height;
+      const spot = this.at({ x: far * pan, y: BEACH, z: 0 }), from = way(spot); // on the water, the shore is far off
+      // far off, the trees and the bank take some of it on top of the way there
+      const loud = gainDb + 4 + 8 * (w.height - 0.75) + 20 * Math.log10(spread(Math.hypot(spot.x, spot.y)) / spread(1.1 * BEACH)) - 12 * water, h = w.height;
+      const air = water > 0.01 ? this.air(10 * Math.round((water * (SHORE - BEACH)) / 10)) : undefined;
       if (after > 0 && !w.told) {
         w.told = true;
         const layer = w.soft ? "swell" : "breakers";
-        this.calls.push({ layer, x: far * pan, y: BEACH, z: 0, seconds: w.crash + w.down + w.foam, loud: this.params[layer] * h });
+        this.calls.push({ layer, x: spot.x, y: spot.y, z: 0, seconds: w.crash + w.down + w.foam, loud: this.params[layer] * h });
       }
       // low build-up that tips over into the crash
       const hit = smoothstep(clamp(after / w.crash, 0, 1));
       this.tapInto(w.soft ? "swell" : "breakers");
       if (!w.soft) {
-        this.breaker(kind, w, hit, after, loud, pan, flutter);
+        this.breaker(kind, w, hit, after, loud, from, flutter, air);
         continue;
       }
       const body = 0.4 * clamp(w.age / w.up, 0, 1) ** 2 * (1 - hit) + hit * Math.exp(-Math.max(0, after - w.crash) / w.down);
-      this.add(kind, h, h, loud - 2 + 20 * Math.log10(body + 1e-3), w.tilt - 3 + 7 * hit, pan, flutter);
+      this.add(kind, h, h, loud - 2 + 20 * Math.log10(body + 1e-3), w.tilt - 3 + 7 * hit, from, flutter, 0, false, air);
       if (after <= 0) continue;
       // a gentle wave only spills: little trapped air, which booms softly
-      this.depth(w, after, 0.5 * body, 0.25, 0.15, loud - 2, pan, flutter);
+      this.depth(w, after, 0.5 * body, 0.25, 0.15, loud - 2, from, flutter);
       // water running back
       const wash = hit * Math.exp(-after / w.foam);
-      this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + 20 * Math.log10(wash + 1e-3), w.tilt + 4, 0.7 * pan, flutter, 250 + 400 * after);
-      this.bubble(kind, wash, after, 10 ** (loud / 20), pan, 0.7);
+      this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + 20 * Math.log10(wash + 1e-3), w.tilt + 4, { ...from, pan: 0.7 * from.pan }, flutter, 250 + 400 * after, false, air);
+      this.bubble(kind, wash, after, 10 ** (loud / 20), from.pan, 0.7);
     }
+  }
+
+  /**
+   * Water lapping against the hull of the boat, close by on both sides: a slap, then splashes and gulps as the water runs
+   * along the planks. More and harder the more sea there is and while a swell passes; now and then the wood knocks.
+   */
+  lapping(kind, dt, water, tide, passing) {
+    const level = water * Math.max(this.volume.swell, this.volume.breakers);
+    if (level <= AUDIBLE) return;
+    const later = (at, bank, side, amp) => kind.laps.push({ at, bank, side, amp });
+    if ((kind.lap -= dt) <= 0) {
+      kind.lap = uniform(0.3, 1.7) / (1.3 + 1.2 * tide + passing);
+      const side = Math.random() < 0.5 ? -1 : 1, hard = level * (0.4 + tide) * (0.7 + 0.6 * passing) * Math.exp(0.5 * clamp(gauss(), -2, 1.5));
+      // the water gathers, hits and runs on for a few tenths of a second
+      const long = uniform(0.15, 0.45), peak = uniform(0.2, 0.5) * long;
+      for (let n = Math.round(long * uniform(35, 55)); n > 0; n--) {
+        const at = uniform(0, long), swelled = at < peak ? at / peak : Math.exp((-3 * (at - peak)) / (long - peak));
+        later(at, Math.random() < 0.3 ? kind.thud : kind.splash, side, 0.4 * hard * swelled * uniform(0.3, 1));
+      }
+      for (let n = count([0, 2]); n > 0; n--) later(peak + uniform(0, long), kind.gulp, side, 0.02 * hard * uniform(0.4, 1));
+    }
+    if ((kind.knocking -= dt) <= 0) {
+      kind.knocking = logUniform([6, 30]);
+      const side = Math.random() < 0.5 ? -1 : 1, amp = 0.2 * level * uniform(0.8, 1.2);
+      later(0, kind.knock, side, amp);
+      if (Math.random() < 0.4) later(uniform(0.2, 0.5), kind.knock, side, 0.5 * amp);
+    }
+    // each one that is due in this block, as a single grain somewhere in it
+    kind.laps = kind.laps.filter((c) => {
+      if ((c.at -= dt) > 0) return true;
+      this.scatter(c.bank, 1.0001 / dt, (80 * c.amp) / (0.85 * Math.sqrt(HOP)), { pan: 0.8 * c.side, width: 0.2, az: (c.side * Math.PI) / 2, el: -Math.PI / 6 }, 0.2, 0);
+      return false;
+    });
   }
 
   /** Foam bursts all along the beach while the water runs back, and gurgles between the stones towards the end. */
   bubble(kind, wash, after, level, pan, foam) {
+    const near = level * (1 - this.stance[2]); // out on the water, none of this small stuff arrives
     const late = smoothstep(clamp(after / 1.5, 0, 1));
-    this.scatter(kind.foam, 260 * wash, 0.036 * foam * level * wash, 0.7 * pan, 0.6, 0.5);
-    this.scatter(kind.gurgle, 30 * Math.sqrt(wash) * late, 0.027 * level * Math.sqrt(wash) * late, 0.7 * pan, 0.5, 0.5);
+    this.scatter(kind.foam, 260 * wash, 0.036 * foam * near * wash, { pan: 0.7 * pan, width: 0.6, el: 0 }, 0.5);
+    this.scatter(kind.gurgle, 30 * Math.sqrt(wash) * late, 0.027 * near * Math.sqrt(wash) * late, { pan: 0.7 * pan, width: 0.5, el: 0 }, 0.5);
   }
 
   /**
@@ -2996,35 +3360,35 @@ class Engine {
    * rumbles as long as its front (`front`, 0 to 1) runs up the beach. `force` is how much air is trapped, `attack` how
    * fast a plume closes (s).
    */
-  depth(w, after, front, force, attack, loud, pan, flutter) {
+  depth(w, after, front, force, attack, loud, from, flutter) {
     const power = w.height * 10 ** (loud / 10);
     for (const thud of w.thuds) {
       const t = after - thud.at, ring = t > 0 ? force * thud.force * Math.min(1, t / attack) * Math.exp(-t / (0.2 + 0.25 * w.height)) : 0;
       if (ring < 0.02) continue;
       const mid = Math.log(thud.pitch);
-      this.paint((x) => (Math.exp(-(((x - mid) / 0.35) ** 2)) + 0.5 * Math.exp(-(((x - mid - Math.LN2) / 0.35) ** 2))) / (0.05 * thud.pitch), 0.9 * ring * ring * power, 0.5 * pan);
+      this.paint((x) => (Math.exp(-(((x - mid) / 0.35) ** 2)) + 0.5 * Math.exp(-(((x - mid - Math.LN2) / 0.35) ** 2))) / (0.05 * thud.pitch), 0.9 * ring * ring * power, { ...from, pan: 0.5 * from.pan });
     }
     if (front < 0.02) return;
     const pitch = w.thuds[0].pitch, mid = Math.log(pitch);
-    this.paint((x) => Math.exp(-(((x - mid) / 0.8) ** 2)) / (0.078 * pitch), 0.5 * front * front * power * 10 ** (flutter[4] / 10), 0.6 * pan);
+    this.paint((x) => Math.exp(-(((x - mid) / 0.8) ** 2)) / (0.078 * pitch), 0.5 * front * front * power * 10 ** (flutter[4] / 10), { ...from, pan: 0.6 * from.pan });
   }
 
   /** One wave in clear stages: dark build-up, deep booms as it plunges, crash, then water hissing back down the beach. */
-  breaker(kind, w, hit, after, loud, pan, flutter) {
+  breaker(kind, w, hit, after, loud, from, flutter, air) {
     const h = w.height, db = (x) => 20 * Math.log10(x + 1e-3);
     const rising = 0.35 * clamp(w.age / w.up, 0, 1) ** 3 * (1 - hit);
-    this.add(kind, h, h, loud - 2 + db(rising), -14, pan, flutter);
+    this.add(kind, h, h, loud - 2 + db(rising), -14, from, flutter, 0, false, air);
     if (after <= 0) return;
     const crash = hit * Math.exp(-Math.max(0, after - w.crash) / (0.8 * w.down));
     // the front of broken water roars on while it runs up the beach, and fades when it gets there
     const front = hit * (after < w.run ? 1 - (0.35 * after) / w.run : 0.65 * Math.exp((w.run - after) / 0.7));
     const back = hit * Math.exp(-after / w.foam);
-    this.add(kind, h, h, loud - 1 + db(Math.max(crash, 0.45 * front)), w.tilt, pan, flutter);
-    this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + db(back), w.tilt + 2, 0.7 * pan, flutter, 300 + 400 * after);
-    this.bubble(kind, back, after, 10 ** (loud / 20), pan, 1);
+    this.add(kind, h, h, loud - 1 + db(Math.max(crash, 0.45 * front)), w.tilt, from, flutter, 0, false, air);
+    this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + db(back), w.tilt + 2, { ...from, pan: 0.7 * from.pan }, flutter, 300 + 400 * after, false, air);
+    this.bubble(kind, back, after, 10 ** (loud / 20), from.pan, 1);
     // only a big wave curls over far enough to trap much air
     const plunge = 0.3 + 0.7 * smoothstep(clamp((h - 0.45) / 0.4, 0, 1));
-    this.depth(w, after, front, plunge, 0.05, loud, pan, flutter);
+    this.depth(w, after, front, plunge, 0.05, loud, from, flutter);
   }
 
   /**
@@ -3036,14 +3400,28 @@ class Engine {
     const i = 0.05 + 0.95 * this.level(0.8 * kind.tide.next(dt) + 0.2 * kind.local.next(dt));
     // The rain rate in mm per hour, for the sound and the picture: about 2 for a few drops, 10 for steady rain and more than 50
     // for a cloudburst. It comes from the levels as set, not from how loud the balance makes them.
-    const rain = (this.weather.rain = 65 * i * LAYERS.rain.reduce((sum, layer) => sum + (this.volume[layer] / 10 ** (BALANCE[layer] / 20)) ** 2, 0) ** 0.75);
+    const rain = (this.weather.rain = 65 * i * LAYERS.rain.reduce((sum, layer) => sum + (this.volume[layer] / this.balance(layer)) ** 2, 0) ** 0.75);
     const mm = Math.max(rain, 0.5), flux = DROPS.map((d) => falling(mm, d.from, d.to)), power = DROPS.map((d, c) => flux[c] * d.energy);
     const total = power.reduce((sum, p) => sum + p, 0);
     const bright = clamp((1 + this.params.brightness) / 2, 0, 1), loud = i ** 0.6; // the energy that arrives grows about as i ** 1.2
+    const [front, middle, water] = this.stance;
+    /**
+     * Where the drops of `layer` land for headphones: in front of it ahead, otherwise all around, and on what one sits
+     * under, overhead. The leaves are on the shore for one on the water; `loud` tells how much is left of them there.
+     */
+    const where = (layer) => {
+      const [far, z] = FALLS[layer], el = Math.atan2(z - HEAD, far), around = middle + water, high = Math.PI / 3;
+      if (layer === "leaves") {
+        const from = way(this.at(kind.above));
+        return { pan: from.pan * (1 - front) * water, el, around: middle, high, loud: 1 - water * (1 - spread(SHORE) / spread(far)) };
+      }
+      return { pan: 0, el, around, high: ["tent", "roof", "metal"].includes(layer) ? high : el, loud: 1 };
+    };
     /** Drops of one size from a bank for dull and one for bright settings. */
-    const both = ([dull, clear], rate, loudness, squeeze) => {
-      this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), 0, 0.95, 0.5, squeeze, 0.05);
-      this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), 0, 0.95, 0.5, squeeze, 0.05);
+    const both = ([dull, clear], rate, loudness, layer) => {
+      const { pan, el, around, high, loud } = where(layer), from = { pan, width: 0.95, el, around, high };
+      this.scatter(dull, rate * (1 - bright), loud * loudness * Math.sqrt(1 - bright), from, 0.5, 0.05);
+      this.scatter(clear, rate * bright, loud * loudness * Math.sqrt(bright), from, 0.5, 0.05);
     };
     /**
      * The drops on `area` m² of `on`, which are near enough to be heard one by one. `most` caps how many of each size are
@@ -3051,41 +3429,48 @@ class Engine {
      */
     const fall = (layer, on, area, most, gain) => {
       for (let c = 0; c < DROPS.length; c++) {
-        if (most[c]) both([kind.hit[on][0][c], kind.hit[on][1][c]], Math.min(most[c], area * flux[c]), gain * Math.sqrt(power[c] / total), narrow(FALLS[layer]));
+        if (most[c]) both([kind.hit[on][0][c], kind.hit[on][1][c]], Math.min(most[c], area * flux[c]), gain * Math.sqrt(power[c] / total), layer);
       }
     };
-    /** Countless drops further off as noise between two pitches. */
-    const bed = ({ low, high, share }, gain, squeeze, air) => {
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, high, 1.5), share * gain ** 2 * Math.exp(0.2 * shimmer.next()), pan, squeeze * pan, true, false, air);
+    /** Noise of countless drops from both sides, `power` of it, between the pitches as `shaped`. */
+    const beside = (layer, shaped, power, uneven, air) => {
+      const { el, around, high, loud } = where(layer), above = high === el ? undefined : turnAt(0, high);
+      kind.sides.forEach(([pan, shimmer], n) => {
+        const now = layer === "leaves" ? way(this.at(kind.places.leaves[n])).pan : pan;
+        this.paint(shaped, loud ** 2 * power * Math.exp(uneven * shimmer.next()), { pan: now, turn: turnAt(Math.asin(pan), el), around, above }, true, false, air);
+      });
     };
+    /** Countless drops further off as noise between two pitches. */
+    const bed = ({ low, high, share }, gain, layer) => beside(layer, (x) => between(x, low, high, 1.5), share * gain ** 2, 0.2);
     const { distant, drops, heavy, plinks, leaves } = this.volume;
     this.tapInto("distant");
     if (distant > AUDIBLE) {
       // All sizes, far away: mostly one even noise, up to about the pitch of the middle drop's contact time, dulled by the air
       const middle = power.reduce((sum, p, c) => sum + p * DROPS[c].contact, 0) / total, top = Math.log(1.3 / middle);
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(150), top, 1.5), 0.002 * (distant * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true, false, this.air(FALLS.distant[0]));
+      beside("distant", (x) => between(x, Math.log(150), top, 1.5), 0.002 * (distant * loud) ** 2, 0.12, this.air(FALLS.distant[0]));
       fall("distant", "ground", 6, [24, 20, 10, 3], 0.186 * distant * loud);
     }
     this.tapInto("drops"); // the small ones on soft ground, close by
     if (drops > AUDIBLE) {
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(300), Math.log(2800), 1.5), 0.00085 * (drops * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true);
+      beside("drops", (x) => between(x, Math.log(300), Math.log(2800), 1.5), 0.00085 * (drops * loud) ** 2, 0.12);
       fall("drops", "ground", 0.5, [40, 25, 0, 0], 0.44 * drops * loud);
     }
     this.tapInto("heavy"); // the big ones, few unless it pours
     if (heavy > AUDIBLE) {
       fall("heavy", "stone", 1, [0, 0, 25, 8], 0.141 * heavy * loud); // the nearest ones, on stones
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(250), Math.log(2000), 1.2), 0.0005 * (heavy * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true); // the noise of all the rest
+      beside("heavy", (x) => between(x, Math.log(250), Math.log(2000), 1.2), 0.0005 * (heavy * loud) ** 2, 0.12); // the noise of all the rest
       fall("heavy", "ground", 20, [0, 30, 16, 0], 0.0816 * heavy * loud); // many more further off, which leave no silence between
     }
     this.tapInto("plinks"); // on water: a quiet tap, and from big drops often a ringing bubble
     if (plinks > AUDIBLE) {
       fall("plinks", "water", 0.5, [0, 14, 6, 3], 0.108 * plinks * loud);
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(150), Math.log(1200), 3), 0.00048 * (plinks * loud) ** 2 * Math.exp(0.2 * shimmer.next()), pan, pan, true); // taps too many to tell apart, low and soft
+      beside("plinks", (x) => between(x, Math.log(150), Math.log(1200), 3), 0.00048 * (plinks * loud) ** 2, 0.2); // taps too many to tell apart, low and soft
       fall("plinks", "water", 20, [50, 0, 0, 0], 0.181 * plinks * loud); // taps further off, which leave no silence between
       for (let c = 2; c < DROPS.length; c++) {
         // Wind makes drops hit at an angle, which leaves fewer bubbles (Medwin et al. 1990); big drops keep more of them.
         const angle = Math.atan(this.weather.wind / fallSpeed(DROPS[c].size)), chance = (c > 2 ? 0.8 : 0.5) * Math.exp(-((angle / 0.52) ** 2));
-        this.scatter(kind.plunks[c], Math.min(c > 2 ? 3 : 7, 0.5 * flux[c] * chance), 0.137 * plinks * loud * Math.sqrt((chance * power[c]) / total), 0, 0.95, 0.5, narrow(FALLS.plinks), 0.05);
+        const { el, around } = where("plinks");
+        this.scatter(kind.plunks[c], Math.min(c > 2 ? 3 : 7, 0.5 * flux[c] * chance), 0.137 * plinks * loud * Math.sqrt((chance * power[c]) / total), { pan: 0, width: 0.95, el, around }, 0.5, 0.05);
       }
     }
     // Leaves hold water and let it fall in big drops, so those start later than the rain and go on when it eases.
@@ -3095,14 +3480,14 @@ class Engine {
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
       const gain = HIT[layer].gain * level * loud;
-      bed(kind.beds[layer], gain, narrow(FALLS[layer]));
+      bed(kind.beds[layer], gain, layer);
       fall(layer, layer, 0.3, [18, 14, 8, 3], gain);
     }
     if (leaves > AUDIBLE) {
       this.tapInto("leaves");
       // a third of the water drips off the leaves: held / 3600 litres per m² and second, in drops of 48 mm³
       const drips = 1.75 * kind.held;
-      both(kind.drips, Math.min(7, drips), HIT.leaves.gain * leaves * loud * Math.sqrt(Math.min(1, (drips * DRIP.energy) / total) / 2), narrow(FALLS.leaves));
+      both(kind.drips, Math.min(7, drips), HIT.leaves.gain * leaves * loud * Math.sqrt(Math.min(1, (drips * DRIP.energy) / total) / 2), "leaves");
     }
   }
 
@@ -3111,17 +3496,19 @@ class Engine {
     const { re, im } = this, shape = new Float32Array(POINTS);
     re.fill(0); im.fill(0);
     for (let i = 0; i < grain.length; i++) re[i & (N - 1)] += grain[i]; // folding what is longer keeps the values at whole bins
-    this.transform();
+    transform(this.re, this.im);
     this.spectrum(shape, 0, 1, this.rate / rate);
     const sum = shape.reduce((a, b) => a + b, 0);
     return shape.map((v) => v / sum);
   }
 
   /**
-   * Scatter `rate` random grains per second around `pan`; `loudness` is their combined RMS level. Each falls at its own place: the
-   * random loudness stands for how near, `squeeze` for how high it is (see `narrow`). Fewer than `least` a second are left out.
+   * Scatter `rate` random grains per second; `loudness` is their combined RMS level. Each falls at its own place: the random
+   * loudness stands for how near, and they come `from` the directions within `width` around `pan` (or the angle `az`), `el`
+   * up. For headphones the share `around` of them comes from all around instead, `high` up. Fewer than `least` a second are
+   * left out.
    */
-  scatter(bank, rate, loudness, pan, width, variety = 0.4, squeeze = 1, least = 0.5) {
+  scatter(bank, rate, loudness, from, variety = 0.4, least = 0.5) {
     if (rate < least) return;
     const each = loudness * Math.sqrt(this.rate / rate) * 0.85, [left, right] = this.tail, { tap } = this;
     let n = Math.floor(rate * this.dt + Math.random());
@@ -3135,16 +3522,24 @@ class Engine {
     }
     let energy = 0;
     for (; n > 0; n--) {
-      const grain = bank.pick();
+      const grain = this.headphones ? undefined : bank.pick();
       const amp = each * Math.exp(variety * clamp(gauss(), -2, 2));
-      const at = pan + uniform(-width, width), start = Math.floor(Math.random() * HOP);
+      const jitter = uniform(-from.width, from.width), start = Math.floor(Math.random() * HOP);
       energy += amp * amp;
-      if (this.headphones) { // one of seven directions, 30 degrees apart
-        const turn = 6 * Math.round(Math.acos(clamp(at * squeeze, -1, 1)) / (6 * STEP)), { data } = this.bus(turn, start + grain.length);
-        for (let i = 0; i < grain.length; i++) data[start + i] += amp * grain[i];
+      if (this.headphones) { // directions 30 degrees apart in front, 45 all around
+        const around = from.around && Math.random() < from.around;
+        const azimuth = around ? Math.floor(8 * Math.random()) * (Math.PI / 4)
+          : Math.round((from.az === undefined ? Math.asin(clamp(from.pan + jitter, -1, 1)) : from.az + jitter) / (Math.PI / 6)) * (Math.PI / 6);
+        const heard = this.heardFrom(bank, turnAt(azimuth, around ? from.high ?? from.el : from.el));
+        if (!heard) continue;
+        const [l, r] = heard;
+        for (let i = 0; i < l.length; i++) {
+          left[start + i] += amp * l[i];
+          right[start + i] += amp * r[i];
+        }
         continue;
       }
-      const angle = ((clamp(at * this.params.width, -1, 1) + 1) * Math.PI) / 4;
+      const angle = ((clamp((from.pan + jitter) * this.params.width, -1, 1) + 1) * Math.PI) / 4;
       const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
       for (let i = 0; i < grain.length; i++) {
         const x = grain[i];
@@ -3153,6 +3548,38 @@ class Engine {
       }
     }
     if (tap && bank.shape) for (let p = 0; p < POINTS; p++) tap[p] += (energy / HOP) * bank.shape[p];
+  }
+
+  /**
+   * A version of `bank` as the two ears hear it from `turn`. These are filtered one by one while they are needed, up to three
+   * of each direction; until the first one of a direction is done, one from elsewhere stands in.
+   */
+  heardFrom(bank, turn) {
+    const list = ((bank.heard ??= [])[turn] ??= []);
+    if (this.spare && this.rest <= 0 && list.length < Math.min(3, bank.grains.length) && (!list.length || Math.random() < 0.2)) {
+      this.spare = false;
+      list.push((bank.last = this.through(bank.pick(), turn)));
+    }
+    return list.length ? any(list) : bank.last;
+  }
+
+  /** `grain` through the ears from `turn`: [left, right]. */
+  through(grain, turn) {
+    let peak = 0, end = grain.length;
+    for (let i = 0; i < end; i++) peak = Math.max(peak, Math.abs(grain[i]));
+    while (end > 1 && Math.abs(grain[end - 1]) < 0.02 * peak) end--; // what has died away is not worth the work
+    this.rest = Math.ceil(end / 80); // blocks without another one: long ones take several times as long
+    const [l, r] = this.ears.taps(turn), length = end + SHORT - 1;
+    const left = new Float32Array(length + 3), right = new Float32Array(length + 3);
+    for (let i = 0; i < end; i++) {
+      const x = grain[i];
+      for (let t = 0; t < SHORT; t += 4) {
+        const at = i + t;
+        left[at] += x * l[t]; left[at + 1] += x * l[t + 1]; left[at + 2] += x * l[t + 2]; left[at + 3] += x * l[t + 3];
+        right[at] += x * r[t]; right[at + 1] += x * r[t + 1]; right[at + 2] += x * r[t + 2]; right[at + 3] += x * r[t + 3];
+      }
+    }
+    return [left.subarray(0, length), right.subarray(0, length)];
   }
 
   /**
@@ -3208,7 +3635,7 @@ class Engine {
     ll.fill(0); rr.fill(0); lr.fill(0);
     if (skewed) { li.fill(0); this.skewed = false; }
     if (silent) return;
-    this.transform();
+    transform(this.re, this.im);
     for (let i = 0; i < N; i++) {
       const w = 0.5 * window[i];
       left[i] += re[i] * w;
@@ -3216,18 +3643,31 @@ class Engine {
     }
   }
 
+  /** Follow `params.place` over a second or so; a new engine starts where it is told to. */
+  move() {
+    const place = Math.round(this.params.place), goal = [0, 1, 2].map((n) => (n === place ? 1 : 0));
+    const stance = (this.stance ??= goal);
+    this.shifting = stance.some((v, n) => v !== goal[n]);
+    if (!this.shifting) return;
+    this.moves++;
+    const there = stance.every((v, n) => Math.abs(v - goal[n]) < 0.01);
+    for (let n = 0; n < 3; n++) stance[n] = there ? goal[n] : stance[n] + (goal[n] - stance[n]) * Math.min(1, this.dt / 0.3);
+  }
+
   /** Compute the next 512 stereo samples into `this.out`. */
   next() {
     const { tail, out } = this;
     this.spare = true;
+    this.rest--;
     for (const track of Object.values(this.tracks)) { track.copyWithin(0, HOP); track.fill(0, N - HOP); }
     this.headphones = this.params.ears > 0.5;
+    this.move();
     this.before = this.worn;
     this.worn = clamp(this.worn + (this.headphones ? 0.25 : -0.25), 0, 1);
     const dt = this.dt * this.params.pace;
     for (const [name, layers] of Object.entries(LAYERS)) {
       const kind = this.kinds[name];
-      for (const layer of layers) this.volume[layer] += (this.params[layer] * 10 ** ((BALANCE[layer] ?? 0) / 20) - this.volume[layer]) * Math.min(1, this.dt / 0.4);
+      for (const layer of layers) this.volume[layer] += (this.params[layer] * this.balance(layer) - this.volume[layer]) * Math.min(1, this.dt / 0.4);
       kind.tone.fill(0);
       kind.tint.forEach((drift, c) => {
         const amount = clamp(drift.next(), -2, 2) * kind.spread[c];
@@ -3268,7 +3708,11 @@ class Engine {
   places() {
     const out = [], { wind, waves, rain, storm, animals } = this.kinds;
     const put = (layer, ...spots) => {
-      if (this.volume[layer] > AUDIBLE) for (const { x, y, z } of spots) out.push({ layer, x, y, z });
+      if (!(this.volume[layer] > AUDIBLE)) return; // campfire and deer have no volume
+      for (const spot of spots) {
+        const { x, y, z } = this.at(spot);
+        out.push({ layer, x, y, z });
+      }
     };
     put("original", ...wind.sources);
     put("open", ...wind.open);
@@ -3276,7 +3720,7 @@ class Engine {
     put("forest", ...wind.trees);
     put("swell", waves.far, spot(0, BEACH));
     put("breakers", spot(0, BEACH));
-    for (const [layer, [far, z]] of Object.entries(FALLS)) put(layer, ...rain.sides.map(([pan]) => spot(pan, far, z)));
+    for (const layer of Object.keys(FALLS)) put(layer, ...rain.places[layer]);
     put("brook", ...this.kinds.brook.places);
     put("campfire", this.kinds.fire.place);
     put("thunder", storm.place);
@@ -3285,46 +3729,4 @@ class Engine {
     return out;
   }
 
-  /** In-place inverse FFT (unscaled): left ends up in `re`, right in `im`. */
-  transform() {
-    const { re, im, cos, sin, swaps } = this;
-    for (let n = 0; n < swaps.length; n += 2) {
-      const i = swaps[n], j = swaps[n + 1];
-      let t = re[i]; re[i] = re[j]; re[j] = t;
-      t = im[i]; im[i] = im[j]; im[j] = t;
-    }
-    for (let a = 0; a < N; a += 4) { // the first two rounds need no multiplication
-      const b = a + 1, c = a + 2, d = a + 3;
-      const sr = re[a] + re[b], si = im[a] + im[b], dr = re[a] - re[b], di = im[a] - im[b];
-      const tr = re[c] + re[d], ti = im[c] + im[d], er = re[c] - re[d], ei = im[c] - im[d];
-      re[a] = sr + tr; im[a] = si + ti;
-      re[b] = dr - ei; im[b] = di + er;
-      re[c] = sr - tr; im[c] = si - ti;
-      re[d] = dr + ei; im[d] = di - er;
-    }
-    for (let j = 0; j < 4; j++) { // one round on its own, because the number of rounds is odd
-      const wr = cos[(j * N) / 8], wi = sin[(j * N) / 8];
-      for (let a = j; a < N; a += 8) {
-        const b = a + 4, xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
-        re[b] = re[a] - xr; im[b] = im[a] - xi;
-        re[a] += xr; im[a] += xi;
-      }
-    }
-    for (let size = 32; size <= N; size <<= 2) { // two rounds at once save a quarter of the multiplications and half of the memory access
-      const part = size >> 2, step = N / size;
-      for (let j = 0; j < part; j++) {
-        const at = j * step, wr = cos[at], wi = sin[at], vr = cos[2 * at], vi = sin[2 * at], ur = cos[3 * at], ui = sin[3 * at];
-        for (let a = j; a < N; a += size) {
-          const b = a + part, c = b + part, d = c + part;
-          const ar = re[a], ai = im[a], bx = re[b], by = im[b], cx = re[c], cy = im[c], dx = re[d], dy = im[d];
-          const br = bx * vr - by * vi, bi = bx * vi + by * vr, cr = cx * wr - cy * wi, ci = cx * wi + cy * wr, dr = dx * ur - dy * ui, di = dx * ui + dy * ur;
-          const pr = ar + br, pi = ai + bi, mr = ar - br, mi = ai - bi, sr = cr + dr, si = ci + di, tr = cr - dr, ti = ci - di;
-          re[a] = pr + sr; im[a] = pi + si;
-          re[b] = mr - ti; im[b] = mi + tr;
-          re[c] = pr - sr; im[c] = pi - si;
-          re[d] = mr + ti; im[d] = mi - tr;
-        }
-      }
-    }
-  }
 }

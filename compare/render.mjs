@@ -30,8 +30,9 @@ function seeded(seed) {
 // Loaded once, so that the compiled code stays warm. The engine fills its tables of random numbers while loading, hence
 // the fixed seed here; each job then restarts both Math.random and the engine's own generator (`state`).
 Math.random = seeded(1);
-const { Engine, reseed } = new Function(`${read("engine.js")}\nreturn { Engine, reseed: (s) => { state = s; } };`)();
-const MODEL = JSON.parse(read("model.json"));
+const { Engine, reseed, headOf } = new Function(`${read("engine.js")}\nreturn { Engine, reseed: (s) => { state = s; }, headOf: typeof headOf === "function" ? headOf : undefined };`)();
+// older engines have no measured head
+const MODEL = { ...JSON.parse(read("model.json")), ...(headOf && { head: headOf(JSON.parse(read("heads.json"))) }) };
 
 function changed(changes) {
   const model = structuredClone(MODEL);

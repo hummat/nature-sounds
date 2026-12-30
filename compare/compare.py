@@ -56,8 +56,9 @@ def version(commit: str | None) -> Path | None:
 
     # by hash, because names like HEAD move on
     folder = CACHE / "engines" / git("rev-parse", "--verify", f"{commit}^{{commit}}").decode().strip()
-    for name in ("engine.js", "model.json"):
-        if not (folder / name).exists():
+    files = git("ls-tree", "--name-only", folder.name).decode().split()
+    for name in ("engine.js", "model.json", "heads.json"):
+        if name in files and not (folder / name).exists():
             keep(folder / name, methodcaller("write", git("show", f"{folder.name}:{name}")))
     return folder
 
@@ -94,8 +95,8 @@ def judge_of(sound: str) -> Judge:
 def fingerprint(engine: Path | None) -> bytes:
     """Of everything a render is made with."""
     folder = engine or ROOT
-    files = (folder / "engine.js", folder / "model.json", Path(__file__).with_name("render.mjs"), Path(__file__).with_name("engine.py"))
-    return b"".join(blake2b(path.read_bytes()).digest() for path in files)
+    files = (folder / "engine.js", folder / "model.json", folder / "heads.json", Path(__file__).with_name("render.mjs"), Path(__file__).with_name("engine.py"))
+    return b"".join(blake2b(path.read_bytes()).digest() for path in files if path.exists())
 
 
 @cache

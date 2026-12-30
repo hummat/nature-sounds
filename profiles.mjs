@@ -5,8 +5,8 @@ import { availableParallelism } from "node:os";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-const { Engine, LAYERS, POINTS } = new Function(`${read("engine.js")}\nreturn { Engine, LAYERS, POINTS };`)();
-const model = JSON.parse(read("model.json")), layers = Object.values(LAYERS).flat();
+const { Engine, LAYERS, POINTS, headOf } = new Function(`${read("engine.js")}\nreturn { Engine, LAYERS, POINTS, headOf };`)();
+const model = { ...JSON.parse(read("model.json")), head: headOf(JSON.parse(read("heads.json"))) }, layers = Object.values(LAYERS).flat();
 const threads = Math.min(8, availableParallelism());
 
 function profile(layer, n) {

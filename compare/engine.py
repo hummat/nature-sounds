@@ -14,7 +14,7 @@ SCRIPT = Path(__file__).with_name("render.mjs")
 
 
 class Renderer:
-    """One engine process; use one per thread. `engine` is a folder with another version's engine.js and model.json."""
+    """One engine process; use one per thread. `engine` is a folder with another version's engine.js, model.json and heads.json."""
 
     def __init__(self, engine: Path | None = None) -> None:
         self.folder = Path(tempfile.mkdtemp(prefix="nature-render-", dir="/dev/shm"))

@@ -1,5 +1,6 @@
 // Behind the sound: a map of where everything is heard from, and the last seconds of the sound sorted by pitch.
-const FARTHEST = 25000, RATIO = 0.78; // m at the edge of the map; its height compared to its width (the same as in style.css)
+const FARTHEST = 25000, RATIO = 1; // m at the edge of the map; its height compared to its width (the same as in style.css)
+const SHORE = 90; // m to the shore on the left of someone on the water, as in engine.js
 const GRID = 64, SOUND_SPEED = 343; // cells across the map for the front of the thunder; m/s
 const SPAN = 20, COLUMNS = 400, ROWS = 96; // seconds, and steps in time and pitch, of the sound picture
 const DEEP = 35, HIGH = 12000; // Hz, as in the profiles
@@ -32,7 +33,7 @@ function sheet(canvas) {
 class Behind {
   /** `layers` as in the landscape. `box` is the part of the page that opens, `spotted` the line that names a mark. */
   constructor({ box, map, spectrum, spotted, layers }) {
-    Object.assign(this, { box, map, spectrum, spotted, places: [], calls: [], strikes: [], named: {}, colors: {}, headphones: false, skipped: 0, paused: 0, drawn: 0, column: 0, since: 0, calm: matchMedia("(prefers-reduced-motion: reduce)") });
+    Object.assign(this, { box, map, spectrum, spotted, places: [], calls: [], strikes: [], named: {}, colors: {}, headphones: false, where: 0, skipped: 0, paused: 0, drawn: 0, column: 0, since: 0, calm: matchMedia("(prefers-reduced-motion: reduce)") });
     this.hint = spotted.textContent;
     this.layers = Object.fromEntries(layers.map((layer) => [layer.name, { ...layer, name: ONE[layer.name] ?? layer.label, top: layer.typical.indexOf(Math.max(...layer.typical)) / (POINTS - 1) }]));
     this.past = new OffscreenCanvas(COLUMNS, ROWS).getContext("2d");
@@ -171,7 +172,7 @@ class Behind {
       g.globalAlpha = 1;
     };
 
-    if (LAKE.some((layer) => has.has(layer))) this.drawWater(g, half, has, now);
+    if (this.where === 2 || LAKE.some((layer) => has.has(layer))) this.drawWater(g, half, has, now);
     // how far away: ten times farther with every ring
     g.lineWidth = 1;
     for (const [metres, angle] of [[10, 1.2], [100, 1.1], [1000, 0.68], [10000, 0.48]]) {
@@ -252,6 +253,7 @@ class Behind {
     return path;
   }
   drawWater(g, half, has, now) {
+    if (this.where === 2) return this.drawShore(g, half);
     const { water } = this.colors, sea = this.line(half, 30);
     g.strokeStyle = fade(water, 0.75);
     g.lineWidth = 1.5;
@@ -270,12 +272,32 @@ class Behind {
       g.stroke(this.line(half, 30 * 2.1 ** far));
     }
   }
+  /** The view from a boat: water all around, up to the shore on the left. */
+  drawShore(g, half) {
+    const { water } = this.colors, shore = this.upright(half, -SHORE, 0, FARTHEST);
+    g.strokeStyle = fade(water, 0.75);
+    g.lineWidth = 1.5;
+    g.stroke(shore);
+    shore.lineTo(2 * half, 0);
+    shore.lineTo(2 * half, 2 * half);
+    g.fillStyle = fade(water, 0.13);
+    g.fill(shore);
+  }
+  /** The line `metres` to the right (under 0: left), `wide` metres to both sides of `y`, from bottom to top. */
+  upright(half, metres, y, wide) {
+    const path = new Path2D();
+    for (let n = -40; n <= 40; n++) {
+      const [right, up] = onMap({ x: metres, y: y + wide * Math.sign(n) * (Math.abs(n) / 40) ** 3 });
+      path.lineTo(half + right * half, half - up * half);
+    }
+    return path;
+  }
   /** A wave breaks and its foam runs up the beach. */
-  drawCrest(g, half, { x, seconds, loud }, age) {
+  drawCrest(g, half, { x, y, seconds, loud }, age) {
     const t = Math.min(1, age / seconds), strong = 0.35 + 0.65 * Math.min(1, loud);
     g.strokeStyle = fade(this.colors.water, strong * (1 - t));
     g.lineWidth = 2 + 4 * strong * (1 - t);
-    g.stroke(this.line(half, 30 - 9 * Math.sqrt(t), x, 16));
+    g.stroke(this.where === 2 ? this.upright(half, x + 9 * (1 - Math.sqrt(t)), y, 16) : this.line(half, 30 - 9 * Math.sqrt(t), x, 16));
   }
 
   /** What one sits under, larger than on the scale of the map. */

@@ -41,6 +41,9 @@ const groupOf = (name) => $(name).closest("section").id.slice(6);
 const mixing = $("mix").elements; // the settings of random mixes
 const { ears } = controls.elements; // loudspeakers or headphones: belongs to the device, so no mix or preset touches it
 try { ears.value = localStorage.getItem("ears") ?? "1"; } catch { /* blocked: it just isn't remembered */ }
+const standing = controls.elements.place; // where the listener is: belongs to the listener like the headphones
+try { standing.value = localStorage.getItem("place") ?? "0"; } catch { /* blocked: it just isn't remembered */ }
+const AROUND = ["The sounds are spread out ahead of you.", "The woods and the weather are all around you.", "You sit in a small boat, with the shore off to the left."];
 const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
   const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
   chip.type = "button";
@@ -164,6 +167,7 @@ function settings() {
   const level = (name) => LAYERS.includes(name) || name === "lightning";
   const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && level(name) ? 0 : Number($(name).value)]));
   values.ears = Number(ears.value);
+  values.place = Number(standing.value);
   return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: mixing.auto.value, style: mixing.style.value, every: 30 * 60 ** $("every").value };
 }
 function apply(more) {
@@ -171,6 +175,8 @@ function apply(more) {
   $("pause").textContent = every < 60 ? `${Math.round(every)} s` : `${Math.round(every / 60)} min`;
   look(mix.values);
   behind.headphones = ears.value === "1";
+  behind.where = Number(standing.value);
+  $("around").textContent = AROUND[standing.value];
   behind.still();
   showRules();
   if (!engine) return; // still starting; start() applies the settings itself
@@ -412,6 +418,7 @@ controls.addEventListener("input", ({ target }) => {
 });
 controls.addEventListener("submit", (e) => e.preventDefault());
 $("listening").addEventListener("change", () => { try { localStorage.setItem("ears", ears.value); } catch { /* blocked: it just isn't remembered */ } });
+$("standing").addEventListener("change", () => { try { localStorage.setItem("place", standing.value); } catch { /* blocked: it just isn't remembered */ } });
 
 const STORE = "nature-recording"; // the last recording survives a reload on the web version
 let worker;

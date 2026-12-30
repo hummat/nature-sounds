@@ -28,7 +28,9 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Thunder** starts with a random, crooked bolt of lightning. Every piece of it sends out a short shock wave, and the nearest ones reach you first. Many at once make the crack; stragglers and echoes make it roll for another 20 seconds. The more energy the lightning has, the louder and deeper it gets. "Loud bangs" adds a very strong strike close by every now and then. Air swallows high tones, so distant thunder only rumbles. It follows the flash after about three seconds per kilometre, and the page counts down for you.
 
-**Distance and direction:** every sound has its place, many metres or even kilometres away. Farther off, it gets quieter and duller. With headphones, a sound from the left reaches your right ear a little later and duller, because your head is in the way. That's how you hear where it comes from.
+**Distance and direction:** every sound has its place, many metres or even kilometres away. Farther off, it gets quieter and duller. With headphones, every sound passes a head and outer ears that were measured (a dummy head from the [HUTUBS database](#references)): it reaches one ear a little later and duller, and the folds of the ears colour it differently from ahead, behind and above. That's how you hear where it comes from. Thunder is so dull that a plain ball does for a head.
+
+**You are** in front of it all, in the middle or on the water. In the middle, the woods, the animals, the wind and the rain are all around you, rain on a roof or a tent comes from above, and the brook runs past. On the water you sit in a small boat: the swell passes by, water laps against the hull and now and then the wood knocks, and the shore with its surf, trees and animals is far off to the left.
 
 **The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute. Wind roughens the lake: it's a mirror when it's calm, and gusts darken it in patches. Rain draws rings on it, more and bigger ones the harder it falls.
 
@@ -41,6 +43,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 - Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
 - Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again. The button next to a heading switches off the whole group.
 - The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers" at the top of the sliders.
+- Right below, choose where you are: "In front of it", "In the middle" or "On the water". With loudspeakers, this only moves sounds left and right.
 - "Behind the sound" shows a map with you in the middle and every sound around you, and the last 20 seconds taken apart by pitch. Thunder spreads across the map at the speed of sound.
 - Save up to an hour as an audio file.
 - Day and night follow your device. The button in the corner overrules it.
@@ -101,7 +104,7 @@ uv run compare/compare.py page thunder     # listen to recordings and the app si
 
 To add a recording, put its Freesound number, or its address and page for other sites, and its clean parts into `compare/recordings.json`. Rumble below a bird's voice is cut from its recordings (`LOWEST` in `compare/sounds.py`).
 
-Where a sound comes from is heard through the shape of the outer ears, and a stranger's ears suit some listeners better than others. `uv run compare/ears.py --host 0.0.0.0` opens a short test for a phone with headphones: tap where each sound comes from. It tries five measured heads and the sphere the app uses now, takes about 3 minutes and keeps the answers in `compare/ears.jsonl`. `uv run compare/ears.py result` prints how often each head was right. The heads are in `heads.json`; `make` builds that file from the measurements and `check` shows how close it comes to them.
+Where a sound comes from is heard through the shape of the outer ears, and a stranger's ears suit some listeners better than others. `uv run compare/ears.py --host 0.0.0.0` opens a short test for a phone with headphones: tap where each sound comes from. It tries five measured heads and a plain sphere, takes about 3 minutes and keeps the answers in `compare/ears.jsonl`. `uv run compare/ears.py result` prints how often each head was right. The heads are in `heads.json`; `make` builds that file from the measurements and `check` shows how close it comes to them.
 
 ### Adding a bird
 
@@ -131,7 +134,7 @@ The recordings below belong to the people who made them, and some may only be us
 
 ## References
 
-The heads in `heads.json` come from the [HUTUBS HRTF database](https://doi.org/10.14279/depositonce-8487) by Fabian Brinkmann and others (TU Berlin), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): subjects 1 (the FABIAN dummy head), 14, 25, 54 and 78. The file holds them with the average over all directions taken out, smoothed and at fewer directions and pitches.
+The app wears one of the heads in `heads.json` (`EAR` in `engine.js` chooses it). They come from the [HUTUBS HRTF database](https://doi.org/10.14279/depositonce-8487) by Fabian Brinkmann and others (TU Berlin), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): subjects 1 (the FABIAN dummy head), 14, 25, 54 and 78. The file holds them with the average over all directions taken out, smoothed and at fewer directions and pitches.
 
 The physics behind the sounds:
 
@@ -146,7 +149,7 @@ The physics behind the sounds:
 - **Skylark:** a song flight of several minutes without a break after [Briefer and others (2008)](https://doi.org/10.1242/jeb.013359)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-There are 276 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
+There are 279 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>
@@ -178,6 +181,7 @@ There are 276 recordings, from [Freesound](https://freesound.org) and, for some 
 - **Red deer:** [757773](https://freesound.org/people/naturenotesuk/sounds/757773/) by naturenotesuk, [776204](https://freesound.org/people/Robert.Crosley/sounds/776204/) by Robert.Crosley, [104609](https://freesound.org/people/dobroide/sounds/104609/) and [104656](https://freesound.org/people/dobroide/sounds/104656/) by dobroide, [826421](https://freesound.org/people/Sadiquecat/sounds/826421/) by Sadiquecat
 - **Grey seals:** [740052](https://freesound.org/people/naturenotesuk/sounds/740052/) by naturenotesuk, [862151](https://freesound.org/people/Sandy-Ogilvie/sounds/862151/) by Sandy-Ogilvie, [638047](https://freesound.org/people/macpanda/sounds/638047/) by macpanda
 - **Brook:** [620566](https://freesound.org/people/nlux/sounds/620566/) by nlux, [488324](https://freesound.org/people/Irolan/sounds/488324/) by Irolan, [559955](https://freesound.org/people/Cinetony/sounds/559955/) by Cinetony, [833140](https://freesound.org/people/gregwht/sounds/833140/) by gregwht, [826598](https://freesound.org/people/pepasystem/sounds/826598/) by pepasystem, [697496](https://freesound.org/people/Geoff-Bremner-Audio/sounds/697496/) by Geoff-Bremner-Audio, [184191](https://freesound.org/people/thorvandahl/sounds/184191/) by thorvandahl, [833315](https://freesound.org/people/George_Papargyris/sounds/833315/) by George_Papargyris
+- **Water against a boat:** [361111](https://freesound.org/people/YleArkisto/sounds/361111/) by YleArkisto, [637980](https://freesound.org/people/kyles/sounds/637980/) and [637645](https://freesound.org/people/kyles/sounds/637645/) by kyles
 - **Campfire:** [681366](https://freesound.org/people/SKrafft/sounds/681366/) by SKrafft, [695769](https://freesound.org/people/RyanKingArt/sounds/695769/) by RyanKingArt, [40699](https://freesound.org/people/Spandau/sounds/40699/) by Spandau, [790754](https://freesound.org/people/JWS24/sounds/790754/) by JWS24, [721816](https://freesound.org/people/ghosting11/sounds/721816/) by ghosting11, [714776](https://freesound.org/people/KVV_Audio/sounds/714776/) by KVV_Audio, [548142](https://freesound.org/people/europa143/sounds/548142/) by europa143
 
 From iNaturalist:

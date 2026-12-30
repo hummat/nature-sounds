@@ -21,7 +21,9 @@ Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 21474836
 const load = (folder) => {
   const read = (name) => readFileSync(new URL(name, folder), "utf8");
   seed = 1;
-  return { model: JSON.parse(read("model.json")), ...new Function(`${read("engine.js")}\n${read("mixer.js")}\n${read("presets.js")}\nreturn { Engine, Mixer, LAYERS, HOP, PRESETS, BASE };`)() };
+  const { headOf, ...engine } = new Function(`${read("engine.js")}\n${read("mixer.js")}\n${read("presets.js")}\nreturn { Engine, Mixer, LAYERS, HOP, PRESETS, BASE, headOf: typeof headOf === "function" ? headOf : undefined };`)();
+  // older versions have no measured head
+  return { model: { ...JSON.parse(read("model.json")), ...(headOf && { head: headOf(JSON.parse(read("heads.json"))) }) }, ...engine };
 };
 const versions = [load(new URL("./", import.meta.url)), ...(old ? [load(pathToFileURL(`${old}/`))] : [])];
 const { LAYERS, HOP, PRESETS, BASE } = versions[0], budget = (1000 * BLOCKS * HOP) / 44100, full = (Math.floor((1000 * RESERVE) / budget) - OUTPUT) * budget;
