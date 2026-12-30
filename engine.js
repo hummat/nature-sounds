@@ -171,6 +171,28 @@ class Tide {
   }
 }
 
+/**
+ * Gusts, with unit spread: three random walks which together have the measured spectrum of the wind near the ground (Kaimal
+ * et al. 1972). Their memory goes with `seconds`, the height over the mean speed: strong wind changes faster, high up slower.
+ */
+class Gusts {
+  constructor() { this.walks = [gauss(), gauss(), gauss()]; }
+  next(seconds, dt) {
+    let sum = 0;
+    for (let n = 0; n < 3; n++) {
+      const keep = Math.exp(-dt / (EDDIES[n][0] * seconds));
+      this.walks[n] = this.walks[n] * keep + Math.sqrt(1 - keep * keep) * gauss();
+      sum += EDDIES[n][1] * this.walks[n];
+    }
+    return sum;
+  }
+}
+const EDDIES = [[0.15, 0.28], [1, 0.57], [7, 0.77]]; // memory in heights over speed, share
+/** Mean wind in m/s by the level of the tide (0 to 1): from a gentle breeze to a near gale. */
+const meanWind = (level) => 4 + 10 * level;
+/** Where the wind is heard: height of the eddies in m, turbulence intensity (spread of the speed over its mean, about 1 / ln(height / roughness)). */
+const GRASS = [1.6, 0.2], CREST = [5, 0.15], CROWNS = [10, 0.3];
+
 /** Band fluctuations with the measured strength per speed, in dB. */
 class Flutter {
   constructor(mods, dt) {
@@ -293,6 +315,25 @@ function bubbles(rate, low, high) {
   };
 }
 
+/**
+ * Makes bubbles of breaking waves between `low` and `high` Hz. Minnaert: a bubble of radius a rings at 3.26 / a Hz (a in m).
+ * Above 1 mm radius their number falls as a^-10/3 (Deane and Stokes 2002), so only the larger ones are kept: the small ones hiss.
+ */
+function foamBubbles(rate, low, high) {
+  const from = low ** (7 / 3), to = high ** (7 / 3); // that number counted per Hz rises as f^4/3
+  return () => {
+    const pitch = uniform(from, to) ** (3 / 7);
+    const fade = 1 / (Math.PI * pitch * (0.0136 + 4.4e-4 * Math.sqrt(pitch))); // radiation and heat damp it
+    const out = new Float32Array(Math.min(N, Math.ceil(3 * fade * rate)));
+    for (let i = 0; i < out.length; i++) {
+      const t = i / rate;
+      out[i] = sine(pitch * t) * (1 - Math.exp(-t / 0.001)) * Math.exp(-t / fade) * (1 - i / out.length);
+    }
+    const weight = (700 / pitch) ** 1.5; // the energy of a bubble grows with the cube of its radius
+    return unit(out).map((v) => v * weight);
+  };
+}
+
 /** Random crooked line from `a` to `b` (points in km), made by shifting the middle of ever shorter pieces. */
 function crooked(a, b, rough = 0.16) {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -301,10 +342,14 @@ function crooked(a, b, rough = 0.16) {
   return [...crooked(a, middle, rough), ...crooked(middle, b, rough)];
 }
 
-/** Shock waves of lightning (a jump up, a slide down, a jump back), from short and sharp to long and dull. */
+const SHORTEST = 0.0015; // s, the first of the `shocks`; every seventh one after it is twice as long
+/**
+ * Shock waves of lightning (a jump up, a slide down, a jump back), from short to long. A long one keeps nearly as sharp a jump
+ * as a short one, and with it the crack that small speakers can play.
+ */
 function shocks(rate) {
-  return Array.from({ length: 24 }, (_, n) => {
-    const long = 0.0036 * 2 ** (n / 7), soft = 0.00012 * 2 ** (n / 4), edge = (t) => 1 / (1 + Math.exp((-1.7 * t) / soft));
+  return Array.from({ length: 48 }, (_, n) => {
+    const long = SHORTEST * 2 ** (n / 7), soft = 0.0005 * (long / 0.006) ** 0.2, edge = (t) => 1 / (1 + Math.exp((-1.7 * t) / soft));
     const wave = Float32Array.from({ length: Math.ceil((long + 6 * soft) * rate) }, (_, i) => {
       const t = i / rate - 3 * soft;
       return (1 - 2 * clamp(t / long, 0, 1)) * edge(t) * edge(long - t);
@@ -313,6 +358,18 @@ function shocks(rate) {
     return unit(wave.map((v) => v - mean));
   });
 }
+
+/**
+ * Which of the `shocks` a piece of channel `metres` away sends, when the lightning left `joules` in every metre of it. The
+ * channel relaxes at the radius R = sqrt(E / (pi p0)) and is loudest at 0.63 c sqrt(p0 / E) (Few 1969); a jump and slide of
+ * T seconds is loudest at 0.66 / T. Beyond R it travels as a weak shock: a distance r away it is as long as R^(3/4) r^(1/4)
+ * and its jump as high as (R / r)^(3/4) (Jones, Goyer and Plooster 1968), so both grow as E^(3/8): a strong one is deep and
+ * loud. Few's pitch is taken for a typical strike at middle strength; over the first kilometre it stretches to twice that
+ * length (Few 1995).
+ */
+const waveAt = (joules, metres) => 7 * Math.log2(((0.66 * Math.sqrt(joulesOf(0.5) / 101325)) / (0.63 * SPEED) * (joules / joulesOf(0.5)) ** 0.375 * (1 + Math.min(1, metres / 1000))) / SHORTEST);
+/** J per metre of a typical strike at `power` (the Strength slider), around the 1e4 to 1e5 found for return strokes. */
+const joulesOf = (power) => 1.2e4 * 12 ** power;
 
 /**
  * One flash and its thunder. Every piece of the channel sends out its own shock wave, which arrives as late as its distance
@@ -324,8 +381,13 @@ class Strike {
    * `waves`: the `shocks` at `rate`, which is also the sample rate of the finished `sound`. `pan` is the sine of the direction.
    * `ears`: for headphones, with `turned` to keep the waves of each direction.
    */
-  constructor({ waves, rate, distance, power, pan, brightness, ears = false, turned = [] }) {
-    const inCloud = Math.random() < 0.25 + 0.02 * distance; // never reaches the ground: a glow and a soft roll
+  constructor({ waves, rate, distance, power, bangs = 0, pan, brightness, ears = false, turned = [] }) {
+    // Each strike has its own energy, lognormal like the currents of lightning. Now and then, as often as `bangs` says, a very
+    // strong one comes; that is a return stroke, so it reaches the ground.
+    const bang = Math.random() < 0.3 * bangs;
+    const joules = joulesOf(power) * (bang ? 4 * Math.exp(0.4 * gauss()) : Math.exp(clamp(gauss(), -2, 1.2)));
+    if (bang) distance *= 0.3; // and it is a bang because it strikes close
+    const inCloud = !bang && Math.random() < 0.25 + 0.02 * distance; // never reaches the ground: a glow and a soft roll
     const top = [uniform(-1, 1) * (0.3 + 0.6 * power), distance + uniform(-0.4, 0.4), uniform(2.2, 3.6)];
     const lines = []; // [points, loudness]
     if (!inCloud) {
@@ -347,8 +409,10 @@ class Strike {
     // `points` are seen from where the flash is, in km from the side; `metres` are places around the listener
     this.flash = { distance, power, pan, inCloud, strokes, delay, lines: lines.map(([points, loud], n) => ({ loud, points: points.map(([x, , z]) => [x, z]), metres: world[n][0].map((point) => point.map((v) => 1000 * v)) })) };
 
-    // the air swallows high tones on the way
-    const dull = dullness(1000 * distance) - 3 * brightness, hits = []; // [seconds after the first, loudness, side, dullness]
+    // Energy and the way make the waves long, and the air swallows high tones; `dull` is an index into `waves`. `waveAt` has
+    // the stretching already, and below 500 Hz the air takes little even after kilometres, so it counts only a fifth.
+    const air = (metres) => 0.2 * dullness(metres) - 3 * brightness, tone = (metres) => waveAt(joules, metres) + air(metres);
+    const dull = tone(1000 * distance), hits = []; // [seconds after the first, loudness, side, dull]
     let energy = 0;
     for (const [points, loud] of world) {
       for (let n = 1; n < points.length; n++) {
@@ -358,12 +422,14 @@ class Strike {
           const along = point.reduce((sum, v, i) => sum + v * step[i], 0) / (far * long); // loudest at right angles to the channel
           const level = (loud * (1.15 - along * along) * Math.exp(0.5 * gauss())) / far;
           energy += level * level;
-          hits.push([Math.max(0, far / (SPEED / 1000) - delay), level, point[0] / far, dullness(1000 * far) - 3 * brightness]);
+          hits.push([Math.max(0, far / (SPEED / 1000) - delay), level, point[0] / far, tone(1000 * far)]);
         }
       }
     }
-    this.loud = (inCloud ? 0.8 : 1) * (0.4 + 0.6 * power) * spread(1000 * distance);
-    Object.assign(this, { rate, dull, ears, turned, wait: delay, at: 0, work: this.build(waves, rate, dull, hits, energy, distance, brightness) });
+    // The jumps grow as E^(3/8) (see `waveAt`). Every one of the `shocks` has the energy 1, so a long one is lower: times
+    // sqrt(T), which makes E^(9/16). The energy of the sound stays nearly the same share of the lightning's (E^(9/8)).
+    this.loud = (inCloud ? 0.8 : 1) * 0.68 * (joules / joulesOf(0.5)) ** (9 / 16) * spread(1000 * distance);
+    Object.assign(this, { rate, dull, ears, turned, wait: delay, at: 0, work: this.build(waves, rate, dull, hits, energy, distance, air) });
   }
   /** Add one shock wave to `sound` from the direction `side` (-1 left, 1 right). */
   place(sound, waves, seconds, loud, side, dull) {
@@ -382,12 +448,14 @@ class Strike {
     for (let i = 0; i < end; i++) { sound[0][start + i] += l * wave[i]; sound[1][start + i] += r * wave[i]; }
   }
   /** Compute the `sound` in small steps, one per `work.next()`, so that slow phones can do it while the thunder is on its way. */
-  *build(waves, rate, dull, hits, energy, distance, brightness) {
+  *build(waves, rate, dull, hits, energy, distance, air) {
     const count = Math.floor(26 * rate), sound = [new Float32Array(count), new Float32Array(count)];
     const add = (seconds, loud, side, dullness) => this.place(sound, waves, seconds, loud, side, dullness);
     const echoing = clamp(Math.sqrt(distance / 2), 0.5, 2); // what hills and clouds throw back gains on the direct sound with distance
-    // big strikes have thousands of pieces: beyond a certain density, fewer but louder ones sound the same
-    const small = clamp(Math.round(6000 / hits.length), 3, 8), every = Math.max(1, Math.floor(hits.length / 700));
+    // Big strikes have thousands of pieces: beyond a certain density, fewer but louder ones sound the same. Long waves overlap
+    // sooner, so fewer still will do.
+    const long = Math.max(1, 2 ** ((dull - 14) / 7));
+    const small = clamp(Math.round(6000 / hits.length / long), 2, 8), every = Math.max(1, Math.floor((hits.length * long) / 700));
     for (const [n, [at, loud, side, dullness]] of hits.entries()) {
       if (n % 100 === 99) yield;
       const level = loud * 10 ** (-at / 8); // the first crack stays the loudest: what swells up again later sounds like a gust
@@ -400,22 +468,25 @@ class Strike {
     for (let late = 0.25; late < 21; late += uniform(0.4, 2.2)) { // one echo after another
       yield;
       const loud = echoing * 1.1 * Math.sqrt(every) * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
-      const soft = dullness(1000 * distance + SPEED * late) - 3 * brightness + 2;
+      const soft = dull + air(1000 * distance + SPEED * late) - air(1000 * distance) + 2;
       for (let n = Math.floor(every * Math.random()); n < hits.length; n += every) {
         const [at, level] = hits[n];
         add(at + late + 0.4 * (1 + late) * Math.random() ** 2, level * loud, side + uniform(-0.3, 0.3), soft);
       }
     }
-    for (let at = 0.1, n = 1; at < 23; at += uniform(0, 0.006), n++) { // and from everywhere
-      add(at, Math.sqrt(energy) * 10 ** ((-46 - 0.8 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at);
+    for (let at = 0.1, n = 1; at < 23; at += uniform(0, 0.006) * long, n++) { // and from everywhere
+      add(at, Math.sqrt(energy * long) * 10 ** ((-46 - 0.8 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at);
       if (n % 400 === 0) yield;
     }
     yield;
-    this.even(sound, rate);
+    this.even(sound, rate, energy);
     this.sound = sound;
   }
-  /** Bring the loudest moment to 1 and the long tail closer to it, slowly enough to leave every clap its punch. */
-  even([left, right], rate) {
+  /**
+   * Bring the loudest moment near 1 and the long tail closer to it, slowly enough to leave every clap its punch. A strike that
+   * throws much of its `energy` at once stays louder than one that rolls: half of that difference is kept.
+   */
+  even([left, right], rate, energy) {
     const size = Math.round(0.1 * rate), power = [];
     for (let i = 0; i < left.length; i += size) {
       let sum = 0;
@@ -424,11 +495,15 @@ class Strike {
     }
     const around = (reach) => power.map((_, n) => { let sum = 0; for (let k = -reach; k <= reach; k++) sum += power[n + k] ?? 0; return sum / (2 * reach + 1); });
     const top = Math.sqrt(Math.max(...around(1))), slow = around(5), most = Math.max(...slow);
-    const gain = slow.map((v, n) => (Math.max(v / most, 1e-4) ** -0.08 * Math.min(1, (slow.length - 1 - n) / 40)) / top); // the last 4 s fade out
+    const at = clamp((top * top * 0.3 * rate) / energy / 0.3, 0.25, 4) ** 0.25 / top; // 0.3: the usual share in the loudest 0.3 s
+    const gain = slow.map((v, n) => Math.max(v / most, 1e-4) ** -0.08 * Math.min(1, (slow.length - 1 - n) / 40) * at); // the last 4 s fade out
+    let peak = 0;
     for (let i = 0; i < left.length; i++) {
       const n = Math.floor(i / size), g = gain[n] + ((gain[n + 1] ?? 0) - gain[n]) * (i / size - n);
       left[i] *= g; right[i] *= g;
+      peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
     }
+    this.peak = peak;
   }
   /** Seconds until the loud part is over. */
   get left() { return this.wait + Math.max(0, 10 - this.at / this.rate); }
@@ -438,16 +513,26 @@ class Strike {
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -5, mountain: -8, forest: -6, swell: 0, breakers: 0, distant: 0.7, drops: 4, plinks: 6, heavy: 3, leaves: 3, tent: 3, roof: 4, metal: 4,
-  thunder: 13, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
-  raven: -2, gulls: -2.5, toads: -10, cowbells: -8.5, bees: -22, whales: 3.5,
+  original: -6, open: -5, mountain: -8, forest: -6, swell: -4, breakers: -8, distant: 0.7, drops: 4, plinks: 6, heavy: 3, leaves: 3, tent: 3, roof: 4, metal: 4,
+  thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
+  raven: -2, gulls: -2.5, toads: -8.2, cowbells: -7, bees: -20.5, whales: 3.5,
 };
+/** Four cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the recordings. */
+const BELLS = [
+  [[490, -5, 0.2, 2], [295, -14, 0.1, 1], [1188, -14, 0.3, 3], [1249, -7, 0.14, 3], [2199, -9, 0.2, 4], [3460, -8, 0.12, 5], [5230, -21, 0.05, 6]],
+  [[760, 0, 0.09, 2], [625, -14, 0.04, 1], [1484, -10, 0.07, 3], [1938, -5, 0.1, 3], [2857, -5, 0.14, 4], [3042, -9, 0.1, 4], [4762, -17, 0.05, 5]],
+  [[1074, 0, 0.07, 2], [625, -14, 0.04, 1], [1966, -9, 0.17, 3], [2564, -5, 0.08, 3], [3486, -12, 0.11, 4], [3953, -17, 0.14, 5], [4992, -21, 0.05, 6]],
+  [[450, 0, 0.24, 2], [595, -10, 0.1, 2], [1408, -7, 0.07, 3], [1951, -6, 0.09, 4], [2110, -12, 0.08, 4], [3222, -12, 0.13, 5], [3900, -19, 0.1, 6]],
+];
 /** Where the rain lands: metres away over the ground and height. */
 const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
 const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
 /** How much a sound at a place high or low is closer to straight ahead for the ears. */
 const narrow = ([far, z]) => far / Math.hypot(far, z - HEAD);
 const AUDIBLE = 0.003, MASTER = 0.17;
+/** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down. */
+const CEILING = 0.7 / MASTER;
+const rounded = (v) => (Math.abs(v) < CEILING / 2 ? v : v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4)));
 /** Sound profiles hold the power of a layer at this many pitches, evenly spaced by ear between 35 and 12000 Hz. */
 const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
 
@@ -925,6 +1010,9 @@ class Woods {
   }
 }
 
+/** Like `between` for the wind, from f^4 of the pitch and of both edges: no exponentials, so phones can afford it. */
+const band = (q, low, high) => (q * high) / ((q + low) * (q + high));
+
 /** Power passed between the pitches `low` and `high`; all pitches are logarithms of Hz. */
 const between = (x, low, high, steep) => 1 / ((1 + Math.exp(2 * steep * (low - x))) * (1 + Math.exp(2 * steep * (x - high))));
 
@@ -939,7 +1027,7 @@ class Engine {
       ...silent(),
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
       ears: 0, // 0: loudspeakers, where `width` sets how far apart the channels are; 1: headphones
-      lightning: 0, strikes: 2, distance: 4, power: 0.5, // strikes per minute, distance in km; lightning is only seen, never heard
+      lightning: 0, strikes: 2, distance: 4, power: 0.5, bangs: 0, // strikes per minute, distance in km; lightning is only seen, never heard
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
     this.volume = silent(); // follows the levels in `params` smoothly
@@ -967,6 +1055,10 @@ class Engine {
     this.knotPitch = Float64Array.from(knots, (k) => Math.log(this.binFreq[k]));
     this.knotRoll = Float64Array.from(knots, (k) => this.binRoll[k]);
     this.knotWall = Float64Array.from(knots, (k) => 0.5 / (1 + (this.binFreq[k] / 1500) ** 2) ** 2); // rock swallows high sounds
+    // for the wind, worked out once: f^4, f^1.7, and the 1/f rush of rock above 80 Hz
+    this.knotF4 = Float64Array.from(knots, (k) => this.binFreq[k] ** 4);
+    this.knotEar = Float64Array.from(knots, (k) => this.binFreq[k] ** 1.7);
+    this.knotRock = Float64Array.from(knots, (k) => 300 / this.binFreq[k] / (1 + (80 / this.binFreq[k]) ** 4));
     this.knotTint = new Float64Array(knots.length); // tone balance for the `tintedFor` brightness
     this.tintedFor = NaN;
     this.knotPower = new Float64Array(knots.length);
@@ -1056,20 +1148,24 @@ class Engine {
     wind.past = new Float32Array(Math.ceil(12 / this.dt)); // gusts reach each group of trees at a different time
     wind.at = 0;
     wind.past.fill(wind.tide.next(0));
+    wind.gust = new Gusts(); // the largest eddies, which every place gets
+    wind.gustPast = new Float32Array(wind.past.length);
+    wind.leaf = new Bank(taps(this.rate, 500, 2400, [0.002, 0.004], 0.001)); // one leaf hitting another
     wind.sources = [[-0.85, 0, -4], [-0.3, -5, -5], [0.35, -2, -4], [0.9, -4, -4]].map(([pan, tilt, gain]) => source(wind, spot(pan, 10, 3), tilt, gain, gusts));
     for (const s of [wind.sources[0], wind.sources[3]]) s.y = -s.y; // the outer two blow from behind, which the ears can't tell
-    const place = (where, more = {}) => ({
-      ...where, ...more, local: new Tide(...gusts), gust: new Smooth(2.5, this.dt), flurry: new Smooth(0.6, this.dt), eddy: new Smooth(1.2, this.dt),
-      wobble: new Smooth(0.8, this.dt), turn: new Smooth(5, this.dt), swish: new Smooth(0.12, this.dt), brush: new Smooth(0.4, this.dt), moving: 0,
-    });
-    wind.open = [-0.7, 0, 0.7].map((pan) => place(spot(pan, 0.3, HEAD))); // around the ears
-    wind.gaps = share([[-0.9, 25, 4, 210], [-0.5, 45, 12, 340], [0.1, 18, 2, 270], [0.5, 60, 20, 460], [0.9, 35, 8, 610]].map(([pan, far, z, pitch]) => place(spot(pan, far, z), { pitch, narrow: uniform(0.09, 0.14) })));
+    // `v`: the wind there now, in m/s
+    const place = (where, more = {}) => ({ ...where, ...more, gusts: new Gusts(), v: 7 });
+    wind.open = [-0.7, 0.7].map((pan) => place(spot(pan, 0.3, HEAD))); // at the ears
+    wind.field = place(spot(0, 8)); // the grass around
+    // gaps in the rock: how far the wind crosses each (m) and the speed at which its tone jumps a step
+    wind.gaps = share([[-0.9, 25, 4, 0.032], [-0.5, 45, 12, 0.024], [0.1, 18, 2, 0.045], [0.5, 60, 20, 0.018], [0.9, 35, 8, 0.015]].map(([pan, far, z, width]) =>
+      place(spot(pan, far, z), { width, jump: uniform(7, 11), mode: 1, narrow: uniform(0.09, 0.14), turn: new Smooth(5, this.dt) })));
     wind.trees = share([[-0.95, 12, 1], [-0.55, 25, 0.7], [-0.15, 30, 1.2], [0.25, 15, 0.8], [0.6, 10, 1.1], [0.95, 20, 0.75]].map(([pan, far, size]) => place(spot(pan, far, 7 * size), { size })));
     waves.tide = new Tide(...slow);
-    waves.far = source(waves, spot(0, SEA), -6, -23, showers, waves.quick);
+    waves.far = source(waves, spot(0, SEA), 1, -6, showers); // other waves down the beach: the measured slow swaying stays
     waves.wait = 0;
     waves.period = new Smooth(60, this.dt); // the beat itself slowly speeds up and slows down
-    waves.groups = new Smooth(50, this.dt); // several bigger waves in a row, then smaller ones
+    waves.sea = [gauss(), gauss()]; // makes the heights of successive waves alike
     waves.breakers = [];
     rain.tide = new Tide(...slow);
     rain.local = new Tide(...showers);
@@ -1078,8 +1174,9 @@ class Engine {
     rain.bright = new Bank(taps(this.rate, 300, 2200, [0.003, 0.008], 0.0015, 0.12));
     rain.heavy = new Bank(taps(this.rate, 120, 1200, [0.006, 0.014], 0.002, 0.15));
     rain.plinks = new Bank(bubbles(this.rate, 700, 2600));
-    waves.foam = new Bank(bubbles(this.rate, 700, 2400)); // bursting foam and gurgling water, which no wind ever does
-    waves.gurgle = new Bank(bubbles(this.rate, 260, 900));
+    waves.foam = new Bank(foamBubbles(this.rate, 400, 2400)); // bursting foam and gurgling water, which no wind ever does
+    waves.gurgle = new Bank(foamBubbles(this.rate, 250, 900));
+    waves.stones = new Bank(taps(this.rate, 500, 2000, [0.0015, 0.004]), 60);
     // What the drops hit, after the measured recordings. `bed`: countless drops as noise between two pitches and its share,
     // `each`: drops per second in light and heavy rain, `variety`: how much their loudness differs.
     const sheet = Array.from({ length: 14 }, () => logUniform([620, 2300])); // one piece of metal keeps its pitches
@@ -1122,7 +1219,13 @@ class Engine {
     animals.ravens = [{ ...spot(0.3, 70, 30), wait: 1.5 }, { ...spot(-0.7, 180, 50), wait: uniform(10, 30) }].map((bird) => ({ ...bird, pitch: uniform(0.85, 1) }));
     animals.gulls = [{ ...spot(-0.4, 60, 15), wait: 2 }, { ...spot(0.6, 100, 25), wait: uniform(8, 30) }, { ...spot(0.1, 150, 30), wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.86, 1) }));
     animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
-    animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 40], [-0.2, 60]].map(([pan, far], n) => ({ ...spot(pan, far, 1.2), pitch: [410, 345, 520, 465][n] * uniform(0.95, 1.05), ring: [1.018, 1.52, 2.55, 3.41, 4.75, 7.28].map((ratio) => ratio * uniform(0.94, 1.06)), wait: uniform(0, 3), singing: uniform(20, 60) }));
+    animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 40], [-0.2, 60]].map(([pan, far], n) => {
+      const bell = BELLS[n], size = uniform(0.95, 1.05); // every herd has its own bells: the shape shifts each pitch a little on its own
+      return {
+        ...spot(pan, far, 1.2), pitch: bell[0][0] * size, wait: uniform(0, 3), singing: uniform(20, 60),
+        bell: bell.map(([hz, level, fade, waves]) => ({ pitch: hz * size * uniform(0.97, 1.03), loud: 10 ** (level / 20), fade: fade * uniform(0.85, 1.15), waves, node: uniform(0, Math.PI) })),
+      };
+    });
     animals.bee = { ...spot(0.3, 3, 0.8), pitch: logUniform([140, 165]), wait: 0.5 }; // `pitch`: its wingbeat in Hz
     // two singers in the sea, the second one a few km off (z below 0: under water)
     animals.whales = [{ ...spot(-0.3, 400, -30), wait: 1, wet: 0.55 }, { ...spot(0.6, 5000, -50), wait: uniform(10, 25), wet: 1.1 }]
@@ -1426,7 +1529,7 @@ class Engine {
     if (toads > AUDIBLE) {
       for (const toad of kind.toads) {
         if (!due("toads", toad, [30, 120], [8, 50])) continue;
-        const trill = voice("toads", toad, this.measured.toad, { wait: 0.002, loud: uniform(0.7, 1.1), air: [0.05, 900, 0], stretch: uniform(1.15, 1.45), rough: [0.04, 90], water: true, wet: 0.5 });
+        const trill = voice("toads", toad, this.measured.toad, { wait: 0.002, loud: uniform(0.7, 1.1), air: [0.005, 900, 0], stretch: uniform(0.75, 0.95), rough: [0.04, 90], water: true, wet: 0.5 });
         tell(trill, trill.note.length);
         toad.wait = toad.every * uniform(0.85, 1.2);
       }
@@ -1434,13 +1537,23 @@ class Engine {
     if (cowbells > AUDIBLE) {
       for (const cow of kind.cows) {
         if (!due("cowbells", cow, [30, 120], [5, 40])) continue;
-        // the clapper swings when the cow pulls at the grass or takes a step
+        // the clapper swings when the cow pulls at the grass, takes a step or shakes its head, and often bounces off
         let at = 0.002, first;
+        const clank = (strength) => {
+          // it swings to and fro and lands somewhere near either end: where it hits decides which pitches ring, and a
+          // hard hit is a short one, which rings the high pitches more. Sometimes it only rubs along and damps the bell.
+          const rub = Math.random() < 0.1, hit = rub ? 0.3 * strength : strength, angle = (Math.random() < 0.5 ? 0 : Math.PI) + 0.35 * gauss();
+          const modes = cow.bell.map(({ pitch, loud, fade, waves, node }) => [pitch, loud * (0.15 + 0.85 * Math.abs(Math.cos(waves * (angle - node)))) * hit ** (0.25 * Math.log2(pitch / cow.pitch)), rub ? 0.35 * fade : fade]);
+          return call("cowbells", cow, { wait: at, pitch: cow.pitch, strikes: [{ at: 0, loud: hit }], modes, loose: 0.004, attack: rub ? 0.006 : 0.0008, click: rub ? 0 : 0.2, loud: 1.1, wet: 0.6 }, Knocks);
+        };
         for (let n = 1 + Math.floor(6 * Math.random() ** 1.5); n > 0; n--) {
-          const { pitch, ring } = cow, loud = 0.95 * Math.exp(0.5 * clamp(gauss(), -2, 1));
-          const clank = call("cowbells", cow, { wait: at, pitch, strikes: [{ at: 0, loud }], modes: [[pitch, 0.75, 0.24], ...[[0.4, 0.2], [0.25, 0.1], [0.4, 0.13], [0.2, 0.09], [0.26, 0.12], [0.16, 0.1]].map(([loud, fade], n) => [ring[n] * pitch, loud, fade])], loose: 0.006, attack: 0.0008, click: 0.2, loud: 1.1, wet: 0.6 }, Knocks);
-          first ??= clank;
-          at += Math.random() < 0.5 ? uniform(0.13, 0.3) : uniform(0.35, 0.7);
+          const strength = Math.exp(0.6 * clamp(gauss(), -2, 1)), struck = clank(strength);
+          first ??= struck;
+          if (Math.random() < 0.25) {
+            at += uniform(0.06, 0.11);
+            clank(strength * uniform(0.25, 0.6));
+          }
+          at += logUniform([0.18, 0.6]);
         }
         tell(first, at);
         cow.wait = at + logUniform([0.8, 7]);
@@ -1743,7 +1856,7 @@ class Engine {
     }
   }
 
-  /** Add noise whose power at the pitch x (logarithm of Hz) is `power(x)`; `echo` also sends it to the rock walls, the rest is as in `add`. */
+  /** Add noise whose power at the pitch x (logarithm of Hz), which is knot n, is `power(x, n)`; `echo` also sends it to the rock walls, the rest is as in `add`. */
   paint(power, gain, pan, side = pan, wide = false, echo = false, air) {
     const { width, brightness } = this.params, { knotTint, knotPower, knotPitch } = this;
     if (brightness !== this.tintedFor) {
@@ -1752,7 +1865,7 @@ class Engine {
     }
     const angle = ((clamp(pan * width, -1, 1) + 1) * Math.PI) / 4;
     const left = 2 * Math.cos(angle) ** 2, right = 2 * Math.sin(angle) ** 2;
-    for (let n = 0; n < knotPower.length; n++) knotPower[n] = gain * knotTint[n] * power(knotPitch[n]);
+    for (let n = 0; n < knotPower.length; n++) knotPower[n] = gain * knotTint[n] * power(knotPitch[n], n);
     if (air) for (let n = 0; n < knotPower.length; n++) knotPower[n] *= air[n];
     if (echo) for (let n = 0; n < knotPower.length; n++) this.echo[n] += knotPower[n] * 0.0567; // steady level equals the direct sound at the decay in `mountainWind`
     if (this.headphones) return this.hear(this.head(side, wide));
@@ -1760,35 +1873,53 @@ class Engine {
     this.lay(left, right);
   }
 
-  /** Wind speed at one place, about 0.5 (calm) to 2 (gale). */
-  speed(kind, s, direction, dt) {
-    const delay = Math.round((4 + 2.5 * direction * s.pan) / this.dt);
-    const shared = kind.past[(kind.at - delay + kind.past.length) % kind.past.length];
-    const i = this.level(0.6 * shared + 0.4 * s.local.next(dt));
-    return (0.5 + 1.2 * i) * Math.exp(0.15 * s.gust.next() + 0.07 * s.flurry.next() + 0.1 * s.eddy.next());
+  /**
+   * Wind speed at one place in m/s: the mean, which swells and ebbs and reaches each place a little later, plus gusts. What
+   * sounds over `span` m averages the eddies crossing it.
+   */
+  speed(kind, s, direction, dt, [height, intensity], span = 0) {
+    const at = (kind.at - Math.round((4 + 2.5 * direction * s.pan) / this.dt) + kind.past.length) % kind.past.length;
+    const mean = meanWind(this.level(kind.past[at])), gust = 0.7 * kind.gustPast[at] + 0.7 * s.gusts.next(height / mean, dt);
+    const now = Math.max(1, mean * (1 + intensity * gust));
+    s.v += (now - s.v) * Math.min(1, (dt * mean) / Math.max(span, dt * mean));
+    return s.v;
   }
 
-  /** Turbulence around the ears: stronger wind carries smaller eddies, so its cutoff rises. */
-  openWind(kind, gain, direction, dt) {
+  /**
+   * Turbulence at the ears: after van den Berg (2006) its power at one pitch f grows with v ** 4.7 and falls with f ** -1.7,
+   * here from about v / (3 D) on, D = 2 cm for the folds of an ear. With `grass` the wind is also heard in the field around:
+   * every blade sheds vortices at 0.2 v / d (diameters d from 1 to 5 mm), and their power grows with v ** 6.
+   */
+  openWind(kind, gain, grass, direction, dt) {
+    const { knotEar, knotF4 } = this;
     for (const s of kind.open) {
-      const v = this.speed(kind, s, direction, dt), low = Math.log(45), cutoff = Math.log(260 * v ** 1.3);
-      this.paint((x) => between(x, low, cutoff, 1.2), gain * v ** 4, s.pan, s.side, true);
+      const v = this.speed(kind, s, direction, dt, GRASS), knee = (v / 0.06) ** -1.7, ears = gain * (v / 7) ** 3;
+      this.paint((x, n) => ears / (1 + knee * knotEar[n]), 1, s.pan, s.side, true);
     }
+    if (!grass) return;
+    const s = kind.field, v = this.speed(kind, s, direction, dt, GRASS, 15), low = (40 * v) ** 4, high = (200 * v) ** 4; // Hz
+    this.paint((x, n) => band(knotF4[n], low, high), 0.35 * grass * (v / 7) ** 5, s.pan, s.side, true);
   }
 
-  /** Gaps between rocks: hollow tones whose pitch follows the wind speed, with a long echo. */
+  /**
+   * Wind over rock: a soft rush from its edges, and hollow tones from gaps. Their pitch is that of cavity tones after Rossiter,
+   * 0.57 (mode - 1/4) v / width: it slides with the speed and jumps to the next mode in stronger wind, back only when the wind
+   * has fallen well below.
+   */
   mountainWind(kind, gain, direction, dt) {
     const keep = 1 - 0.0567; // power falls 60 dB in about 2.8 s
     for (let n = 0; n < this.echo.length; n++) this.echo[n] *= keep;
+    const { knotRock, knotF4 } = this;
     for (const s of kind.gaps) {
-      const v = this.speed(kind, s, direction, dt);
-      const pitch = Math.log(s.pitch * v ** 0.6) + 0.03 * s.wobble.next(), second = pitch + Math.log(2.1), low = Math.log(150), high = Math.log(900);
-      const blows = clamp(0.6 + 0.5 * s.turn.next(), 0.05, 1.5) / (1 + Math.exp(-(v - 0.95) / 0.12));
-      const tone = 1.7 * blows * blows;
-      this.paint((x) => {
-        const a = (x - pitch) / s.narrow, b = (x - second) / s.narrow;
-        return tone * (Math.exp(-a * a) + 0.06 * Math.exp(-b * b)) + 0.0144 * between(x, low, high, 1);
-      }, gain * v ** 5 * s.near, s.pan, s.side, false, true);
+      const v = this.speed(kind, s, direction, dt, CREST, 3);
+      s.mode = v > (s.mode === 1 ? s.jump : 0.8 * s.jump) ? 2 : 1;
+      const hz = (0.57 * (s.mode - 0.25) * v) / s.width, pitch = Math.log(hz), high = (140 * v) ** 4;
+      const blows = clamp(0.6 + 0.5 * s.turn.next(), 0.05, 1.5);
+      const tone = (2.5 * blows * blows * 300) / hz / (1 + (hz / 850) ** 12); // never a whistle
+      this.paint((x, n) => {
+        const a = (x - pitch) / s.narrow, rush = (knotRock[n] * high) / (knotF4[n] + high);
+        return a > -3 && a < 3 ? rush + tone * Math.exp(-a * a) : rush;
+      }, gain * (v / 7) ** 5 * s.near, s.pan, s.side, false, true);
     }
     for (let n = 0; n < this.echo.length; n++) this.knotPower[n] = this.echo[n] * this.knotWall[n];
     if (this.headphones) return this.hear(this.everywhere);
@@ -1796,15 +1927,25 @@ class Engine {
     this.lay(1, 1);
   }
 
-  /** Leaves start moving above a certain speed, keep moving a little after a gust and brush in swishes. */
+  /**
+   * Many trees. Needles, twigs and branches shed vortices at 0.2 v / d; with diameters from 1 mm to 2 cm no single tone stands
+   * out, and their power grows with v ** 6, as that of dipoles does. Above about 3 m/s broad leaves flutter and hit each other, the more
+   * often and the harder the faster it blows.
+   */
   forestWind(kind, gain, direction, dt) {
+    const { knotF4, knotRock } = this;
+    let hits = 0, power = 0;
     for (const s of kind.trees) {
-      const v = this.speed(kind, s, direction, dt);
-      s.moving += (Math.max(v - 0.45, 0) - s.moving) * Math.min(1, this.dt / 0.5);
-      const swish = Math.exp(2 * (0.22 * s.swish.next() + 0.2 * s.brush.next()));
-      const wood = Math.log(220), crown = Math.log(900 * Math.sqrt(v / s.size)), low = Math.log(900), leaves = Math.log(2600 / Math.sqrt(s.size));
-      this.paint((x) => 0.64 * between(x, wood, crown, 1) + 0.2 * between(x, low, leaves, 1.5), gain * s.moving ** 2.8 * swish * s.near, s.pan, s.side);
+      const v = this.speed(kind, s, direction, dt, CROWNS, 15 * s.size), pitch = (0.2 * v) / s.size; // Hz for a diameter of 1 m
+      const low = (pitch / 0.0024) ** 4, high = (pitch / 0.0013) ** 4, thick = (pitch / 0.02) ** 4, thin = (pitch / 0.0025) ** 4;
+      // needles, and twigs whose power falls with 1 / f
+      this.paint((x, n) => 0.2 * band(knotF4[n], low, high) + band(knotF4[n], thick, thin) * knotRock[n],
+        gain * (v / 7) ** 5 * s.near, s.pan, s.side);
+      const stir = Math.max(0, v - 3);
+      hits += stir;
+      power += s.near * stir ** 3;
     }
+    this.scatter(kind.leaf, 4 * hits, 0.15 * Math.sqrt(gain * power), 0, 0.95, 0.6);
   }
 
   /** Noise added from now on belongs to `layer`. */
@@ -1812,7 +1953,7 @@ class Engine {
 
   /** Flashes at random times; the thunder of each arrives as late as its distance demands. */
   storm(kind) {
-    const { strikes, distance, power, lightning } = this.params;
+    const { strikes, distance, power, bangs, lightning } = this.params;
     const cell = kind.cell.next();
     kind.place = spot(clamp(0.35 * cell, -0.9, 0.9), 1000 * distance, 2500);
     kind.wait -= (this.dt * strikes) / 60; // counted in flashes, so a new rate applies at once
@@ -1822,7 +1963,7 @@ class Engine {
     if ((before || kind.wait <= 0) && (audible || lightning > 0)) {
       kind.wait = before ? uniform(0.1, 0.4) : clamp(-Math.log(1 - Math.random()), 0.1, 1.8);
       const strike = kind.ready ?? new Strike({
-        waves: kind.waves, rate: this.rate / 8, brightness: this.params.brightness, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power: clamp(power * uniform(0.5, 1.4), 0.05, 1),
+        waves: kind.waves, rate: this.rate / 8, brightness: this.params.brightness, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power, bangs,
         pan: clamp(0.35 * cell + uniform(-0.45, 0.45), -0.9, 0.9), ears: this.headphones, turned: kind.turned,
       });
       if (!before && kind.strikes.some((s) => s.left > strike.wait)) { // two claps at once sound like surf: keep it for later
@@ -1851,7 +1992,9 @@ class Engine {
       strike.at += size;
       if (strike.at + 2 >= l.length) return false;
       if (!audible) return true;
-      const gain = 1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), apart = strike.ears ? 1 : width, same = (gain * (1 + apart)) / 2, other = (gain * (1 - apart)) / 2;
+      // Full scale is the end: the tips of a strong boom get rounded off (14 dB at most), which adds overtones that even
+      // small speakers play. Any more would turn it into a buzz.
+      const gain = Math.min(1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), (5 * CEILING) / strike.peak), apart = strike.ears ? 1 : width, same = (gain * (1 + apart)) / 2, other = (gain * (1 - apart)) / 2;
       if (!rolling) { nearLeft.fill(0); nearRight.fill(0); }
       rolling = true;
       let power = 0;
@@ -1868,6 +2011,7 @@ class Engine {
       return true;
     });
     if (rolling) for (const [x, out] of [[nearLeft, left], [nearRight, right]]) {
+      for (let k = 0; k < size + 3; k++) x[k] = rounded(x[k]);
       for (let k = 0; k < size; k++) { // smooth curve through the samples
         const a = x[k], b = x[k + 1], c = x[k + 2], d = x[k + 3], one = 0.5 * (c - a), two = a - 2.5 * b + 2 * c - 0.5 * d, three = 0.5 * (3 * (b - c) + d - a);
         for (let i = 0; i < 8; i++) {
@@ -1882,35 +2026,40 @@ class Engine {
     const { original, open, mountain, forest } = this.volume;
     kind.at = (kind.at + 1) % kind.past.length;
     kind.past[kind.at] = kind.tide.next(dt);
+    kind.gustPast[kind.at] = kind.gust.next(10 / meanWind(this.level(kind.past[kind.at])), dt);
     const direction = clamp(kind.direction.next(), -1.5, 1.5);
     this.tapInto("mountain");
-    if (mountain > AUDIBLE) this.mountainWind(kind, 0.012 * mountain ** 2, direction, dt);
+    if (mountain > AUDIBLE) this.mountainWind(kind, 0.00046 * mountain ** 2, direction, dt);
     this.tapInto("forest");
-    if (forest > AUDIBLE) this.forestWind(kind, 0.005 * forest ** 2, direction, dt);
+    if (forest > AUDIBLE) this.forestWind(kind, 0.00038 * forest ** 2, direction, dt);
     // mountains and forest carry a little open wind of their own
-    const air = 0.006 * open ** 2 + 0.001 * (mountain ** 2 + forest ** 2);
+    const air = 0.002 * open ** 2 + 0.0001 * (mountain ** 2 + forest ** 2);
     this.tapInto(open > AUDIBLE ? "open" : mountain > forest ? "mountain" : "forest");
-    if (air > 0.006 * AUDIBLE ** 2) this.openWind(kind, air, direction, dt);
-    // The wind speed at the lake for the picture, in m/s: the average of the gusts that are heard. The speed used for the sound never
-    // drops below a floor, or calm air would be silent; without that floor, level 1 is a gale of 16 m/s. Wind too quiet to hear leaves the lake
-    // alone. next(0) reads a tide without moving it.
-    let gusts = 0, heard = 0;
+    if (air > 0.0001 * AUDIBLE ** 2) this.openWind(kind, air, 0.002 * open ** 2, direction, dt);
+    if (original > AUDIBLE) this.originalWind(kind, original, direction, dt);
+    // The wind speed at the lake for the picture, in m/s, from the average over the places that are heard. The lake lies in the
+    // shelter of the trees: up to 4 m/s nothing reaches the water, a storm reaches it whole. Wind too quiet to hear leaves it alone.
+    let speed = 0, heard = 0;
     for (const [places, volume] of [[kind.trees, forest], [kind.gaps, mountain], [kind.open, open], [kind.sources, original]]) {
       if (volume <= AUDIBLE) continue;
       for (const s of places) {
-        const delay = Math.round((4 + 2.5 * direction * s.pan) / this.dt), share = volume ** 2 / places.length;
-        gusts += share * this.level(0.6 * kind.past[(kind.at - delay + kind.past.length) % kind.past.length] + 0.4 * s.local.next(0));
+        const share = volume ** 2 / places.length;
+        speed += share * s.v;
         heard += share;
       }
     }
-    this.weather.wind = heard ? (16 * gusts * Math.min(1, 10 * Math.sqrt(heard))) / heard : 0;
-    if (original <= AUDIBLE) return;
+    this.weather.wind = heard ? 1.6 * Math.max(0, speed / heard - 4) * Math.min(1, 10 * Math.sqrt(heard)) : 0;
+  }
+
+  /** The spectrum of a recording, with its measured flutter. */
+  originalWind(kind, original, direction, dt) {
     this.tapInto("original");
     const gainDb = 20 * Math.log10(original);
     for (const s of kind.sources) {
       const delay = Math.round((4 + 2.5 * direction * s.pan) / this.dt);
       const shared = kind.past[(kind.at - delay + kind.past.length) % kind.past.length];
       const i = this.level(0.6 * shared + 0.4 * s.local.next(dt) + 0.05 * s.wander.next());
+      s.v = meanWind(i); // only for the picture
       const low = i + 0.1 * s.roar.next(), high = i + 0.12 * s.rustle.next();
       this.add(kind, low, high, gainDb + s.gain + 8 * (i - 0.75), s.tilt, s.pan + 0.15 * s.sway.next(), s.flutter.next(this.basis), 0, true);
     }
@@ -1918,76 +2067,98 @@ class Engine {
 
   /** The louder of the two levels sets the loudness, their ratio how many waves are of each type. */
   waves(kind, dt) {
-    const { swell, breakers } = this.params;
+    const { swell, breakers, spacing } = this.params;
     const gainDb = 20 * Math.log10(Math.max(this.volume.swell, this.volume.breakers));
     // pace stretches the calm and strong periods; single waves keep their real speed
     const tide = this.level(kind.tide.next(dt * this.params.pace));
-    const far = kind.far, bed = 0.25 + 0.35 * tide;
+    const heavy = breakers / (swell + breakers || 1);
+    // countless waves farther out and along the beach: a roar that never stops, deeper where the surf is heavy
+    const far = kind.far, bed = 0.3 + 0.35 * tide;
     this.tapInto(swell > breakers ? "swell" : "breakers");
-    this.add(kind, bed, bed, gainDb + far.gain, far.tilt, 0.3 * far.sway.next(), far.flutter.next(this.basis), 0, true, this.air(SEA));
-    const group = kind.groups.next();
+    this.add(kind, bed, bed, gainDb + far.gain + 7.5 * heavy + 5 * (tide - 0.4), far.tilt - 5 * heavy, 0.3 * far.sway.next(), far.flutter.next(this.basis), 90, true, this.air(SEA));
     kind.beat = kind.period.next();
-    kind.wait -= dt / this.params.spacing; // counted in waves, so a new spacing applies at once
+    kind.wait -= dt / spacing; // counted in waves, so a new spacing applies at once
     if (kind.wait <= 0) {
-      const size = clamp(0.9 + 0.12 * group, 0.65, 1.1);
-      const start = uniform(-0.8, 0.8);
-      // a steady beat with small deviations
-      kind.wait = clamp(1 + 0.08 * kind.beat + 0.07 * gauss(), 0.75, 1.3);
-      kind.breakers.push({
-        soft: Math.random() * (swell + breakers) < swell,
-        age: 0, up: uniform(1.4, 2), crash: logUniform([0.25, 0.7]), down: logUniform([0.45, 0.9]), foam: logUniform([0.9, 1.9]),
-        height: (0.5 + 0.5 * tide) * uniform(0.7, 1) * size, pan: start, travel: uniform(-0.12, 0.12),
-        tilt: uniform(-3, 1), wash: uniform(-10, -5), flutter: new Flutter(kind.quick, this.dt),
-      });
+      const soft = Math.random() * (swell + breakers) < swell;
+      // Heights are Rayleigh distributed (Longuet-Higgins 1952): one wave in e² is higher than the significant height. They come in
+      // groups, as neighbours go up and down together (Kimura 1980).
+      kind.sea = kind.sea.map((v) => 0.6 * v + 0.8 * gauss());
+      const rel = clamp(Math.hypot(...kind.sea) / 2, 0.25, 1.8);
+      // a steady beat with small deviations; after a big wave it takes a little longer
+      kind.wait = clamp(1 + 0.08 * kind.beat + 0.15 * gauss() + 0.2 * (rel - 0.63), 0.6, 1.6);
+      kind.breakers.push(this.wave(kind, soft, rel * (soft ? 0.3 + 0.6 * tide : 0.7 + 1.2 * tide), spacing));
     }
-    kind.breakers = kind.breakers.filter((w) => w.age < w.up + 6 * w.foam);
+    kind.breakers = kind.breakers.filter((w) => w.age < w.end);
     for (const w of kind.breakers) {
       w.age += dt;
-      const after = w.age - w.up, pan = clamp(w.pan + w.travel * w.age, -0.9, 0.9), flutter = w.flutter.next(this.basis);
-      const far = BEACH / Math.sqrt(1 - pan * pan); // along the beach, so farther to the sides
-      const loud = gainDb + 4 + 8 * (w.height - 0.75) + 20 * Math.log10(spread(far) / spread(1.1 * BEACH)), h = w.height;
-      if (after > 0 && !w.told) {
-        w.told = true;
-        const layer = w.soft ? "swell" : "breakers";
-        this.calls.push({ layer, x: far * pan, y: BEACH, z: 0, seconds: w.crash + w.down + w.foam, loud: this.params[layer] * h });
-      }
-      // low build-up that tips over into the crash
-      const hit = smoothstep(clamp(after / w.crash, 0, 1));
-      this.tapInto(w.soft ? "swell" : "breakers");
-      if (!w.soft) {
-        this.breaker(kind, w, hit, after, loud, pan, flutter);
-        continue;
-      }
-      const body = 0.4 * clamp(w.age / w.up, 0, 1) ** 2 * (1 - hit) + hit * Math.exp(-Math.max(0, after - w.crash) / w.down);
-      this.add(kind, h, h, loud - 2 + 20 * Math.log10(body + 1e-3), w.tilt - 3 + 7 * hit, pan, flutter);
-      if (after <= 0) continue;
-      // water running back
-      const wash = hit * Math.exp(-after / w.foam);
-      this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + 20 * Math.log10(wash + 1e-3), w.tilt + 4, 0.7 * pan, flutter, 250 + 400 * after);
-      this.bubble(kind, wash, after, 10 ** (loud / 20), pan, 0.7);
+      this.tapInto(w.layer);
+      this.breaker(kind, w, gainDb);
     }
   }
 
-  /** Foam bursts all along the beach while the water runs back, and gurgles between the stones towards the end. */
-  bubble(kind, wash, after, level, pan, foam) {
-    const late = smoothstep(clamp(after / 1.5, 0, 1));
-    this.scatter(kind.foam, 260 * wash, 0.036 * foam * level * wash, 0.7 * pan, 0.6, 0.5);
-    this.scatter(kind.gurgle, 30 * Math.sqrt(wash) * late, 0.027 * level * Math.sqrt(wash) * late, 0.7 * pan, 0.5, 0.5);
+  /**
+   * What `height` (m) and `period` (s) make of a wave on its beach: a flat one for `soft` swell, a steep one for breakers.
+   * The Iribarren number tells how it breaks (Battjes 1974): below 0.5 it spills, above it the crest plunges over.
+   */
+  wave(kind, soft, height, period) {
+    const slope = soft ? 0.02 : 0.12, g = 9.81;
+    const xi = slope / Math.sqrt(height / ((g * period * period) / (2 * Math.PI)));
+    const plunge = smoothstep(clamp((xi - 0.3) / 0.6, 0, 1));
+    const depth = height / 0.78; // it breaks where the water is this deep
+    const bore = Math.sqrt(depth / g) / slope; // s until the broken water has crossed the surf zone
+    const runup = height * Math.min(2, xi); // m up the beach after Hunt (1959)
+    const back = Math.sqrt((2 * runup) / g) / slope; // s to run down again, like a ball on a slope
+    // a plunging crest drops onto the water in the time of a fall, spilling foam only builds up
+    const rise = plunge * Math.sqrt((2 * height) / g) + (1 - plunge) * Math.min(2, 0.3 * bore);
+    const fall = Math.min(2.4, 0.6 * bore);
+    // The plume of air rings as a whole, deeper the larger it is and far below its bubbles (Loewen and Melville 1994):
+    // f = sqrt(3 p0 / (water * air share)) / (2 pi radius) with 35 % air (Deane 1997). A plunging crest traps the most.
+    const low = clamp(4.7 / ((0.05 + 0.07 * plunge) * height), 60, 300);
+    // The break runs along the beach the faster the more head-on the wave comes in: speed of the wave / sin(angle).
+    const dir = Math.random() < 0.5 ? -1 : 1, speed = (dir * Math.sqrt(g * depth)) / Math.sin(uniform(0.1, 0.35));
+    const until = Math.min(bore, 80 / Math.abs(speed)); // only about 80 m of the beach are heard apart
+    return {
+      layer: soft ? "swell" : "breakers", age: -3, height, plunge, rise, fall, runup, back, low, speed, until,
+      from: uniform(-30, 30) - 0.5 * speed * until, end: rise + Math.max(2.5 * fall, back),
+      size: height / (soft ? 0.5 : 1.2), tilt: uniform(2, 4.5) - 3 * plunge, flutter: new Flutter(kind.quick, this.dt),
+    };
   }
 
-  /** One wave in clear stages: dark build-up, thump, bright crash, then water hissing back down the beach. */
-  breaker(kind, w, hit, after, loud, pan, flutter) {
-    const h = w.height, db = (x) => 20 * Math.log10(x + 1e-3);
-    const rising = 0.35 * clamp(w.age / w.up, 0, 1) ** 3 * (1 - hit);
-    this.add(kind, h, h, loud - 2 + db(rising), -14, pan, flutter);
-    if (after <= 0) return;
-    const crash = hit * Math.exp(-Math.max(0, after - w.crash) / (0.8 * w.down));
-    const thump = hit * Math.exp(-Math.max(0, after - 0.5 * w.crash) / 0.35);
-    const back = hit * Math.exp(-after / w.foam);
-    this.add(kind, h, h, loud - 1 + db(crash), w.tilt + 3, pan, flutter);
-    this.add(kind, 0.6 * h, 0.6 * h, loud + w.wash + db(back), w.tilt + 2, 0.7 * pan, flutter, 300 + 400 * after);
-    this.bubble(kind, back, after, 10 ** (loud / 20), pan, 1);
-    this.paint((x) => Math.exp(-(((x - Math.log(110)) / 0.7) ** 2)) / 6, 0.6 * h * thump * thump * 10 ** (loud / 10), 0.5 * pan);
+  /** One wave from where it breaks: the crest tips over, the air it traps booms, the broken water roars up the beach and drains. */
+  breaker(kind, w, gainDb) {
+    const t = w.age, x = w.from + w.speed * clamp(t, 0, w.until), far = Math.hypot(x, BEACH), pan = clamp(x / far, -0.9, 0.9);
+    // more air from a higher wave; a spilling one is 5 dB weaker than a plunging one (Means and Heitmeyer 2001)
+    const loud = gainDb + 4 + 16 * Math.log10(w.size) - 5 * (1 - w.plunge) + 20 * Math.log10(spread(far) / spread(1.1 * BEACH));
+    const h = clamp(0.4 + 0.3 * w.size, 0, 1), db = (v) => 20 * Math.log10(v + 1e-3), flutter = w.flutter.next(this.basis);
+    if (t > 0 && !w.told) {
+      w.told = true;
+      this.calls.push({ layer: w.layer, x, y: BEACH, z: 0, seconds: Math.max(w.back, w.rise + 2 * w.fall), loud: this.params[w.layer] * Math.min(1, 0.6 * w.size) });
+    }
+    const on = smoothstep(clamp(t / w.rise, 0, 1)), past = Math.max(0, t - w.rise);
+    // the steep crest already splashes a little before it tips over
+    const lip = t < w.rise ? 0.35 * clamp(1 + t / 3, 0, 1) ** 2 : 0;
+    const roar = Math.max(lip, on * Math.exp(-past / w.fall));
+    if (roar > 0.06) this.add(kind, h, h, loud + db(roar), w.tilt, pan, flutter, w.low);
+    if (t <= 0) return;
+    const boom = w.plunge * on * Math.exp(-past / 0.5);
+    if (boom > 0.02) {
+      const pitch = Math.log(w.low * 1.4);
+      this.paint((f) => Math.exp(-(((f - pitch) / 0.6) ** 2)) / 7, boom * boom * 10 ** (loud / 10), 0.6 * pan);
+    }
+    // foam and water running back: bursting bubbles get rarer while it drains
+    const foam = smoothstep(clamp(t / (w.rise + 0.5), 0, 1)) * Math.exp(-past / (0.45 * w.back));
+    // under the roar the running water would not be heard
+    if (foam > 0.12 && foam > roar) this.add(kind, 0.6 * h, 0.6 * h, loud - 10 + db(foam), w.tilt + 3, 0.7 * pan, kind.far.flutter.out, 300 + 200 * t);
+    this.bubble(kind, w, foam, 10 ** (loud / 20), 0.7 * pan);
+  }
+
+  /** Foam bursts all along the beach; at the end of a strong backwash on the steep beach, stones gurgle and knock together. */
+  bubble(kind, w, foam, level, pan) {
+    this.scatter(kind.foam, 100 * foam, 0.04 * level * foam, pan, 0.6, 0.5);
+    if (w.layer !== "breakers") return;
+    const u = w.age / w.back, drag = Math.min(1, w.runup) * smoothstep(clamp((u - 0.4) / 0.3, 0, 1)) * smoothstep(clamp((1.25 - u) / 0.3, 0, 1));
+    this.scatter(kind.gurgle, 40 * drag, 0.014 * level * drag, pan, 0.5, 0.6);
+    this.scatter(kind.stones, 70 * drag, 0.014 * level * drag, pan, 0.5, 0.9);
   }
 
   /** Light rain is a few separate drops; the hiss of countless distant ones only builds up as it gets heavier. */

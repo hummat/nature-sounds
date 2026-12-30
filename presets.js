@@ -2,7 +2,7 @@
 // `pace`, `strikes` (flashes per minute) and `distance` (km) are powers of two.
 const BASE = {
   strength: 0.25, swing: 1.4, pace: 0, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1,
-  strikes: 1, distance: 2, power: 0.5,
+  strikes: 1, distance: 2, power: 0.5, bangs: 0,
 };
 const PRESETS = {
   "Evening lake": { original: 0.5, swell: 0.3, loon: 0.4, frogs: 0.25, toads: 0.2, crickets: 0.1, strength: 0.15, spacing: 8 },

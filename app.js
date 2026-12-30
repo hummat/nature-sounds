@@ -11,7 +11,7 @@ const SECTIONS = {
   waves: ["Waves", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`]]],
   rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "Plinks"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"]]],
   storm: ["Storm", [
-    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5],
+    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
   birds: ["Birds", [
