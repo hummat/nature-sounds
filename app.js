@@ -9,7 +9,7 @@ const km = (x) => { const d = 2 ** x, wait = d / 0.343; return `${d < 2 ? d.toFi
 const SECTIONS = {
   wind: ["Wind", [["original", "Original", 0.8], ["open", "Open"], ["mountain", "Mountains"], ["forest", "Forest"]]],
   waves: ["Waves", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`]]],
-  rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "Plinks"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"]]],
+  rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "On water"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"]]],
   storm: ["Storm", [
     ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
@@ -229,7 +229,7 @@ const mark = (chosen) => { for (const { button } of presets) button.ariaPressed 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 const labels = Object.fromEntries(Object.values(SECTIONS).flatMap(([, rows]) => rows.map(([name, label]) => [name, label])));
-const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" }[name] ?? labels[name], color: [0, 0, 0] })), PROFILES);
+const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" }[name] ?? labels[name], color: [0, 0, 0] })), PROFILES);
 
 const behind = new Behind({ box: $("behind"), map: $("map"), spectrum: $("spectrum"), spotted: $("spotted"), layers: view.layers });
 function look(values) {

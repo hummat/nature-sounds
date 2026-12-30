@@ -245,73 +245,139 @@ class Bank {
   pick() { return this.grains[Math.floor(Math.random() * this.grains.length)]; }
 }
 
-/** Makes soft-edged drops: noise between `low` and `high` Hz that fades within `length` seconds, plus a faint `echo`. */
-function taps(rate, low, high, length, attack = 0.0008, echo = 0) {
-  const pole = (f) => 1 - Math.exp((-2 * Math.PI * f) / rate), up = pole(high), down = pole(low);
-  return () => {
-    const fade = uniform(...length), out = new Float32Array(Math.min(N + HOP, Math.ceil((echo ? 0.09 : 7 * fade) * rate)));
-    const rise = Math.exp(-1 / rate / attack), fall = Math.exp(-1 / rate / fade), linger = Math.exp(-1 / rate / 0.02);
-    let a = 0, b = 0, c = 0, late = 1, loud = 1, rest = echo;
-    for (let i = 0; i < out.length; i++) {
-      a += up * (gauss() - a);
-      b += up * (a - b);
-      c += down * (b - c);
-      out[i] = (b - c) * (1 - late) * (loud + rest);
-      late *= rise;
-      loud *= fall;
-      rest *= linger;
-    }
-    return unit(out);
-  };
+/** Fall speed (m/s) of a drop `d` mm across, after Atlas et al. (1973). */
+const fallSpeed = (d) => 9.65 - 10.3 * Math.exp(-0.6 * d);
+
+/** Drops between `from` and `to` mm that hit one m² in a second at `rain` mm/h: sizes after Marshall and Palmer (1948), times speed. */
+function falling(rain, from, to) {
+  const slope = 4.1 * rain ** -0.21, part = (s) => (Math.exp(-s * from) - Math.exp(-s * to)) / s;
+  return 8000 * (9.65 * part(slope) - 10.3 * part(slope + 0.6));
 }
 
-/** Makes drops on something that sounds itself: a dull tap plus `body` times a short ring of a few of the pitches `modes`. */
-function hits(rate, tap, modes, ring, body) {
-  const single = taps(rate, ...tap);
+/** A drop `size` mm across at `speed` m/s: the time it takes to hit (s, its size over its speed) and its energy of motion. */
+const drop = (size, speed = fallSpeed(size)) => ({ size, contact: size / speed / 1000, energy: size ** 3 * speed ** 2 });
+/** The sizes that are told apart. */
+const DROPS = [[0.8, 1.4], [1.4, 2.2], [2.2, 3.4], [3.4, 5.5]].map(([from, to]) => ({ from, to, ...drop(Math.sqrt(from * to)) }));
+/** A big drop that gathered on a leaf higher up and fell 2 m: 4.5 mm, slower than rain of that size. */
+const DRIP = drop(4.5, Math.sqrt(2 * 9.81 * 2));
+
+/**
+ * Surfaces `a` by `b` metres, held at the edges. Mode (m, n) has r = hypot(m / a, n / b); a membrane rings at r times half the
+ * speed of its waves (tension in N/m, mass in kg/m²), a plate at π / 2 r² sqrt(E h² / (12 (1 - 0.3²) density)).
+ * `reach` is the r of a pitch.
+ */
+const membrane = (a, b, tension, mass) => {
+  const half = Math.sqrt(tension / mass) / 2;
+  return { a, b, pitch: (r) => half * r, reach: (f) => f / half };
+};
+const plate = (a, b, thickness, young, density) => {
+  const k = (Math.PI / 2) * thickness * Math.sqrt(young / (10.92 * density));
+  return { a, b, pitch: (r) => k * r * r, reach: (f) => Math.sqrt(f / k) };
+};
+
+/**
+ * What drops hit. `knock`: the contact is noise up to `knock` / contact time Hz; it dies away within `fade` contact times.
+ * `board` rings on with the loudness `body` between the pitches `heard`, each mode losing the share `loss` per radian.
+ * `sizes`: how much boards differ. `bed`: countless drops further off as noise between two pitches and its share of the power.
+ * `gain`: the loudness of the whole.
+ */
+const HIT = {
+  ground: { knock: 0.65, fade: 9 },
+  water: { knock: 0.3, fade: 6 },
+  stone: { knock: 3, fade: 30 }, // hard and wet: a sharp splash
+  tent: { gain: 0.222, knock: 0.8, fade: 8, board: membrane(1.2, 0.9, 120, 0.2), heard: [180, 1800], loss: 0.25, body: 0.8, bed: [280, 3000, 0.3] },
+  roof: { gain: 0.225, knock: 0.42, fade: 10, board: plate(0.6, 1.5, 0.022, 1e10, 500), heard: [180, 1200], loss: 0.12, body: 0.9, bed: [200, 1400, 1.8] },
+  metal: { gain: 0.181, knock: 0.48, fade: 7, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [450, 2300], loss: 0.035, body: 1.2, bed: [500, 2300, 3] },
+  leaves: { gain: 0.178, knock: 1.1, fade: 8, board: plate(0.08, 0.05, 0.00025, 1e9, 900), sizes: [0.7, 1.4], heard: [300, 3000], loss: 0.3, body: 0.6, bed: [500, 3500, 3] },
+};
+
+/** Noise between `low` and `high` Hz that rises within `attack` and dies away within `fade` seconds; 24 dB per octave above `high`, so no hiss. */
+function splat(rate, low, high, fade, attack) {
+  const pole = (f) => 1 - Math.exp((-2 * Math.PI * f) / rate), up = pole(high), down = pole(low);
+  const out = new Float32Array(Math.min(N + HOP, Math.ceil(6 * fade * rate)));
+  const rise = Math.exp(-1 / rate / attack), fall = Math.exp(-1 / rate / fade);
+  let a = 0, b = 0, c = 0, d = 0, low1 = 0, late = 1, loud = 1;
+  for (let i = 0; i < out.length; i++) {
+    a += up * (gauss() - a);
+    b += up * (a - b);
+    c += up * (b - c);
+    d += up * (c - d);
+    low1 += down * (d - low1);
+    out[i] = (d - low1) * (1 - late) * loud;
+    late *= rise;
+    loud *= fall;
+  }
+  return out;
+}
+
+/**
+ * Makes a drop hitting `on` (see HIT): the knock of the contact, then what it sets ringing. The place decides which modes ring
+ * (sin(π m x) sin(π n y)); a long contact leaves the high ones alone. `tone` shifts the knock.
+ */
+function struck(rate, on, { contact }, tone) {
+  const high = (on.knock * tone) / contact;
   return () => {
-    const dull = single(), fade = uniform(...ring), out = new Float32Array(Math.min(N + HOP, Math.ceil(6 * fade * rate)));
-    for (let n = 0; n < 3; n++) {
-      const step = (2 * Math.PI * modes[Math.floor(Math.random() * modes.length)] * uniform(0.98, 1.02)) / rate, rise = Math.exp(-1 / rate / 0.0012), fall = Math.exp(-1 / rate / (fade * uniform(0.6, 1)));
-      let late = 1, loud = uniform(0.3, 1);
-      for (let i = 0; i < out.length; i++) {
-        out[i] += loud * Math.sin(step * i) * (1 - late) * (1 - i / out.length);
-        late *= rise;
-        loud *= fall;
+    const knock = unit(splat(rate, high / 6, high, on.fade * contact * uniform(0.7, 1.4), contact));
+    if (!on.board) return knock;
+    const { a, b, pitch, reach } = on.board, size = on.sizes ? logUniform(on.sizes) : 1, x = Math.random(), y = Math.random();
+    const ring = new Float32Array(N + HOP);
+    let end = 0;
+    for (let k = 0; k < 10; k++) { // ten of the many modes, spread evenly by ear
+      const r = reach(logUniform(on.heard) * size * size), angle = uniform(0, Math.PI / 2);
+      const m = Math.max(1, Math.round(r * Math.cos(angle) * a)), n = Math.max(1, Math.round(r * Math.sin(angle) * b));
+      const f = pitch(Math.hypot(m / a, n / b)) / (size * size), decay = Math.PI * f * on.loss;
+      const loud = (Math.sin(Math.PI * m * x) * Math.sin(Math.PI * n * y)) / (1 + (Math.PI * f * contact) ** 2);
+      const step = (2 * Math.PI * f) / rate, die = Math.exp(-decay / rate), twice = 2 * die * Math.cos(step), square = die * die;
+      const length = Math.min(ring.length, Math.ceil((5 / decay) * rate));
+      let last = 0, now = loud * die * Math.sin(step);
+      for (let i = 1; i < length; i++) {
+        ring[i] += now;
+        const next = twice * now - square * last;
+        last = now;
+        now = next;
       }
+      end = Math.max(end, length);
     }
-    const ringing = unit(out), long = ringing.length > dull.length ? ringing : dull;
-    const sum = new Float32Array(long.length);
-    for (let i = 0; i < dull.length; i++) sum[i] = dull[i];
-    for (let i = 0; i < ringing.length; i++) sum[i] += body * ringing[i];
+    const sum = new Float32Array(Math.max(end, knock.length)), modes = unit(ring.subarray(0, end));
+    sum.set(knock);
+    for (let i = 0; i < end; i++) sum[i] += on.body * modes[i];
     return unit(sum);
   };
 }
 
-/** Makes drops on leaves: a soft tap, often followed by smaller ones from the leaves below. */
-function patter(rate, high) {
-  const single = taps(rate, 380, high, [0.002, 0.0045], 0.0016, 0.1);
+/**
+ * Makes the air bubbles that a drop `size` mm across drags under water. A bubble rings at Minnaert's pitch, 3.26 m/s over its
+ * radius, and dies away and rises in pitch as van den Doel (2005) gives it. Only radii from 1.2 mm (up to 2.7 kHz) are kept.
+ */
+function plunk(rate, size) {
   return () => {
-    const out = new Float32Array(N + HOP);
-    out.set(single());
-    for (let n = Math.floor(3 * Math.random()); n > 0; n--) {
-      const at = Math.floor(uniform(0.012, 0.045) * rate), loud = uniform(0.15, 0.5), next = single();
-      for (let i = 0; i < next.length && at + i < out.length; i++) out[at + i] += loud * next[i];
+    const radius = logUniform([0.0012, 0.00075 * size]), pitch = 3.26 / radius, die = 0.13 / radius + 0.0072 * radius ** -1.5;
+    const out = new Float32Array(Math.min(N + HOP, Math.ceil((6 / die) * rate)));
+    for (let i = 0; i < out.length; i++) {
+      const t = i / rate;
+      out[i] = Math.sin(2 * Math.PI * pitch * t * (1 + 0.05 * die * t)) * (1 - Math.exp(-t / 0.0007)) * Math.exp(-die * t);
     }
-    return unit(out);
+    const weight = radius / 0.0015; // a bigger bubble is louder
+    return unit(out).map((v) => v * weight);
   };
 }
 
-/** Makes drops falling into water: short rings of fixed pitch; low ones are longer and louder. */
-function bubbles(rate, low, high) {
+/** Makes dry taps of leaves and stones: noise between `low` and `high` Hz that fades within `length` seconds. */
+function taps(rate, low, high, length, attack = 0.0008) {
+  const pole = (f) => 1 - Math.exp((-2 * Math.PI * f) / rate), up = pole(high), down = pole(low);
   return () => {
-    const pitch = logUniform([low, high]), fade = 0.005 * (800 / pitch) ** 0.6 * uniform(0.6, 1.5);
-    const out = new Float32Array(Math.min(N, Math.ceil(6 * fade * rate)));
+    const fade = uniform(...length), out = new Float32Array(Math.min(N + HOP, Math.ceil(7 * fade * rate)));
+    const rise = Math.exp(-1 / rate / attack), fall = Math.exp(-1 / rate / fade);
+    let a = 0, b = 0, c = 0, late = 1, loud = 1;
     for (let i = 0; i < out.length; i++) {
-      const t = i / rate;
-      out[i] = Math.sin(2 * Math.PI * pitch * t) * (1 - Math.exp(-t / 0.001)) * Math.exp(-t / fade);
+      a += up * (gauss() - a);
+      b += up * (a - b);
+      c += down * (b - c);
+      out[i] = (b - c) * (1 - late) * loud;
+      late *= rise;
+      loud *= fall;
     }
-    const weight = (800 / pitch) ** 0.4;
-    return unit(out).map((v) => v * weight);
+    return unit(out);
   };
 }
 
@@ -513,9 +579,9 @@ class Strike {
 const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -5, mountain: -8, forest: -6, swell: -4, breakers: -8, distant: 0.7, drops: 4, plinks: 6, heavy: 3, leaves: 3, tent: 3, roof: 4, metal: 4,
+  original: -6, open: -3, mountain: -7, forest: -4, swell: -5, breakers: -7, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: 3.9,
   thunder: 15, blackbirds: -3, cuckoo: 1, pigeon: -5.5, woodpecker: 2, loon: -3, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
-  raven: -2, gulls: -2.5, toads: -8.2, cowbells: -7, bees: -20.5, whales: 3.5,
+  raven: -2, gulls: -2.5, toads: -8.2, cowbells: -7, bees: -21.5, whales: 3.5,
 };
 /** Four cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the recordings. */
 const BELLS = [
@@ -1170,28 +1236,20 @@ class Engine {
     rain.tide = new Tide(...slow);
     rain.local = new Tide(...showers);
     rain.sides = [[-0.6, new Smooth(4, this.dt)], [0.6, new Smooth(4, this.dt)]];
-    rain.dark = new Bank(taps(this.rate, 180, 900, [0.004, 0.011], 0.002, 0.12));
-    rain.bright = new Bank(taps(this.rate, 300, 2200, [0.003, 0.008], 0.0015, 0.12));
-    rain.heavy = new Bank(taps(this.rate, 120, 1200, [0.006, 0.014], 0.002, 0.15));
-    rain.plinks = new Bank(bubbles(this.rate, 700, 2600));
+    // drops of each size on each thing, duller and brighter ones for the brightness setting
+    rain.hit = Object.fromEntries(Object.entries(HIT).map(([name, on]) => [name, [0.75, 1.5].map((tone) => DROPS.map((d) => new Bank(struck(this.rate, on, d, tone), 30)))]));
+    rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
+    rain.plunks = DROPS.map((d, c) => c > 1 && new Bank(plunk(this.rate, d.size), 40));
+    // the noise of the countless drops further off, scaled so that its share of the power holds for any pitches
+    rain.beds = Object.fromEntries(Object.entries(HIT).filter(([, { bed }]) => bed).map(([name, { bed: [from, to, share] }]) => {
+      const low = Math.log(from), high = Math.log(to);
+      let sum = 0;
+      for (let k = 1; k < HALF; k++) sum += this.binRoll[k] * between(Math.log(this.binFreq[k]), low, high, 1.5);
+      return [name, { low, high, share: share / sum }];
+    }));
     waves.foam = new Bank(foamBubbles(this.rate, 400, 2400)); // bursting foam and gurgling water, which no wind ever does
     waves.gurgle = new Bank(foamBubbles(this.rate, 250, 900));
     waves.stones = new Bank(taps(this.rate, 500, 2000, [0.0015, 0.004]), 60);
-    // What the drops hit, after the measured recordings. `bed`: countless drops as noise between two pitches and its share,
-    // `each`: drops per second in light and heavy rain, `variety`: how much their loudness differs.
-    const sheet = Array.from({ length: 14 }, () => logUniform([620, 2300])); // one piece of metal keeps its pitches
-    const surface = (bed, share, each, variety, make) => {
-      const [low, high] = bed.map(Math.log);
-      let sum = 0;
-      for (let k = 1; k < HALF; k++) sum += this.binRoll[k] * between(Math.log(this.binFreq[k]), low, high, 0.9);
-      return { low, high, share: share / sum, each, variety, dark: new Bank(make(0.75)), bright: new Bank(make(1.5)) };
-    };
-    rain.surfaces = {
-      leaves: surface([500, 2600], 1.2, [8, 60], 0.7, (tone) => patter(this.rate, 2600 * tone)),
-      tent: surface([200, 1500], 0.8, [10, 70], 0.65, (tone) => hits(this.rate, [220, 1500 * tone, [0.0025, 0.005], 0.001], [130, 165, 210, 260, 330], [0.006, 0.011], 0.6)),
-      roof: surface([110, 900], 1.6, [10, 60], 0.6, (tone) => hits(this.rate, [150, 950 * tone, [0.003, 0.006], 0.002], [95, 130, 180, 240], [0.006, 0.012], 0.5)),
-      metal: surface([600, 1900], 1, [8, 45], 0.7, (tone) => hits(this.rate, [500, 1700 * tone, [0.002, 0.004], 0.001], sheet, [0.008, 0.018], 1.1)),
-    };
   }
 
   /** Pitches and rhythms follow the measured recordings; which animal sings what is drawn at random. */
@@ -2161,41 +2219,82 @@ class Engine {
     this.scatter(kind.stones, 70 * drag, 0.014 * level * drag, pan, 0.5, 0.9);
   }
 
-  /** Light rain is a few separate drops; the hiss of countless distant ones only builds up as it gets heavier. */
+  /**
+   * One rain rate gives how many drops of each size fall, their speed, impact and loudness: light rain is few small soft drops,
+   * heavy rain many and bigger ones. The layers differ in what the drops hit, which sizes they are and how far away.
+   */
   rain(kind, dt) {
     // never stops completely
     const i = 0.05 + 0.95 * this.level(0.8 * kind.tide.next(dt) + 0.2 * kind.local.next(dt));
-    // The rain rate for the picture, in mm per hour: about 2 for a few drops, 10 for steady rain and more than 50 for a cloudburst.
-    this.weather.rain = 40 * i * LAYERS.rain.reduce((sum, layer) => sum + this.volume[layer] ** 2, 0) ** 0.75;
-    const { distant } = this.volume;
-    const bright = clamp((1 + this.params.brightness) / 2, 0, 1);
+    // The rain rate in mm per hour, for the sound and the picture: about 2 for a few drops, 10 for steady rain and more than 50
+    // for a cloudburst. It comes from the levels as set, not from how loud the balance makes them.
+    const rain = (this.weather.rain = 65 * i * LAYERS.rain.reduce((sum, layer) => sum + (this.volume[layer] / 10 ** (BALANCE[layer] / 20)) ** 2, 0) ** 0.75);
+    const mm = Math.max(rain, 0.5), flux = DROPS.map((d) => falling(mm, d.from, d.to)), power = DROPS.map((d, c) => flux[c] * d.energy);
+    const total = power.reduce((sum, p) => sum + p, 0);
+    const bright = clamp((1 + this.params.brightness) / 2, 0, 1), loud = i ** 0.6; // the energy that arrives grows about as i ** 1.2
+    /** Drops of one size from a bank for dull and one for bright settings. */
+    const both = ([dull, clear], rate, loudness, squeeze) => {
+      this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), 0, 0.95, 0.5, squeeze, 0.05);
+      this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), 0, 0.95, 0.5, squeeze, 0.05);
+    };
+    /**
+     * The drops on `area` m² of `on`, which are near enough to be heard one by one. `most` caps how many of each size are
+     * made per second; the energy of the rest is shared among those.
+     */
+    const fall = (layer, on, area, most, gain) => {
+      for (let c = 0; c < DROPS.length; c++) {
+        if (most[c]) both([kind.hit[on][0][c], kind.hit[on][1][c]], Math.min(most[c], area * flux[c]), gain * Math.sqrt(power[c] / total), narrow(FALLS[layer]));
+      }
+    };
+    /** Countless drops further off as noise between two pitches. */
+    const bed = ({ low, high, share }, gain, squeeze, air) => {
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, high, 1.5), share * gain ** 2 * Math.exp(0.2 * shimmer.next()), pan, squeeze * pan, true, false, air);
+    };
+    const { distant, drops, heavy, plinks, leaves } = this.volume;
     this.tapInto("distant");
     if (distant > AUDIBLE) {
-      // steadier than any wind, and made of drops even far away
-      const low = Math.log(420), top = Math.log(2600 * (0.7 + 0.6 * i)), power = 0.0035 * distant ** 2 * i ** 1.5;
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, top, 0.9), power * Math.exp(0.12 * shimmer.next()), pan, pan, true, false, this.air(FALLS.distant[0]));
-      this.scatter(kind.bright, 60 + 260 * i, 0.2 * distant * i ** 0.75, 0, 0.95, 0.75);
+      // All sizes, far away: mostly one even noise, up to about the pitch of the middle drop's contact time, dulled by the air
+      const middle = power.reduce((sum, p, c) => sum + p * DROPS[c].contact, 0) / total, top = Math.log(1.3 / middle);
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(150), top, 1.5), 0.002 * (distant * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true, false, this.air(FALLS.distant[0]));
+      fall("distant", "ground", 6, [24, 20, 10, 3], 0.186 * distant * loud);
     }
-    // more rain means more and louder drops; `size` is the loudness of a single drop
-    const fall = (layer, bank, rate, size, variety) => {
-      this.tapInto(layer);
-      if (this.volume[layer] > AUDIBLE) this.scatter(bank, rate, this.volume[layer] * size * (0.4 + 0.6 * i) * Math.sqrt(rate), 0, 0.95, variety, narrow(FALLS[layer]));
-    };
-    const rate = 12 + 140 * i;
-    this.tapInto("drops");
-    if (this.volume.drops > AUDIBLE) for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(350), Math.log(2000), 0.9), 0.0006 * this.volume.drops ** 2 * i * Math.exp(0.12 * shimmer.next()), pan, pan, true);
-    fall("drops", kind.dark, rate * (1 - bright), 0.036, 0.6);
-    fall("drops", kind.bright, rate * bright, 0.036, 0.6);
-    fall("plinks", kind.plinks, 2 + 6 * i, 0.11, 0.4);
-    fall("heavy", kind.heavy, 3 + 9 * i, 0.11, 0.4);
-    for (const [layer, { low, high, share, each, variety, dark, bright: light }] of Object.entries(kind.surfaces)) {
+    this.tapInto("drops"); // the small ones on soft ground, close by
+    if (drops > AUDIBLE) {
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(300), Math.log(2800), 1.5), 0.00085 * (drops * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true);
+      fall("drops", "ground", 0.5, [40, 25, 0, 0], 0.44 * drops * loud);
+    }
+    this.tapInto("heavy"); // the big ones, few unless it pours
+    if (heavy > AUDIBLE) {
+      fall("heavy", "stone", 1, [0, 0, 25, 8], 0.141 * heavy * loud); // the nearest ones, on stones
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(250), Math.log(2000), 1.2), 0.0005 * (heavy * loud) ** 2 * Math.exp(0.12 * shimmer.next()), pan, pan, true); // the noise of all the rest
+      fall("heavy", "ground", 20, [0, 30, 16, 0], 0.0816 * heavy * loud); // many more further off, which leave no silence between
+    }
+    this.tapInto("plinks"); // on water: a quiet tap, and from big drops often a ringing bubble
+    if (plinks > AUDIBLE) {
+      fall("plinks", "water", 0.5, [0, 14, 6, 3], 0.108 * plinks * loud);
+      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, Math.log(150), Math.log(1200), 3), 0.00048 * (plinks * loud) ** 2 * Math.exp(0.2 * shimmer.next()), pan, pan, true); // taps too many to tell apart, low and soft
+      fall("plinks", "water", 20, [50, 0, 0, 0], 0.181 * plinks * loud); // taps further off, which leave no silence between
+      for (let c = 2; c < DROPS.length; c++) {
+        // Wind makes drops hit at an angle, which leaves fewer bubbles (Medwin et al. 1990); big drops keep more of them.
+        const angle = Math.atan(this.weather.wind / fallSpeed(DROPS[c].size)), chance = (c > 2 ? 0.8 : 0.5) * Math.exp(-((angle / 0.52) ** 2));
+        this.scatter(kind.plunks[c], Math.min(c > 2 ? 3 : 7, 0.5 * flux[c] * chance), 0.137 * plinks * loud * Math.sqrt((chance * power[c]) / total), 0, 0.95, 0.5, narrow(FALLS.plinks), 0.05);
+      }
+    }
+    // Leaves hold water and let it fall in big drops, so those start later than the rain and go on when it eases.
+    kind.held = kind.held === undefined ? mm : kind.held + (mm - kind.held) * Math.min(1, dt / 40);
+    for (const layer of ["leaves", "tent", "roof", "metal"]) {
       const level = this.volume[layer];
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
-      const drum = each[0] + (each[1] - each[0]) * i, loudness = level * 0.23 * (0.4 + 0.6 * i), squeeze = narrow(FALLS[layer]);
-      for (const [pan, shimmer] of kind.sides) this.paint((x) => between(x, low, high, 0.9), share * loudness ** 2 * Math.sqrt(i) * Math.exp(0.25 * shimmer.next()), pan, squeeze * pan, true);
-      this.scatter(dark, drum * (1 - bright), loudness * Math.sqrt(1 - bright), 0, 0.95, variety, squeeze);
-      this.scatter(light, drum * bright, loudness * Math.sqrt(bright), 0, 0.95, variety, squeeze);
+      const gain = HIT[layer].gain * level * loud;
+      bed(kind.beds[layer], gain, narrow(FALLS[layer]));
+      fall(layer, layer, 0.3, [18, 14, 8, 3], gain);
+    }
+    if (leaves > AUDIBLE) {
+      this.tapInto("leaves");
+      // a third of the water drips off the leaves: held / 3600 litres per m² and second, in drops of 48 mm³
+      const drips = 1.75 * kind.held;
+      both(kind.drips, Math.min(7, drips), HIT.leaves.gain * leaves * loud * Math.sqrt(Math.min(1, (drips * DRIP.energy) / total) / 2), narrow(FALLS.leaves));
     }
   }
 
@@ -2212,10 +2311,10 @@ class Engine {
 
   /**
    * Scatter `rate` random grains per second around `pan`; `loudness` is their combined RMS level. Each falls at its own place: the
-   * random loudness stands for how near, `squeeze` for how high it is (see `narrow`).
+   * random loudness stands for how near, `squeeze` for how high it is (see `narrow`). Fewer than `least` a second are left out.
    */
-  scatter(bank, rate, loudness, pan, width, variety = 0.4, squeeze = 1) {
-    if (rate < 0.5) return;
+  scatter(bank, rate, loudness, pan, width, variety = 0.4, squeeze = 1, least = 0.5) {
+    if (rate < least) return;
     const each = loudness * Math.sqrt(this.rate / rate) * 0.85, [left, right] = this.tail, { tap } = this;
     let n = Math.floor(rate * this.dt + Math.random());
     if (!n) return;
