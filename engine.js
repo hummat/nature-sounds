@@ -10,6 +10,7 @@
 const N = 2048, HOP = 512, HALF = N / 2, BANDS = 32, LEVELS = 10, COMPS = 6, MODS = 12;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const uniform = (lo, hi) => lo + (hi - lo) * Math.random();
+const any = (list) => list[Math.floor(list.length * Math.random())];
 const logUniform = ([lo, hi]) => lo * (hi / lo) ** Math.random();
 const smoothstep = (x) => x * x * (3 - 2 * x);
 
@@ -67,16 +68,29 @@ const DULL = Float32Array.from({ length: 161 }, (_, n) => {
 });
 const dullness = (metres) => DULL[Math.min(DULL.length - 1, Math.round(metres / 250))];
 
+// Absorption of sound by sea water after Francois and Garrison (1982) at 22 °C, salinity 35, pH 8 and 30 m depth, in dB
+// per km: boric acid, magnesium sulfate and the water itself. That is next to nothing at these pitches. What dulls a far
+// singer in shallow water is mostly the rough surface and the bottom, roughly more the higher the pitch: `ROUGH` dB per km
+// and kHz, chosen by ear.
+const SEA_SPEED = 1412 + 3.21 * 22 + 1.19 * 35 + 0.0167 * 30, ROUGH = 1;
+const BORIC = 2.8 * 10 ** (4 - 1245 / 295), MAGNESIUM = 8.17 * 10 ** (8 - 1990 / 295); // relaxation pitches in kHz
+const seaLoss = (f) => {
+  const k = f / 1000, square = k * k;
+  return ((8.86 / SEA_SPEED) * 10 ** (0.78 * 8 - 5) * BORIC * square) / (BORIC ** 2 + square)
+    + (((21.44 * 35) / SEA_SPEED) * (1 + 0.025 * 22) * (1 - 1.37e-4 * 30) * MAGNESIUM * square) / (MAGNESIUM ** 2 + square)
+    + (3.964e-4 - 1.146e-5 * 22 + 1.45e-7 * 22 ** 2 - 6.5e-10 * 22 ** 3) * square + ROUGH * k;
+};
+
 /**
  * The way from a place to the listener: how much arrives (`gain`), how late (`delay`, s), how much the ground and the things
- * around throw back on top, relative to the direct sound (`echo`), and what is left of the pitch `f` (`through`). Water
- * swallows next to nothing at these pitches.
+ * around throw back on top, relative to the direct sound (`echo`), and what is left of the pitch `f` (`through`). Places
+ * under ground level are in the sea (see `seaLoss`).
  */
 function way({ x, y, z }) {
   const flat = Math.hypot(x, y), metres = Math.hypot(flat, z - HEAD);
   return {
     pan: flat ? x / flat : 0, side: x / metres, gain: spread(metres), delay: metres / SPEED, echo: Math.min(1.5, Math.sqrt(metres / 40)),
-    through: z < 0 ? () => 1 : (f) => 10 ** ((-absorption(f) * metres) / 20),
+    through: z < 0 ? (f) => 10 ** ((-seaLoss(f) * metres) / 20000) : (f) => 10 ** ((-absorption(f) * metres) / 20),
   };
 }
 
@@ -1110,9 +1124,65 @@ class Engine {
     animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [0.92, 1.03, 1.16, 0.97, 1.09][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
     animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 40], [-0.2, 60]].map(([pan, far], n) => ({ ...spot(pan, far, 1.2), pitch: [410, 345, 520, 465][n] * uniform(0.95, 1.05), ring: [1.018, 1.52, 2.55, 3.41, 4.75, 7.28].map((ratio) => ratio * uniform(0.94, 1.06)), wait: uniform(0, 3), singing: uniform(20, 60) }));
     animals.bee = { ...spot(0.3, 3, 0.8), pitch: logUniform([140, 165]), wait: 0.5 }; // `pitch`: its wingbeat in Hz
-    animals.whales = [{ ...spot(-0.3, 400, -30), wait: 1 }, { ...spot(0.6, 1200, -50), wait: uniform(10, 25) }]; // far under water
+    // two singers in the sea, the second one a few km off (z below 0: under water)
+    animals.whales = [{ ...spot(-0.3, 400, -30), wait: 1, wet: 0.55 }, { ...spot(0.6, 5000, -50), wait: uniform(10, 25), wet: 1.1 }]
+      .map((whale) => ({ ...whale, busy: 0, phrase: [], theme: 0, left: 0, dive: uniform(200, 900) }));
+    animals.song = this.whaleSong();
+    animals.whales[0].song = animals.whales[1].song = animals.song;
+    animals.whales[0].theme = -1; // the first one starts at the beginning, the other one anywhere in the song
+    animals.whales[1].theme = Math.floor(animals.song.length * Math.random()) - 1;
     animals.loons = [{ ...spot(-0.25, 60), wait: 2 }, { ...spot(0.7, 180), wait: uniform(20, 50) }].map((bird) => ({ ...bird, pitch: uniform(0.93, 1.04) })); // on the lake
     animals.owls = [{ ...spot(0.4, 40, 10), pitch: uniform(0.96, 1.04), wait: 2 }, { ...spot(-0.8, 120, 12), pitch: uniform(0.96, 1.04), wait: uniform(15, 40) }];
+  }
+
+  /**
+   * A new humpback song: themes in a fixed order, each a phrase of a few units that is sung again and again for `seconds`
+   * and slowly changes on the way, by `bend` semitones and `grow` in length (Payne and McVay 1971; a song lasts 7 to 30
+   * minutes). Each theme leads with another kind of call, so all kinds come up.
+   */
+  whaleSong() {
+    const calls = this.measured.whale, kinds = Object.keys(calls).sort(() => Math.random() - 0.5);
+    const unit = (kind) => ({ kind, call: any(calls[kind]), stretch: uniform(1.1, 1.5), tune: uniform(-2, 2), gap: uniform(0.6, 2) });
+    return Array.from({ length: 7 + Math.floor(4 * Math.random()) }, (_, n) => {
+      const lead = kinds[n % kinds.length], other = unit(any(kinds.filter((k) => k !== lead))), units = [unit(lead)];
+      // a few calls of the leading kind, then another kind once or twice, sometimes a third
+      for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(unit(lead));
+      for (let i = 1 + Math.floor(2 * Math.random()); i > 0; i--) units.push(other);
+      if (Math.random() < 0.5) units.push(unit(any(kinds)));
+      return { units, sung: [], seconds: uniform(60, 150), bend: (Math.random() < 0.5 ? -1 : 1) * uniform(1.5, 3), grow: uniform(-0.25, 0.4) };
+    });
+  }
+
+  /**
+   * The next phrase of `whale`: the one of its theme as it has become by now, with one unit left out or swapped for another
+   * call of its kind, and all of it a little slower or quicker, higher or lower. It is drawn again while it is too much like
+   * one that either whale has sung before.
+   */
+  whalePhrase(animals, whale) {
+    if (whale.left <= 0) {
+      if (++whale.theme >= whale.song.length) { // the next song follows without a break; the first to get there makes it up
+        if (whale.song === animals.song) animals.song = this.whaleSong();
+        whale.song = animals.song;
+        whale.theme = 0;
+      }
+      whale.lasts = whale.left = whale.song[whale.theme].seconds * uniform(0.75, 1.25);
+    }
+    const { units, sung, bend, grow } = whale.song[whale.theme], done = 1 - whale.left / whale.lasts;
+    let phrase, pace, key;
+    for (let tries = 0; tries < 20; tries++) {
+      phrase = [...units];
+      pace = (1 + grow * done) * uniform(0.88, 1.12);
+      key = bend * done + uniform(-0.6, 0.6);
+      const n = Math.floor(phrase.length * Math.random());
+      if (Math.random() < 0.5) phrase.splice(n, 1);
+      else {
+        const { kind, call } = phrase[n];
+        phrase[n] = { ...phrase[n], call: any(this.measured.whale[kind].filter((c) => c !== call)) };
+      }
+      if (!sung.some((old) => Math.abs(old.pace - pace) < 0.09 && Math.abs(old.key - key) < 0.45 && old.phrase.length === phrase.length && old.phrase.every((u, i) => u.call === phrase[i].call))) break;
+    }
+    sung.push({ phrase, pace, key });
+    return phrase.map((u) => ({ ...u, stretch: u.stretch * pace * uniform(0.98, 1.02), tune: u.tune + key + uniform(-0.1, 0.1) }));
   }
 
   /** A blackbird phrase: a few fluted, sliding notes, sometimes with a faint squeaky end. */
@@ -1159,7 +1229,6 @@ class Engine {
       const { place: { x, y, z }, gain, layer } = voice;
       voice.event = { layer, x, y, z, seconds, loud: this.params[layer] * gain };
     };
-    const any = (list) => list[Math.floor(list.length * Math.random())];
     /** A measured call, or one of a list, with everything Call understands. */
     const voice = (layer, animal, calls, more) => {
       const measured = Array.isArray(calls) ? any(calls) : calls;
@@ -1384,21 +1453,25 @@ class Engine {
       kind.bee.wait = bee.note.seconds + logUniform([8, 60]);
     }
     if (whales > AUDIBLE) {
+      // recordings don't tell how loud one kind is next to another; these even them out, and keep the deep grunts from booming
+      const louder = { grunt: 1.2, moan: 1.5, whoop: 1.6, glide: 1.4, cry: 1.6 };
       for (const whale of kind.whales) {
-        if (!due("whales", whale)) continue;
-        // a theme of two or three calls, sung again and again
-        const theme = Array.from({ length: 2 + Math.floor(2 * Math.random()) }, () => [any(this.measured.whale), uniform(1, 3.2)]);
-        let at = 0.002, first;
-        for (let n = 2 + Math.floor(2 * Math.random()); n > 0; n--) {
-          for (const [measured, pause] of theme) {
-            const stretch = uniform(1.1, 1.6);
-            const song = voice("whales", { ...whale, pitch: 0.92 }, measured, { wait: at, loud: 1.4, stretch, bright: -0.5, growl: [0.3, 33], rough: [0.3, 60], air: [0.06, 900, 0], water: true, wet: 0.55 });
-            first ??= song;
-            at += measured.seconds * stretch + pause * uniform(0.8, 1.2);
-          }
-        }
-        tell(first, at);
-        whale.wait = at + logUniform([5, 25]);
+        whale.left -= dt;
+        whale.dive -= dt;
+        // `busy` while a call lasts, however lively; only the silence after it gets shorter or longer
+        if ((whale.busy -= dt) > 0 || !due("whales", whale)) continue;
+        if (!whale.phrase.length) whale.phrase = this.whalePhrase(kind, whale);
+        const { kind: sort, call: measured, stretch, tune, gap } = whale.phrase.shift();
+        const sung = voice("whales", { ...whale, pitch: 0.92 }, measured, { wait: 0.002, loud: louder[sort], stretch, shift: 0.92 * 2 ** (tune / 12), bright: -0.5, growl: [0.3, 33], rough: [0.3, 60], air: [0.06, 900, 0], water: true, wet: whale.wet });
+        whale.busy = measured.seconds * stretch;
+        tell(sung, whale.busy);
+        whale.wait = gap * uniform(0.85, 1.15);
+        if (whale.phrase.length) continue;
+        whale.wait += uniform(2, 4);
+        if (whale.dive > 0) continue;
+        // up to breathe: singers surface every 8 to 15 minutes
+        whale.wait += uniform(20, 45);
+        whale.dive = uniform(480, 900);
       }
     }
     const [left, right] = this.tail, { block } = kind;
