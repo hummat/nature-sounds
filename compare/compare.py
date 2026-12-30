@@ -12,7 +12,8 @@ uv run compare/compare.py prove                test the score itself with record
 
 --old <commit> uses the engine of that commit. --host 0.0.0.0 opens a page to the local network, for listening on a phone.
 A list for `round` holds {"id", "title", "ask", "sound", "old": {"commit", "settings", "seed"}, "new": {...}}, or "old" and
-"new" with an "image" instead. Every round needs new ids.
+"new" with an "image" instead. Without "old", the new one gets a rating. "seconds" plays that much of a sound with its
+pauses instead of one call. Every round needs new ids.
 """
 
 import argparse
@@ -170,13 +171,19 @@ def ask(path: Path, host: str) -> None:
         if "image" in question["new"]:
             questions.append(question | {"a": question["old"], "b": question["new"], "real": None})
             continue
-        sound, found = question["sound"], real(question["sound"])
+        sound, found, seconds = question["sound"], real(question["sound"]), question.get("seconds")
         judge, items = Judge(sound, found), []
-        for side in (question["old"], question["new"]):
-            seed = side.get("seed", 1)
-            [(clip, scores)] = ours(sound, judge, version(side.get("commit")), side.get("settings"), range(seed, seed + 1))
-            items.append({"clip": clip, "score": scores["all"]})
-        questions.append({key: question[key] for key in ("id", "title", "ask")} | {"a": items[0], "b": items[1], "real": {"clip": next(iter(found.values()))[0]}})
+        for side in filter(None, (question.get("old"), question["new"])):
+            seed, engine, settings = side.get("seed", 1), version(side.get("commit")), side.get("settings")
+            if seconds:
+                with Renderer(engine) as renderer:
+                    clip = renderer.render(sound, SETTINGS[sound]["fixed"] | (settings or {}), seconds=seconds, seed=seed, whole=True)
+                items.append({"clip": clip, "score": None})  # the score knows single calls only
+            else:
+                [(clip, scores)] = ours(sound, judge, engine, settings, range(seed, seed + 1))
+                items.append({"clip": clip, "score": scores["all"]})
+        number = question.get("real", next(iter(found)))
+        questions.append({key: question[key] for key in ("id", "title", "ask")} | {"seconds": seconds, "a": items[0], "b": items[1] if len(items) > 1 else None, "real": {"clip": found[number][0]}})
     serve([], questions, host=host)
     print("The score agreed in", agreement(), "decided votes.")
 

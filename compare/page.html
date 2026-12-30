@@ -236,6 +236,7 @@ function paintQuick(on, at) {
 }
 function look(slot) {
   const q = questions[step];
+  if (!q?.[slot]) return;
   if (q.image) { seen = slot; paint(); }
   else toggle(q[slot]);
 }
@@ -249,11 +250,17 @@ function question(index, play) {
   $("ask").textContent = q.ask;
   const given = mine.get(q.id);
   $("note").value = given?.note ?? ""; $("note").hidden = !given?.note; $("addnote").hidden = !!given?.note;
-  for (const slot of ["a", "same", "b"]) $(`better-${slot}`).ariaPressed = given?.slot === slot;
+  for (const slot of ["a", "same", "b"]) {
+    $(`better-${slot}`).ariaPressed = given?.slot === slot;
+    $(`better-${slot}`).textContent = (q.b ? { a: "A is better", same: "No difference", b: "B is better" } : { a: "Good", same: "Okay", b: "Not yet" })[slot];
+  }
   $("back").disabled = !step;
   $("line").hidden = q.image;
   $("pictures").hidden = !q.image;
-  for (const slot of ["a", "b"]) $(slot).innerHTML = q.image ? slot.toUpperCase() : slot.toUpperCase() + ICON;
+  const letter = slot => q.b ? slot.toUpperCase() : "Ours";
+  for (const slot of ["a", "b"]) $(slot).innerHTML = q.image ? letter(slot) : letter(slot) + ICON;
+  $("b").hidden = !q.b;
+  $("a").style.gridColumn = q.b ? "" : "1 / -1";
   $("real").hidden = !q.real;
   $("real").innerHTML = q.image ? "See a real one" : `${ICON}Hear a real one`;
   seen = q.image ? "a" : null;
@@ -275,7 +282,7 @@ function answer(slot) {
   const q = questions[step], note = $("note").value.trim();
   mine.set(q.id, { slot, note });
   answered.add(q.id);
-  const body = JSON.stringify({ id: q.id, picked: slot === "same" ? null : q[slot].file, note });
+  const body = JSON.stringify({ id: q.id, picked: !q.b ? { a: "good", same: "okay", b: "bad" }[slot] : slot === "same" ? null : q[slot].file, note });
   sent = sent.then(() => fetch("answer", { method: "POST", body })).then(async reply => {
     if (!reply.ok) throw new Error(reply.statusText);
     $("summary").textContent = (await reply.json()).summary ?? "";

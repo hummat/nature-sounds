@@ -41,17 +41,19 @@ class Renderer:
         model: dict[str, float] | None = None,
         seconds: float = 12,
         seed: int = 1,
+        whole: bool = False,
     ) -> np.ndarray:
         """Samples (frames, 2) of the layer `sound` alone.
 
         `settings` are engine params as the engine takes them (pace as a factor, strikes per minute, distance in km);
         `model` sets numbers in model.json by dotted path. For thunder and the animals (score.EVENTS) it is one whole
-        strike or call starting 0.3 s before its first sound, and `seconds` does not apply.
+        strike or call starting 0.3 s before its first sound, and `seconds` does not apply, unless `whole` asks for the
+        sound as it goes on, with its pauses.
         """
         level = {"thunder": 1, "lightning": 1} if sound == "thunder" else {sound: 0.7}
         out = self.folder / "render.f32"
         assert self.process.stdin and self.process.stdout
-        job = {"settings": level | (settings or {}), "model": model, "seconds": seconds, "seed": seed, "out": str(out), "event": sound if sound in EVENTS else None}
+        job = {"settings": level | (settings or {}), "model": model, "seconds": seconds, "seed": seed, "out": str(out), "event": sound if sound in EVENTS and not whole else None}
         self.process.stdin.write(json.dumps(job) + "\n")
         self.process.stdin.flush()
         line = self.process.stdout.readline()

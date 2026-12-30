@@ -27,7 +27,7 @@ MADE = CACHE / "page"
 VOTES = HERE / "votes.jsonl"
 LOUDNESS = -23.0  # LUFS, lower only where a peak would clip
 FADE = int(0.02 * RATE)
-LONGEST = 10 * RATE  # quick round clips are cut to this
+LONGEST = 10  # seconds, quick round clips are cut to this unless a question asks for more
 FFT, ROWS, RANGE = 2048, 128, 60.0  # spectrogram: window, image height, dB shown
 LOW, HIGH = 40.0, 12000.0  # Hz, the same two numbers place the labels in page.html
 COLOURS = ((0, 0x081018), (0.35, 0x16404A), (0.6, 0x3D8A86), (0.8, 0xB9C79A), (1, 0xFDF0CC))
@@ -150,9 +150,10 @@ def compared(entries: list[dict]) -> tuple[list[dict], list[Path]]:
 def asked(questions: list[dict]) -> tuple[list[dict], list[Path], dict[str, dict]]:
     """The quick round as the page gets it, its files, and what only the votes file may know.
 
-    "a" of a question is the old version and "b" the new one. The page gets them in random order.
+    "a" of a question is the old version and "b" the new one. The page gets them in random order. Without "b", "a" is the
+    new version and gets a rating.
     """
-    heard = [(q["id"], item["clip"][:LONGEST]) for q in questions
+    heard = [(q["id"], item["clip"][:round((q.get("seconds") or LONGEST) * RATE)]) for q in questions
              for item in (q["a"], q["b"], q["real"]) if item and "clip" in item]
     clips = levelled([clip for _, clip in heard], [key for key, _ in heard])
     with ThreadPoolExecutor(4) as pool:
@@ -172,10 +173,13 @@ def asked(questions: list[dict]) -> tuple[list[dict], list[Path], dict[str, dict
                 path = keep(source.read_bytes(), source.suffix.lower())
                 files.append(path)
                 items.append({"file": path.name})
-        old, new, real = items
-        truth[question["id"]] = {"title": question["title"], "new": new["file"],
-                                 "score_old": question["a"].get("score"), "score_new": question["b"].get("score")}
-        a, b = random.sample((old, new), 2)
+        a, b, real = items
+        single = b is None
+        truth[question["id"]] = {"title": question["title"], "new": a["file"] if single else b["file"],
+                                 "score_old": None if single else question["a"].get("score"),
+                                 "score_new": question["a" if single else "b"].get("score")}
+        if not single:
+            a, b = random.sample((a, b), 2)
         shown.append({"id": question["id"], "title": question["title"], "ask": question["ask"],
                       "image": "clip" not in question["a"], "a": a, "b": b, "real": real})
     return shown, files, truth
@@ -218,7 +222,7 @@ def agreement(votes_path: Path = VOTES) -> str:
     agreed = decided = 0
     for vote in latest(Path(votes_path)).values():
         old, new = vote["score_old"], vote["score_new"]
-        if vote["chosen"] != "same" and old is not None and new is not None and old != new:
+        if vote["chosen"] in ("old", "new") and old is not None and new is not None and old != new:
             decided += 1
             agreed += (vote["chosen"] == "new") == (new < old)
     return f"{agreed} of {decided}"
@@ -230,7 +234,8 @@ def progress(truth: dict[str, dict]) -> dict:
     summary = None
     if len(chosen) == len(truth):
         count = Counter(chosen.values())
-        summary = f"New was better {count['new']}, old was better {count['old']}, no difference {count['same']}."
+        names = {"new": "new was better", "old": "old was better", "same": "no difference", "good": "good", "okay": "okay", "bad": "not yet"}
+        summary = ", ".join(f"{name} {count[key]}" for key, name in names.items() if count[key])
     return {"answered": list(chosen), "summary": summary}
 
 
@@ -272,11 +277,11 @@ def serve(entries: list[dict], questions: list[dict] = (), port: int = 8790, hos
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             answer = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            key, picked = answer["id"], answer["picked"]  # picked: the preferred file, or None
+            key, picked = answer["id"], answer["picked"]  # picked: the preferred file, None, or the rating of a single one
             known = truth[key]
             line = {"time": datetime.now(UTC).isoformat(timespec="seconds"), "id": key,
                     "title": known["title"],
-                    "chosen": "same" if picked is None else "new" if picked == known["new"] else "old",
+                    "chosen": picked if picked in ("good", "okay", "bad") else "same" if picked is None else "new" if picked == known["new"] else "old",
                     "note": answer["note"], "score_old": known["score_old"], "score_new": known["score_new"]}
             with VOTES.open("a") as out:
                 out.write(json.dumps(line) + "\n")
