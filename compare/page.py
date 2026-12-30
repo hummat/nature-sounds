@@ -11,6 +11,7 @@ import re
 import shutil
 import struct
 import subprocess
+import threading
 import zlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -110,7 +111,7 @@ def encode(clip: np.ndarray) -> Path:
     data = clip.tobytes()
     path = MADE / f"{hashlib.sha1(data).hexdigest()[:16]}.opus"
     if not path.exists():
-        part = path.with_suffix(".part")
+        part = path.with_suffix(f".{threading.get_ident()}.part")  # two questions may use the same clip
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "-",
                         "-c:a", "libopus", "-b:a", "160k", "-f", "ogg", str(part)], input=data, check=True)
         part.replace(path)
