@@ -15,20 +15,25 @@ concurrency: # one after the other, or an older page could replace a newer one
 jobs:
   check:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: node build.mjs
+      - run: node check.mjs
+
+  speed:
+    runs-on: ubuntu-latest
     env:
       OLD: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: node build.mjs
-      - run: node check.mjs
       - name: Check the speed, if possible against the version before
         run: |
           if git worktree add --detach ../old "$OLD"; then node speed.mjs --old ../old; else node speed.mjs; fi
 
   publish:
-    needs: check
+    needs: [check, speed]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

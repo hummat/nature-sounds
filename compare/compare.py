@@ -21,7 +21,11 @@ import multiprocessing
 import os
 import subprocess
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
+from functools import cache
+from hashlib import blake2b
+from multiprocessing.util import Finalize
+from operator import methodcaller
 from pathlib import Path
 
 os.environ["OPENBLAS_NUM_THREADS"] = os.environ["OMP_NUM_THREADS"] = "1"  # the work is shared out here
@@ -30,10 +34,11 @@ import numpy as np
 from engine import Renderer
 from fit import fit
 from page import agreement, serve
-from score import CORES, EVENTS, UNSURE, Judge, fake, prepare, shaped_noise, spread_out
+from score import CODE, CORES, EVENTS, UNSURE, Judge, describe, keep, recorded
 from sounds import CACHE, clips, recordings
 
 ROOT = Path(__file__).resolve().parent.parent
+FORK = multiprocessing.get_context("fork")  # the processes share what is loaded before they start
 SETTINGS = json.loads(Path(__file__).with_name("settings.json").read_text())
 SEEDS = range(1, 9)
 THUNDERS = {"b804415": "first, shaped noise", "4f90460": "second, shaped noise", "1eb6255": "third, after real peals", "6859d12": "shock waves"}
@@ -43,12 +48,15 @@ def version(commit: str | None) -> Path | None:
     """Folder with the engine of an older commit."""
     if not commit:
         return None
-    folder = CACHE / "engines" / commit
-    if not folder.exists():
-        files = {name: subprocess.run(["git", "show", f"{commit}:{name}"], cwd=ROOT, capture_output=True, check=True).stdout for name in ("engine.js", "model.json")}
-        folder.mkdir(parents=True)
-        for name, content in files.items():
-            (folder / name).write_bytes(content)
+
+    def git(*command: str) -> bytes:
+        return subprocess.run(["git", *command], cwd=ROOT, capture_output=True, check=True).stdout
+
+    # by hash, because names like HEAD move on
+    folder = CACHE / "engines" / git("rev-parse", "--verify", f"{commit}^{{commit}}").decode().strip()
+    for name in ("engine.js", "model.json"):
+        if not (folder / name).exists():
+            keep(folder / name, methodcaller("write", git("show", f"{folder.name}:{name}")))
     return folder
 
 
@@ -74,15 +82,61 @@ def doubt(sound: str) -> str:
     return f"  UNSURE: {UNSURE[sound]}" if sound in UNSURE else ""
 
 
+@cache
+def judge_of(sound: str) -> Judge:
+    """Judge with all recordings of a sound; needs none of their audio."""
+    return Judge(sound, {number: [part[0] for part in parts] for number, parts in recorded(sound).items()})
+
+
+@cache
+def fingerprint(engine: Path | None) -> bytes:
+    """Of everything a render is made with."""
+    folder = engine or ROOT
+    files = (folder / "engine.js", folder / "model.json", Path(__file__).with_name("render.mjs"), Path(__file__).with_name("engine.py"))
+    return b"".join(blake2b(path.read_bytes()).digest() for path in files)
+
+
+@cache
+def renderer_of(engine: Path | None) -> Renderer:
+    """One per engine and process, closed when the process ends."""
+    renderer = Renderer(engine)
+    Finalize(renderer, renderer.close, exitpriority=1)
+    return renderer
+
+
+def score_render(job: tuple[str, Path | None, int]) -> dict[str, float]:
+    """Score of one render. Its description is kept, so the same engine and settings are not rendered twice."""
+    sound, engine, seed = job
+    settings = SETTINGS[sound]["fixed"]
+    named = repr((CODE, sound, settings, seed)).encode() + fingerprint(engine)
+    path = CACHE / "renders" / f"{blake2b(named, digest_size=16).hexdigest()}.npz"
+    if path.exists():
+        with np.load(path) as stored:
+            description = dict(stored)
+    else:
+        made = describe(renderer_of(engine).render(sound, settings, seed=seed), sound)
+        description = {name: value.astype(np.float32) for name, value in made.items()}
+        keep(path, lambda file: np.savez(file, **description))
+    return judge_of(sound).score(description)
+
+
+def measured(wanted: list[tuple[str, Path | None]]) -> list[dict[str, float]]:
+    """For each (sound, engine) the middle of the scores over all seeds."""
+    for sound, engine in wanted:
+        judge_of(sound)
+        fingerprint(engine)
+    # events take longest, so they go first
+    jobs = sorted(((sound, engine, seed) for sound, engine in wanted for seed in SEEDS), key=lambda job: job[0] not in EVENTS)
+    with ProcessPoolExecutor(min(CORES, len(jobs)), mp_context=FORK) as pool:
+        scores = dict(zip(jobs, pool.map(score_render, jobs)))
+    return [middle([scores[sound, engine, seed] for seed in SEEDS]) for sound, engine in wanted]
+
+
 def score(sounds: list[str], old: str | None) -> None:
     engine = version(old)
-
-    def one(sound: str) -> tuple[str, dict[str, float]]:
-        return sound, middle([scores for _, scores in ours(sound, Judge(sound, real(sound)), engine)])
-
-    with ThreadPoolExecutor(4) as pool:
-        for sound, scores in sorted(pool.map(one, sounds), key=lambda found: -found[1]["all"]):
-            print(row(sound, scores) + doubt(sound))
+    found = measured([(sound, engine) for sound in sounds])
+    for sound, scores in sorted(zip(sounds, found), key=lambda pair: -pair[1]["all"]):
+        print(row(sound, scores) + doubt(sound))
 
 
 def fits(sounds: list[str], budget: int) -> None:
@@ -128,7 +182,7 @@ def ask(path: Path, host: str) -> None:
 
 
 FAMILIES = {"wind": ("open", "mountain", "forest"), "waves": ("swell", "breakers"), "rain": ("distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal")}
-EVERYTHING: dict[str, dict[int, list[np.ndarray]]] = {}  # the recordings of `prove`, shared with its processes
+EVERYTHING: dict[str, dict[int, list[list[dict]]]] = {}  # `recorded` of every sound, shared with the processes of `prove`
 
 
 def held_out(number: int) -> list[tuple[str, str, float, float, float]]:
@@ -139,25 +193,22 @@ def held_out(number: int) -> list[tuple[str, str, float, float, float]]:
         if number not in found:
             continue
         judges = {
-            other: Judge(other, {n: parts for n, parts in theirs.items() if n != number}, frozenset({number}))
+            other: Judge(other, {n: [part[0] for part in parts] for n, parts in theirs.items() if n != number}, frozenset({number}))
             for other, theirs in EVERYTHING.items()
             if (other in EVENTS) == (sound in EVENTS)
         }
-        parts = spread_out(found[number])
-        apart = {other: float(np.mean([judge.apart(part) for part in parts])) for other, judge in judges.items()}
-        bad = [float(np.mean([judges[sound].apart(make(part)) for part in parts])) for make in (lambda part, sound=sound: fake(part, sound), shaped_noise)]
+        parts = found[number]
+        apart = {other: float(np.mean([judge.apart(part[0]) for part in parts])) for other, judge in judges.items()}
+        bad = [float(np.mean([judges[sound].apart(part[which]) for part in parts])) for which in (1, 2)]  # fake, shaped noise
         out.append((sound, min(apart, key=apart.__getitem__), apart[sound], *bad))
     return out
 
 
 def recognition() -> None:
-    sounds = [sound for sound in SETTINGS if len(recordings(sound)) > 2]
-    with ThreadPoolExecutor(CORES) as pool:  # decoding takes longer than judging
-        EVERYTHING.update(zip(sounds, pool.map(real, sounds)))
-    prepare()
+    EVERYTHING.update({sound: recorded(sound) for sound in SETTINGS if len(recordings(sound)) > 2})
     numbers = list(dict.fromkeys(number for found in EVERYTHING.values() for number in found))
     results = defaultdict(list)
-    with ProcessPoolExecutor(CORES, mp_context=multiprocessing.get_context("fork")) as pool:
+    with ProcessPoolExecutor(CORES, mp_context=FORK) as pool:
         for tests in pool.map(held_out, numbers):
             for sound, *result in tests:
                 results[sound].append(result)
@@ -196,9 +247,9 @@ def recognition() -> None:
 def prove() -> None:
     recognition()
     print("\nThunder over time; the last one was the first that sounded right")
-    judge = Judge("thunder", EVERYTHING["thunder"])
-    for commit, name in THUNDERS.items():
-        print(row(f"{commit} {name}", middle([scores for _, scores in ours("thunder", judge, version(commit))])))
+    found = measured([("thunder", version(commit)) for commit in THUNDERS])
+    for (commit, name), scores in zip(THUNDERS.items(), found):
+        print(row(f"{commit} {name}", scores))
 
 
 if __name__ == "__main__":

@@ -16,14 +16,18 @@ not change a description.
 
 import multiprocessing
 import os
+import pickle
 import tempfile
 import threading
-from concurrent.futures import ProcessPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import cache, cached_property, lru_cache
 from hashlib import blake2b, sha1
 from pathlib import Path
+from typing import IO
 
 import numpy as np
+import sounds
 from scipy import fft, ndimage
 from sounds import CACHE, Recording, clips, download, recordings
 
@@ -32,7 +36,7 @@ ENV_RATE = 400
 EVENTS = frozenset(
     ["thunder", "bees", "blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "whales"]
 )
-CORES = 5
+CORES = min(8, len(os.sched_getaffinity(0)))
 PARTS = 4  # parts of one recording that are used
 NEAREST = 2  # the groups of a score compare with this many of the closest recordings
 BANDS = 30
@@ -360,7 +364,44 @@ def _digest(clip: np.ndarray) -> bytes:
     return sha1(np.ascontiguousarray(clip), usedforsecurity=False).digest()
 
 
-# --- descriptions of the recordings, kept on disk ---
+def spread_out(items: list) -> list:
+    """At most PARTS of them, evenly spaced."""
+    if len(items) <= PARTS:
+        return items
+    return [items[i] for i in np.round(np.linspace(0, len(items) - 1, PARTS)).astype(int)]
+
+
+def keep(path: Path, write: Callable[[IO[bytes]], object]) -> None:
+    """Writes a file of the cache; there is never half a file under the final name."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".part")
+    with os.fdopen(handle, "wb") as file:
+        write(file)
+    os.replace(temporary, path)
+
+
+def _key(recording: Recording) -> Path:
+    content = blake2b((CACHE / f"{recording.id}.mp3").read_bytes(), digest_size=16)
+    content.update(repr((recording.parts, recording.sound in EVENTS)).encode())
+    return CACHE / "descriptions" / f"{CODE}-{content.hexdigest()}.npz"
+
+
+def _describe_recording(recording: Recording) -> None:
+    """Descriptions of the parts of a recording and of their two imitations, written to disk."""
+    out = {}
+    for i, clip in enumerate(spread_out(clips(recording))):
+        for which, made in enumerate((clip, fake(clip, recording.sound), shaped_noise(clip))):
+            out |= {f"{i}/{which}/{name}": value.astype(np.float32) for name, value in describe(made, recording.sound).items()}
+            out[f"{i}/{which}/#"] = np.frombuffer(_digest(made), np.uint8)
+    keep(_key(recording), lambda file: np.savez(file, **out))
+
+
+# --- what is kept on disk is made above this line ---
+
+# names what descriptions are made with: decoding and the code above
+CODE = blake2b(
+    Path(sounds.__file__).read_bytes() + Path(__file__).read_bytes().split(b"# --- what is kept on disk is made above")[0], digest_size=8
+).hexdigest()
 
 # sounds the score cannot be trusted for, with the reason; the command line prints them
 UNSURE: dict[str, str] = {
@@ -373,15 +414,17 @@ UNSURE: dict[str, str] = {
     "whales": "a call played backwards passes (3 of 8 rejected)",
 }
 
-# a change above this part of the file describes the recordings anew
-_CODE = blake2b(Path(__file__).read_bytes().split(b"# --- descriptions of the recordings")[0], digest_size=8).hexdigest()
 # descriptions of the recordings and their imitations by clip, filled from disk
 _KNOWN: dict[tuple[bool, bytes], dict[str, np.ndarray]] = {}
 _RECENT: dict[tuple[bool, bytes], dict[str, np.ndarray]] = {}
+# a clip, or what describe() made of it
+Clip = np.ndarray | dict[str, np.ndarray]
 
 
-def _described(clip: np.ndarray, sound: str) -> dict[str, np.ndarray]:
+def _described(clip: Clip, sound: str) -> dict[str, np.ndarray]:
     """describe(), remembering the recordings and the last few other clips."""
+    if isinstance(clip, dict):
+        return clip
     key = (sound in EVENTS, _digest(clip))
     found = _KNOWN.get(key) or _RECENT.get(key)
     if found is None:
@@ -389,33 +432,6 @@ def _described(clip: np.ndarray, sound: str) -> dict[str, np.ndarray]:
         while len(_RECENT) > 16:
             _RECENT.pop(next(iter(_RECENT)), None)
     return found
-
-
-def spread_out(items: list) -> list:
-    """At most PARTS of them, evenly spaced."""
-    if len(items) <= PARTS:
-        return items
-    return [items[i] for i in np.round(np.linspace(0, len(items) - 1, PARTS)).astype(int)]
-
-
-def _key(recording: Recording) -> Path:
-    content = blake2b((CACHE / f"{recording.id}.mp3").read_bytes(), digest_size=16)
-    content.update(repr((recording.parts, recording.sound in EVENTS)).encode())
-    return CACHE / "descriptions" / f"{_CODE}-{content.hexdigest()}.npz"
-
-
-def _describe_recording(recording: Recording) -> None:
-    """Descriptions of the parts of a recording and of their two imitations, written to disk."""
-    out = {}
-    for i, clip in enumerate(spread_out(clips(recording))):
-        for which, made in enumerate((clip, fake(clip, recording.sound), shaped_noise(clip))):
-            out |= {f"{i}/{which}/{name}": value.astype(np.float32) for name, value in describe(made, recording.sound).items()}
-            out[f"{i}/{which}/#"] = np.frombuffer(_digest(made), np.uint8)
-    path = _key(recording)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".part")
-    with os.fdopen(handle, "wb") as file:
-        np.savez(file, **out)
-    os.replace(temporary, path)
 
 
 _LOCK = threading.Lock()
@@ -426,29 +442,37 @@ def _everything(events: bool) -> list[tuple[str, int, list[list[dict]]]]:
     """(sound, id, [for each part: description, of its fake, of its shaped noise]) of every recording of one class."""
     wanted = [r for r in recordings() if (r.sound in EVENTS) == events]
     download(wanted)
-    (CACHE / "descriptions").mkdir(parents=True, exist_ok=True)
-    missing = [r for r in wanted if not _key(r).exists()]
-    if missing:
-        with ProcessPoolExecutor(min(CORES, len(missing)), mp_context=multiprocessing.get_context("spawn")) as pool:
-            list(pool.map(_describe_recording, missing))
-    found = []
-    for r in wanted:
-        with np.load(_key(r)) as stored:
-            parts: dict[str, list[dict]] = {}
-            for name in stored.files:
-                part, which, kind = name.split("/")
-                parts.setdefault(part, [{}, {}, {}])[int(which)][kind] = stored[name]
-        for variants in parts.values():
-            for d in variants:
-                _KNOWN[events, d.pop("#").tobytes()] = d
-        found.append((r.sound, r.id, list(parts.values())))
+    with ThreadPoolExecutor(CORES) as pool:
+        keys = list(pool.map(_key, wanted))
+    # all of them in one file, which loads much faster than one per recording
+    named = repr([(r.sound, r.id, key.name) for r, key in zip(wanted, keys)])
+    together = CACHE / "descriptions" / f"all-{blake2b(named.encode(), digest_size=16).hexdigest()}.pickle"
+    if together.exists():
+        found, known = pickle.loads(together.read_bytes())
+    else:
+        missing = [r for r, key in zip(wanted, keys) if not key.exists()]
+        if missing:
+            with ProcessPoolExecutor(min(CORES, len(missing)), mp_context=multiprocessing.get_context("spawn")) as pool:
+                list(pool.map(_describe_recording, missing))
+        found, known = [], {}
+        for r, key in zip(wanted, keys):
+            with np.load(key) as stored:
+                parts: dict[str, list[dict]] = {}
+                for name in stored.files:
+                    part, which, kind = name.split("/")
+                    parts.setdefault(part, [{}, {}, {}])[int(which)][kind] = stored[name]
+            for variants in parts.values():
+                for d in variants:
+                    known[events, d.pop("#").tobytes()] = d
+            found.append((r.sound, r.id, list(parts.values())))
+        keep(together, lambda file: pickle.dump((found, known), file, pickle.HIGHEST_PROTOCOL))
+    _KNOWN.update(known)
     return found
 
 
-def prepare() -> None:
-    """Describe all recordings ahead of time."""
-    for events in (False, True):
-        _everything(events)
+def recorded(sound: str) -> dict[int, list[list[dict]]]:
+    """By id, the descriptions of every part of the recordings of a sound, of its fake and of its shaped noise."""
+    return {number: parts for name, number, parts in _everything(sound in EVENTS) if name == sound}
 
 
 # --- the learned distance ---
@@ -551,11 +575,11 @@ def _model(events: bool, leave: frozenset[int]) -> _Model:
 class Judge:
     """Compares clips with the recordings of one sound. 1.0 is how far a recording typically is from the others.
 
-    `real` are the recordings' clips by id. What is learned comes from recordings.json, without the recordings of
-    this sound that are not in `real` and without the ids in `leave`.
+    `real` are the recordings' clips, or their descriptions, by id. What is learned comes from recordings.json,
+    without the recordings of this sound that are not in `real` and without the ids in `leave`.
     """
 
-    def __init__(self, sound: str, real: dict[int, list[np.ndarray]], leave: frozenset[int] = frozenset()):
+    def __init__(self, sound: str, real: dict[int, list], leave: frozenset[int] = frozenset()):
         self.sound = sound
         missing = {r.id for r in recordings(sound)} - set(real)
         with _LOCK:
@@ -603,16 +627,17 @@ class Judge:
         each = np.stack([squares[s].mean(axis=0) for s in slices])
         return each[np.argsort(each[:, -1])[:NEAREST]].mean(axis=0)
 
-    def _query(self, clip: np.ndarray) -> tuple[_Table, bool]:
+    def _query(self, clip: Clip) -> tuple[_Table, bool]:
         d = _described(clip, self.sound)
-        return _Table([d], self.model.kinds), not d["w.spectrum"].any() or not np.any(clip)
+        silent = not d["w.spectrum"].any() or (not isinstance(clip, dict) and not np.any(clip))
+        return _Table([d], self.model.kinds), silent
 
-    def apart(self, clip: np.ndarray) -> float:
+    def apart(self, clip: Clip) -> float:
         """1 - likeness: comparable between the sounds of one class, for asking which a clip is closest to."""
         table, silent = self._query(clip)
         return APART if silent else float(1 - self.model.likeness(table, self.sound)[0])
 
-    def score(self, clip: np.ndarray) -> dict[str, float]:
+    def score(self, clip: Clip) -> dict[str, float]:
         """Distance to the recordings, lower is closer. "all" is the learned one and what counts; the groups say
         how the clip differs from the nearest recordings."""
         table, silent = self._query(clip)

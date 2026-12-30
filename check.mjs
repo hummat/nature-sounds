@@ -1,6 +1,9 @@
-// node check.mjs: does the built page contain valid code, and does every sound and preset play without errors? Run build.mjs first.
+// node check.mjs [sound or preset ...]: does the built page contain valid code, and does every sound and preset, or just the
+// named ones, play without errors? Run build.mjs first.
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { Script } from "node:vm";
+import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const scripts = [...read("site/index.html").matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, code]) => code);
@@ -25,14 +28,28 @@ function listen(params) {
   const db = 10 * Math.log10(loudest + 1e-12);
   return { problem: db < -60 ? "silent" : peak > 0.95 ? "too loud" : "", db, peak };
 }
-const sounds = [
+const all = [
   ...Object.values(LAYERS).flat().map((layer) => [layer, { [layer]: 0.7, strikes: 6 }]),
-  ...Object.entries(PRESETS).map(([name, preset]) => { const all = { ...BASE, ...preset }; return [name, { ...all, pace: 2 ** all.pace, strikes: 2 ** all.strikes, distance: 2 ** all.distance }]; }),
+  ...Object.entries(PRESETS).map(([name, preset]) => { const mix = { ...BASE, ...preset }; return [name, { ...mix, pace: 2 ** mix.pace, strikes: 2 ** mix.strikes, distance: 2 ** mix.distance }]; }),
 ];
-let failed = false;
-for (const [name, params] of sounds) {
-  const { problem, db, peak } = listen(params);
-  failed ||= problem !== "";
-  console.log(`${problem ? "✗" : "✓"} ${name.padEnd(17)} ${problem || "plays"}${db === undefined ? "" : `, loudest second ${db.toFixed(0)} dB, peak ${peak.toFixed(2)}`}`);
+const names = process.argv.slice(2);
+for (const name of names) if (!all.some(([known]) => known === name)) throw new Error(`no sound or preset "${name}"`);
+const sounds = names.length ? all.filter(([name]) => names.includes(name)) : all;
+const threads = Math.min(8, availableParallelism(), sounds.length);
+
+if (isMainThread) {
+  const results = [];
+  let printed = 0;
+  for (let first = 0; first < threads; first++) {
+    new Worker(new URL(import.meta.url), { argv: names, workerData: first }).on("message", ([i, result]) => {
+      results[i] = result;
+      for (; results[printed]; printed++) { // in the order of the list
+        const { problem, db, peak } = results[printed];
+        if (problem) process.exitCode = 1;
+        console.log(`${problem ? "✗" : "✓"} ${sounds[printed][0].padEnd(17)} ${problem || "plays"}${db === undefined ? "" : `, loudest second ${db.toFixed(0)} dB, peak ${peak.toFixed(2)}`}`);
+      }
+    });
+  }
+} else {
+  for (let i = workerData; i < sounds.length; i += threads) parentPort.postMessage([i, listen(sounds[i][1])]);
 }
-if (failed) process.exit(1);

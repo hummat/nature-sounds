@@ -2,76 +2,108 @@
 // the sound would stop. With --old it takes turns with the version in that folder and shows the difference.
 // Some phone browsers run without the optimising compiler, so this does too. All times are converted to those of a Fairphone 6:
 // a fixed piece of work runs in between, and it's known how long the phone takes for that.
-import { spawnSync } from "node:child_process";
+// The difference to the old version counts processor time, which other programs on this computer disturb much less.
+// Every preset and run has a process of its own, several of them side by side.
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 
 const FLAGS = ["--no-opt", "--no-maglev", "--always-sparkplug"];
-if (!process.execArgv.includes(FLAGS[0])) process.exit(spawnSync(process.execPath, [...FLAGS, fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1);
-
 const PHONE = 5.8; // ms for `work` on the phone
 const RESERVE = 0.8, RUNS = 3, START = 8, OUTPUT = 4, BEFORE = 30, CHANGE = 45, AFTER = 45; // reserve in seconds as in app.js, the rest in chunks; playing starts after START of them, the phone takes OUTPUT at once, a change takes 2 s
-const { values: { old }, positionals: [only] } = parseArgs({ options: { old: { type: "string" } }, allowPositionals: true });
+const BLOCKS = 4;
+const { values: { old, run: job }, positionals: [only] } = parseArgs({ options: { old: { type: "string" }, run: { type: "string" } }, allowPositionals: true }); // --run is for the processes this starts
 
-const load = (folder) => {
-  const read = (name) => readFileSync(new URL(name, folder), "utf8");
-  return { model: JSON.parse(read("model.json")), ...new Function(`${read("engine.js")}\n${read("mixer.js")}\n${read("presets.js")}\nreturn { Engine, Mixer, LAYERS, HOP, PRESETS, BASE };`)() };
-};
 let seed = 1;
 Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same weather every time
+const load = (folder) => {
+  const read = (name) => readFileSync(new URL(name, folder), "utf8");
+  seed = 1;
+  return { model: JSON.parse(read("model.json")), ...new Function(`${read("engine.js")}\n${read("mixer.js")}\n${read("presets.js")}\nreturn { Engine, Mixer, LAYERS, HOP, PRESETS, BASE };`)() };
+};
 const versions = [load(new URL("./", import.meta.url)), ...(old ? [load(pathToFileURL(`${old}/`))] : [])];
-const { LAYERS, HOP, PRESETS, BASE } = versions[0], BLOCKS = 4, budget = (1000 * BLOCKS * HOP) / 44100, full = (Math.floor((1000 * RESERVE) / budget) - OUTPUT) * budget;
-
-const numbers = new Float64Array(4096).fill(0.5);
-function work() {
-  for (let round = 0; round < 20; round++) for (let i = 1; i < 4095; i++) numbers[i] = 0.3 * numbers[i - 1] + 0.5 * numbers[i] + 0.2 * numbers[i + 1];
-}
-const time = (job) => { const from = performance.now(); job(); return performance.now() - from; };
-const chunk = (mixer) => { for (let k = 0; k < BLOCKS; k++) mixer.next(); mixer.engine.look(BLOCKS); };
+const { LAYERS, HOP, PRESETS, BASE } = versions[0], budget = (1000 * BLOCKS * HOP) / 44100, full = (Math.floor((1000 * RESERVE) / budget) - OUTPUT) * budget;
 const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
-const choose = (mixer, name, fade) => {
-  const values = { ...Object.fromEntries([...Object.values(LAYERS).flat(), "lightning"].map((layer) => [layer, 0])), ...BASE, ...PRESETS[name] };
-  mixer.update({ values, free: Object.keys(values), auto: "off", style: "realistic", every: 300, preset: true, fade });
-};
 
-console.log(`Times on a Fairphone 6. A chunk is ${budget.toFixed(0)} ms of sound and has to take less than that.`);
-let failed = false;
-const sums = versions.map(() => 0);
-for (const name of only ? [only] : Object.keys(PRESETS)) {
-  const during = versions.map(() => []), after = versions.map(() => []), lowest = [];
-  for (let run = 0; run < RUNS; run++) {
-    const took = versions.map(() => []), works = [];
-    const mixers = versions.map(({ Mixer, Engine, model }) => { seed = 1000 + run; return new Mixer(new Engine(model, 44100)); });
-    for (const mixer of mixers) {
-      mixer.engine.watched = true;
-      choose(mixer, name === "Evening lake" ? "Whale song" : "Evening lake", 0.01);
-    }
-    for (let n = 0; n < BEFORE + CHANGE + AFTER; n++) {
-      if (n % 4 === 0) works.push(time(work));
-      mixers.forEach((mixer, v) => {
-        if (n === BEFORE) choose(mixer, name, 2);
-        took[v].push(time(() => chunk(mixer)));
-      });
-    }
-    const slower = PHONE / median(works);
-    took.forEach((list, v) => list.forEach((ms, n) => { if (n >= BEFORE) (n < BEFORE + CHANGE ? during : after)[v].push(slower * ms); }));
-    // sound in reserve whenever a chunk is ready, just before it is added
-    let left = (START - OUTPUT) * budget, least = full;
-    for (const ms of took[0].slice(START)) {
-      left -= slower * ms;
-      least = Math.min(least, left);
-      left = Math.min(full, Math.max(0, left) + budget);
-    }
-    lowest.push(least);
+/** One switch to the preset `name`: mean times per version while changing and afterwards, the least reserve, and processor time. */
+function measure(name, run) {
+  const numbers = new Float64Array(4096).fill(0.5);
+  const work = () => {
+    for (let round = 0; round < 20; round++) for (let i = 1; i < 4095; i++) numbers[i] = 0.3 * numbers[i - 1] + 0.5 * numbers[i] + 0.2 * numbers[i + 1];
+  };
+  const time = (task) => { const from = performance.now(); task(); return performance.now() - from; };
+  const processor = () => { const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage(); return user + system; };
+  const chunk = (mixer) => { for (let k = 0; k < BLOCKS; k++) mixer.next(); mixer.engine.look(BLOCKS); };
+  const choose = (mixer, preset, fade) => {
+    const values = { ...Object.fromEntries([...Object.values(LAYERS).flat(), "lightning"].map((layer) => [layer, 0])), ...BASE, ...PRESETS[preset] };
+    mixer.update({ values, free: Object.keys(values), auto: "off", style: "realistic", every: 300, preset: true, fade });
+  };
+
+  // each version draws its own random numbers, so that both get the same weather
+  const seeds = versions.map(() => 1000 + run), mixers = [], used = versions.map(() => 0);
+  // taking turns at who comes first
+  const turns = (n) => versions.map((_, v) => ((n + run) % 2 ? versions.length - 1 - v : v));
+  for (const v of turns(0)) {
+    const { Mixer, Engine, model } = versions[v];
+    seed = seeds[v];
+    mixers[v] = new Mixer(new Engine(model, 44100));
+    mixers[v].engine.watched = true;
+    choose(mixers[v], name === "Evening lake" ? "Whale song" : "Evening lake", 0.01);
+    seeds[v] = seed;
   }
-  const reserve = median(lowest); // a single run can suffer from other programs on this computer
-  const both = versions.map((_, v) => mean([...during[v], ...after[v]]));
-  both.forEach((ms, v) => { sums[v] += ms; });
-  const bad = reserve < 0 || mean(after[0]) > budget;
-  failed ||= bad;
-  console.log(`${bad ? "✗" : "✓"} ${name.padEnd(17)} while changing ${mean(during[0]).toFixed(0).padStart(3)} ms, afterwards ${mean(after[0]).toFixed(0).padStart(3)} ms, reserve ${reserve < 0 ? "RUNS DRY" : `down to ${reserve.toFixed(0)} ms`}${old ? `, ${((100 * both[0]) / both[1]).toFixed(0)}% of the old time` : ""}`);
+  const took = versions.map(() => []), works = [];
+  for (let n = 0; n < BEFORE + CHANGE + AFTER; n++) {
+    if (n % 4 === 0) works.push(time(work));
+    for (const v of turns(n)) {
+      seed = seeds[v];
+      if (n === BEFORE) choose(mixers[v], name, 2);
+      const from = processor();
+      took[v].push(time(() => chunk(mixers[v])));
+      if (n >= BEFORE) used[v] += processor() - from;
+      seeds[v] = seed;
+    }
+  }
+  const slower = PHONE / median(works);
+  const part = (from, to) => took.map((list) => slower * mean(list.slice(from, to)));
+  // sound in reserve whenever a chunk is ready, just before it is added
+  let left = (START - OUTPUT) * budget, least = full;
+  for (const ms of took[0].slice(START)) {
+    left -= slower * ms;
+    least = Math.min(least, left);
+    left = Math.min(full, Math.max(0, left) + budget);
+  }
+  return { during: part(BEFORE, BEFORE + CHANGE), after: part(BEFORE + CHANGE), least, used };
 }
-if (old) console.log(`All together: ${((100 * sums[0]) / sums[1]).toFixed(0)}% of the old time`);
-if (failed) { console.log("Too slow: the sound would stutter on a phone."); process.exit(1); }
+
+if (job !== undefined) {
+  console.log(JSON.stringify(measure(only, Number(job))));
+} else {
+  if (only && !PRESETS[only]) throw new Error(`no preset "${only}", only: ${Object.keys(PRESETS).join(", ")}`);
+  const names = only ? [only] : Object.keys(PRESETS);
+  const inProcess = async (name, run) => JSON.parse((await promisify(execFile)(process.execPath, [...FLAGS, fileURLToPath(import.meta.url), name, "--run", String(run), ...(old ? ["--old", old] : [])])).stdout);
+  const lanes = Array(Math.min(8, availableParallelism())).fill(Promise.resolve());
+  let count = 0;
+  const all = names.map((name) => Array.from({ length: RUNS }, (_, run) => { const lane = count++ % lanes.length; return (lanes[lane] = lanes[lane].then(() => inProcess(name, run))); }));
+
+  console.log(`Times on a Fairphone 6. A chunk is ${budget.toFixed(0)} ms of sound and has to take less than that.`);
+  let failed = false;
+  const sums = versions.map(() => 0);
+  const share = ([now, before]) => `${((100 * now) / before).toFixed(0)}% of the old time`;
+  const results = all.map((runs) => Promise.all(runs));
+  results.forEach((result) => result.catch(() => {})); // reported when its turn comes
+  for (const [i, name] of names.entries()) {
+    const runs = await results[i];
+    const during = mean(runs.map((r) => r.during[0])), after = mean(runs.map((r) => r.after[0]));
+    const reserve = median(runs.map((r) => r.least)); // a single run can suffer from other programs on this computer
+    const used = versions.map((_, v) => runs.reduce((sum, r) => sum + r.used[v], 0));
+    used.forEach((time, v) => { sums[v] += time; });
+    const bad = reserve < 0 || after > budget;
+    failed ||= bad;
+    console.log(`${bad ? "✗" : "✓"} ${name.padEnd(17)} while changing ${during.toFixed(0).padStart(3)} ms, afterwards ${after.toFixed(0).padStart(3)} ms, reserve ${reserve < 0 ? "RUNS DRY" : `down to ${reserve.toFixed(0)} ms`}${old ? `, ${share(used)}` : ""}`);
+  }
+  if (old) console.log(`All together: ${share(sums)}`);
+  if (failed) { console.log("Too slow: the sound would stutter on a phone."); process.exit(1); }
+}

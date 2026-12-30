@@ -55,8 +55,8 @@ node build.mjs
 
 Then open `site/index.html`. A push to `main` publishes the same folder, unless one of these checks fails:
 
-- `node check.mjs` looks for broken code in the built page and listens to every sound and preset for a minute.
-- `node speed.mjs` estimates whether a phone can keep up. With `--old <folder>`, it also shows how much faster or slower the engine is than the version in that folder.
+- `node check.mjs` looks for broken code in the built page and listens to every sound and preset for a minute. Name some to check only those: `node check.mjs thunder 'Summer storm'`.
+- `node speed.mjs` estimates whether a phone can keep up. With `--old <folder>`, it also shows how much processor time the engine takes compared with the version in that folder.
 
 | File | Content |
 | --- | --- |
@@ -89,6 +89,7 @@ uv run compare/compare.py page thunder     # listen to recordings and the app si
 ```
 
 - A score of 1.0 means a sound is as different from the recordings as they are from one another. Lower is closer. `--old <commit>` scores an older version.
+- What `score` and `prove` work out is kept in `~/.cache/nature-sounds`, so the next run is much faster. It is worked out again when the recordings, the engine, the settings or the measures change. Delete the folder to free the space.
 - `fit <sound>` looks for the settings that come closest to each recording.
 - `round <list.json>` asks which of two versions sounds better and saves the answers. It works on a phone too, with `--host 0.0.0.0`.
 - `prove` tests the score itself: it recognises about three quarters of the recordings and rejects nearly all the noise that only has the same frequencies. The sounds marked UNSURE need more recordings or better measures, so trust your ears there.
