@@ -790,17 +790,18 @@ class Note {
  * A call that follows measured curves: `call` holds its length, pitch (Hz) and loudness (dB) at evenly spaced moments and
  * the loudness of its overtones. Every time it is stretched, shifted and bent a little differently.
  * `shift` as factor, `bright` in dB per overtone, `growl` as [depth, per second] of uneven dips, `rough` as in Note,
- * `through` as in `way`, `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice.
+ * `through` as in `way`, `air` as [loudness, width in Hz, pitch in Hz] of the breath one hears besides the voice,
+ * `sway` how much the overtones waver on their own, in dB.
  */
 class Call {
-  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], through = () => 1, fade }) {
+  constructor({ call, wait = 0, loud, shift = 1, stretch = uniform(0.88, 1.15), bright = 0, growl = [0, 1], rough = [0.1, 120], air = [0.1, 900, 0], through = () => 1, fade, sway = 3 }) {
     const last = call.pitch.length - 1, bend = uniform(-0.03, 0.03), arch = uniform(-0.02, 0.02);
     this.pitch = call.pitch.map((f, n) => Math.log2(f * shift) + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last));
     this.level = call.level.map((db) => db + uniform(-1.5, 1.5));
     const main = call.pitch[call.pitch.length >> 1] * shift, ground = through(main);
     this.partials = call.overtones.map((db, n) => (10 ** ((db + bright * n) / 20) * through(main * (n + 1))) / ground);
     if (air[2]) air = [(air[0] * through(air[2])) / ground, air[1], air[2]];
-    Object.assign(this, { wait, loud: loud * 10 ** ((call.loud ?? 0) / 20), length: call.seconds * stretch, growl, rough, air, last, age: 0, phase: 0, turn: 0.25, beat: Math.random(), now: 0 });
+    Object.assign(this, { wait, loud: loud * 10 ** ((call.loud ?? 0) / 20), length: call.seconds * stretch, growl, rough, air, sway, last, age: 0, phase: 0, turn: 0.25, beat: Math.random(), now: 0 });
     // the start and end are rounded off over 5 and 7 % of the call, or over `fade` seconds
     this.rise = fade ? this.length / fade : 20;
     this.fall = fade ? this.length / fade : 14;
@@ -814,7 +815,12 @@ class Call {
       first = Math.min(block.length, Math.ceil(this.wait * rate));
       this.wait -= first / rate;
     }
-    const { pitch, level, last, partials, growl } = this, whirl = this.air[2] / rate, waves = this.waver.map((w, n) => partials[n] * 10 ** ((n ? 3 : 1) * clamp(w.next(), -2, 1.5) / 20));
+    const { pitch, level, last, partials, growl, waver, sway } = this, whirl = this.air[2] / rate, count = partials.length;
+    const goals = (this.goals ??= new Float64Array(count)), steps = (this.steps ??= new Float64Array(count));
+    for (let n = 0; n < count; n++) goals[n] = partials[n] * 10 ** ((n ? sway : sway / 3) * clamp(waver[n].next(), -2, 1.5) / 20);
+    // the overtones glide to their new strengths over the block: a jump clicks
+    const waves = (this.waves ??= goals.slice()), pieces = Math.ceil((block.length - first) / 16);
+    for (let n = 0; n < count; n++) steps[n] = (goals[n] - waves[n]) / pieces;
     const air = this.air[0], breath = this.breath.next(), wind = air ? this.wind.next() : breath, rough = this.rough[0];
     for (let i = first; i < block.length;) {
       const t = this.age / rate, u = t / this.length;
@@ -826,6 +832,7 @@ class Call {
       const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16;
       let { now, phase, turn } = this;
       this.age += until - i;
+      for (let n = 0; n < count; n++) waves[n] += steps[n];
       for (; i < until; i++) {
         now += slope;
         block[i] += now * (overtones(waves, (phase += step)) * (1 + rough * breath[i]) + air * wind[i] * sine((turn += whirl)));
@@ -850,37 +857,53 @@ class Passing extends Call {
   }
 }
 
-/** Overtones of a roar. */
-const ROAR = 20;
+/**
+ * The resonances of a stag's throat and mouth that ring out in the recordings, as [number k of the tube's resonance, dB,
+ * half width in Hz at -6 dB]. What lies between them stays far weaker, so that they show as bright bands with dark gaps.
+ */
+const THROAT = [[1, -7, 60], [2, -3, 70], [4, -6, 90], [6, -16, 100], [10, -8, 180], [11, -11, 200], [14, -18, 250]];
+/** Above this a roar has no overtones; they fade out over the last 1200 Hz below it. */
+const ROAR_TOP = 4800;
 
 /**
  * The roar of a red deer stag. His vocal folds give a buzz rich in overtones, which rings in throat and mouth, a tube
  * closed at one end that resonates at (k + 1/2) times a spacing. While he roars, the stag pulls his larynx down towards
  * the breastbone (Fitch and Reby 2001), so the tube grows and the resonances sink from `tract[0]` to `tract[1]` Hz apart.
  * `tilt` in dB per octave is how the buzz fades towards high pitches (a mouth is a poor loudspeaker for wavelengths much
- * longer than itself, so the low ones fade too), `damp` how flat the resonances are, `chaos`
- * [amount, moment, width] a stretch where the folds no longer swing evenly and the voice turns rough.
+ * longer than itself, so the low ones fade too), `bands` how loud each resonance of THROAT is in this roar, in dB,
+ * `chaos` [amount, moment, width] a stretch where the folds no longer swing evenly and the voice turns rough,
+ * `swell` the seconds the voice takes to come up.
  */
 class Roar extends Call {
-  constructor({ tract, tilt, damp, chaos, through = () => 1, ...options }) {
-    super({ ...options, through, call: { ...options.call, overtones: new Array(ROAR).fill(0) } });
-    const source = Float64Array.from({ length: ROAR }, (_, n) => (n + 1) ** (-tilt / 6.02));
-    Object.assign(this, { tract, damp, chaos, source, through, smooth: this.rough[0], rough: [...this.rough] });
+  constructor({ tract, tilt, bands, chaos, swell, through = () => 1, ...options }) {
+    // as many overtones as fit below ROAR_TOP at the lowest pitch of this roar
+    const lowest = Math.min(...options.call.pitch) * (options.shift ?? 1) * 0.96;
+    super({ ...options, through, sway: 1, call: { ...options.call, overtones: new Array(Math.ceil(ROAR_TOP / lowest)).fill(0) } });
+    const gains = THROAT.map(([, db], i) => 10 ** ((db + bands[i]) / 20));
+    this.rise = this.length / Math.min(swell, 0.35 * this.length);
+    this.fall = this.length / 0.18;
+    Object.assign(this, { tract, tilt, gains, chaos, through, smooth: this.rough[0], rough: [...this.rough] });
   }
   play(block, rate) {
-    const { tract, damp, chaos, source, partials, through, pitch, last } = this;
+    const { tract, tilt, gains, chaos, partials, through, pitch, last } = this;
     const u = Math.min(1, this.age / rate / this.length), at = u * last, k = Math.min(last - 1, Math.floor(at));
     const main = 2 ** (pitch[k] + (pitch[k + 1] - pitch[k]) * (at - k));
     // the larynx is down after about a third of a second, and comes up again as the roar ends
     const down = Math.exp((-u * this.length) / 0.35) + Math.max(0, u - 0.85) * 2, spacing = tract[1] + (tract[0] - tract[1]) * down;
     let power = 0;
-    for (let n = 0; n < ROAR; n++) {
-      const f = main * (n + 1), open = sine(f / (2 * spacing) + 0.25), flat = damp * (1 + f / 1500);
-      partials[n] = (source[n] * f * f) / ((f * f + 330 * 330) * Math.sqrt(open * open + flat * flat));
+    for (let n = 0; n < partials.length; n++) {
+      const f = main * (n + 1);
+      let ring = 0.0003; // what gets through between the resonances
+      for (let k = 0; k < THROAT.length; k++) {
+        const [number, , width] = THROAT[k], off = (f - (number + 0.5) * spacing) / width;
+        ring += (gains[k] / (1 + off * off)) ** 2;
+      }
+      const source = (f / 600) ** (-tilt / 6.02), mouth = (f * f) / (f * f + 220 * 220);
+      partials[n] = source * mouth * Math.sqrt(ring) * smoothstep(clamp((ROAR_TOP - f) / 1200, 0, 1));
       power += partials[n] ** 2;
     }
     const even = 1.6 / Math.sqrt(power) / through(main);
-    for (let n = 0; n < ROAR; n++) partials[n] *= even * through(main * (n + 1));
+    for (let n = 0; n < partials.length; n++) partials[n] *= even * through(main * (n + 1));
     this.rough[0] = this.smooth + chaos[0] * Math.exp(-(((u - chaos[1]) / chaos[2]) ** 2));
     return super.play(block, rate);
   }
@@ -1590,7 +1613,7 @@ class Engine {
 
   /** Stags far off among the trees. `pitch` is a factor on the recorded roars, `spacing` of the resonances in Hz: a large stag has both low. */
   setupRut(animals) {
-    const stags = [[-0.5, 200, 10, 0.74, 255], [0.65, 420, 30, 0.83, 275], [0.15, 750, 70, 0.66, 235]]
+    const stags = [[-0.5, 300, 15, 0.94, 255], [0.65, 500, 35, 1.04, 275], [0.15, 750, 70, 0.84, 235]]
       .map(([pan, far, z, pitch, spacing]) => ({ ...spot(pan, far, z), pitch: pitch * uniform(0.97, 1.03), spacing: spacing * uniform(0.97, 1.03) }));
     animals.deer = { wait: uniform(1, 4), turn: 0, stags };
   }
@@ -1609,9 +1632,9 @@ class Engine {
       const shift = Math.max(stag.pitch * uniform(0.94, 1.06), 100 / middlePitch(measured));
       const voice = call("deer", stag, {
         wait: at, call: measured, stretch: seconds / measured.seconds, shift, pitch: middlePitch(measured) * shift,
-        tract: [stag.spacing * uniform(1.25, 1.45), stag.spacing * uniform(0.95, 1.05)], tilt: uniform(2, 4), damp: uniform(0.2, 0.3),
-        chaos: [rough, uniform(0.2, 0.75), uniform(0.08, 0.25)], rough: [uniform(0.03, 0.07), 45], growl: [uniform(0.08, 0.2), uniform(25, 45)],
-        air: [0.06, 350, 800], loud, water: true, wet: 0.55,
+        tract: [stag.spacing * uniform(1.12, 1.3), stag.spacing * uniform(0.95, 1.05)], tilt: uniform(0, 2), bands: THROAT.map(() => uniform(-3, 3)), swell: uniform(0.4, 0.7),
+        chaos: [rough, uniform(0.2, 0.75), uniform(0.08, 0.25)], rough: [uniform(0.03, 0.055), 45], growl: [uniform(0.04, 0.12), uniform(25, 45)],
+        air: [0.035, 350, 800], loud, wet: 0.16,
       }, Roar);
       first ??= voice;
       at += seconds + uniform(0.25, 0.9);
@@ -1623,10 +1646,10 @@ class Engine {
       do measured = any(roars); while (measured === previous || (!n && measured.seconds < 1.3));
       previous = measured;
       roar(measured, n ? clamp(measured.seconds * uniform(0.5, 0.85), 0.7, 2.2) : clamp(measured.seconds * uniform(0.95, 1.3), 1.6, 3.6),
-        1.5 * (n ? uniform(0.55, 0.85) : uniform(0.9, 1.1)), Math.random() < 0.4 ? uniform(0.15, 0.45) : 0);
+        (n ? uniform(0.55, 0.85) : uniform(0.9, 1.1)), Math.random() < 0.4 ? uniform(0.08, 0.3) : 0);
     }
     if (Math.random() < 0.3) {
-      for (let n = 1 + Math.floor(3 * Math.random()); n > 0; n--) roar(any(roars), uniform(0.25, 0.45), uniform(0.4, 0.7), uniform(0.2, 0.45));
+      for (let n = 1 + Math.floor(3 * Math.random()); n > 0; n--) roar(any(roars), uniform(0.25, 0.45), uniform(0.27, 0.47), uniform(0.12, 0.3));
     }
     tell(first, at);
     herd.turn = (herd.turn + 1 + Math.floor((herd.stags.length - 1) * Math.random())) % herd.stags.length;
