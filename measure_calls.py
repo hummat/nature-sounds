@@ -257,6 +257,50 @@ def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float
     return [c | {"at": round(float(c["at"] - begin), 3), "loud": round(c["loud"] - top)} for c in found]
 
 
+# Tremolos of loons, each an unbroken tone that quivers: recording and its start and end in seconds. CC BY.
+TREMOLOS: list[tuple[Source, float, float]] = [
+    ((282370, "m4a"), 0.90, 1.57),
+    ((282370, "m4a"), 1.90, 2.65),
+    ((282370, "m4a"), 13.85, 14.60),
+    ((282370, "m4a"), 14.90, 15.50),
+    ((1193053, "wav"), 8.80, 9.40),
+    ((1193053, "wav"), 9.82, 10.40),
+    ((1193053, "wav"), 10.82, 11.50),
+    ((1193053, "wav"), 12.03, 12.60),
+]
+
+
+def tremolo(folder: pathlib.Path, source: Source, start: float, end: float) -> dict:
+    """A tremolo as its course, smoothed over one swing, and the swing apart: swings a second, semitones and dB up and down."""
+    early = max(0.0, start - 2)
+    pitch, tone = trace(audio(folder, source, (early, end + 2)), 1000, 2000, 3, 512)
+    loud = loudness(tone)
+    first, last = (round((t - early) * RATE / HOP) for t in (start, end))
+    on = first + np.flatnonzero(loud[first:last] > loud[first:last].max() - 18)
+    heard = slice(on[0], on[-1] + 1)
+    semitones, level = 12 * np.log2(pitch[heard]), loud[heard]
+    n, swing = len(semitones), round(0.1 * RATE / HOP)
+    # over one swing, less towards the ends so that the hop up and the drop stay
+    course, volume = (np.array([v[i - w : i + w + 1].mean() for i, w in enumerate(np.minimum(swing // 2, np.minimum(np.arange(n), np.arange(n)[::-1])))]) for v in (semitones, level))
+    middle = slice(swing, n - swing)
+    quiver, dips = (semitones - course)[middle], (level - volume)[middle]
+    spectrum = np.abs(np.fft.rfft(quiver * np.hanning(len(quiver)), 2048))
+    rates = np.fft.rfftfreq(2048, HOP / RATE)
+    wanted = (rates > 6) & (rates < 16)
+    points = round(n * HOP / RATE * 40)
+    call = curves(pitch, tone, loud, int(on[0]), int(on[-1]), points)
+    x = np.linspace(0, n - 1, points)
+    return {
+        "seconds": call["seconds"],
+        "pitch": [round(float(v)) for v in 2 ** (np.interp(x, np.arange(n), course) / 12)],
+        "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, np.arange(n), volume) - volume.max())],
+        "overtones": audible(call["overtones"]),
+        "rate": round(float(rates[wanted][spectrum[wanted].argmax()]), 1),
+        "depth": round(float(np.sqrt(2) * quiver.std()), 2),
+        "dip": round(float(np.sqrt(2) * dips.std()), 1),
+    }
+
+
 def steady(pitch: list[int]) -> list[int]:
     """Without the jumps at rough or faint moments: from the middle outwards, none of more than 4 semitones."""
     out = list(pitch)
@@ -541,7 +585,11 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("whale", "roar", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("tremolo", "whale", "roar", "seal")}
+    if not only or "tremolo" in only:
+        table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
+        for row, c in zip(TREMOLOS, table["tremolo"]):
+            print(f"tremolo {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['rate']} /s  {c['depth']} st  {c['dip']} dB  {c['pitch']}  {c['level']}  over {c['overtones']}")
     # of a roar only pitch and loudness are kept: its overtones are worked out from the throat that rings (see Roar)
     for kind, rows, overtones in (("roar", ROARS, 8), ("seal", MOANS, 6)):
         if only and kind not in only:

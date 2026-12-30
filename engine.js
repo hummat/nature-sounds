@@ -812,7 +812,7 @@ const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swel
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -3, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
-  thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
+  thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -20, frogs: -11.5, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -8.2, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1, seals: 5,
@@ -2647,34 +2647,34 @@ class Engine {
   }
 
   /**
-   * One to three tremolos, the loon's quavering laugh: about ten swings a second, each rising to a crest where it is
-   * loudest. Barklow (1979) found 1.5 to 10 of them in 0.15 to 1 s, in some calls at one level, in others then about 350 Hz
-   * higher and some 220 Hz higher again, swinging by up to 210 Hz. The recordings are higher than his 600 to 800 Hz for
-   * the first level. Returns how long it takes.
+   * One to three tremolos, the loon's quavering laugh: a quick hop up, then one unbroken tone that quivers in pitch and
+   * loudness, in some with a faint tone an octave below. Its course is blended from measured ones; how fast (12 to 14 a
+   * second) and how far it quivers is drawn within what they show (Barklow 1979 measured about 10 a second). Kept low
+   * within the 1.2 to 1.6 kHz of the recordings, as it is the most piercing part. Returns how long it takes.
    */
-  loonTremolo(note, tell, bird) {
-    const low = uniform(800, 1000);
-    let at = 0.002, voice;
+  loonTremolo(note, voice, tell, bird) {
+    const traced = this.measured.tremolo, aim = uniform(1220, 1320) * bird.pitch;
+    let at = 0.002, first;
     for (let n = count([1, 3]); n > 0; n--) {
-      const kind = Math.random(), levels = [];
-      const hold = (times, hz) => { for (let k = 0; k < times; k++) levels.push(hz); };
-      if (kind < 0.3) hold(count([2, 7]), low);
-      else {
-        hold(count([1, 2]), low);
-        hold(count([2, 6]), low + 350);
-        if (kind > 0.7) hold(count([2, 4]), low + 570);
-        else if (Math.random() < 0.5) hold(1, low);
-      }
-      const cycle = 0.103 + 0.01 * gauss(), most = uniform(120, 210);
-      levels.forEach((hz, k) => {
-        const swing = most * (0.4 + 0.6 * Math.sin((Math.PI * (k + 0.5)) / levels.length));
-        const sung = note(at, cycle * 1.15, hz, { arch: 12 * Math.log2(1 + swing / (hz * bird.pitch)), overtone: 0.25, alive: 0.08, loud: k && k < levels.length - 1 ? 1.2 : 0.8, attack: 0.035, release: 0.04, wet: 0.45 }); // less echo, or the swings blur
-        if (!voice) voice = sung;
-        at += cycle;
-      });
-      at += uniform(0.3, 0.9);
+      const made = mixNote(any(traced), kinship(any(traced), traced));
+      const seconds = made.seconds * uniform(0.95, 1.3), points = Math.round(seconds * 80);
+      const rate = uniform(11.5, 14.5), depth = uniform(0.3, 0.8), dip = uniform(2, 3.5), start = uniform(0, 2 * Math.PI);
+      const swing = (i) => Math.sin(start + (2 * Math.PI * rate * i * seconds) / (points - 1));
+      const call = {
+        seconds, overtones: made.overtones,
+        pitch: resample(made.pitch, points).map((f, i) => f * 2 ** ((depth * swing(i)) / 12)),
+        level: resample(made.level, points).map((db, i) => db + dip * swing(i)),
+      };
+      const shift = aim / middlePitch(made);
+      // the hop: from below the tone to above it
+      const hop = note(at, 0.09, (0.68 * aim) / bird.pitch, { glide: 9, loud: 0.5, attack: 0.015, release: 0.02, wet: 0.45 });
+      const sing = (factor, loud) => voice("loon", bird, call, { wait: at + 0.07, shift: shift * factor, stretch: 1, loud, air: [0.02, 600, 0], fade: 0.03, water: true, wet: 0.45 });
+      sing(1, 1.2);
+      if (Math.random() < 0.3) sing(0.5, 0.15);
+      first ??= hop;
+      at += 0.07 + seconds + uniform(0.3, 0.6);
     }
-    tell(voice, at);
+    tell(first, at);
     return at;
   }
 
@@ -2767,8 +2767,9 @@ class Engine {
       kind.loons.forEach((bird, i) => {
         if (!due("loon", bird)) return;
         const note = (wait, length, pitch, more) => call("loon", bird, { wait, length, pitch: pitch * bird.pitch * uniform(0.99, 1.01), overtone: 0.05, rough: [0.1, 80], alive: 0.14, wet: 0.75, water: true, ...more });
-        // Loons give nearly two tremolos for each wail (Mennill 2014): a wail or one to three tremolos in a row
-        const seconds = Math.random() < 0.5 ? this.loonWail(note, tell) : this.loonTremolo(note, tell, bird);
+        // Loons give nearly two tremolos for each wail (Mennill 2014); here only 30 % of the calls are tremolos, a matter
+        // of taste: he is there for a calm evening
+        const seconds = Math.random() < 0.7 ? this.loonWail(note, tell) : this.loonTremolo(note, voice, tell, bird);
         bird.wait = seconds + logUniform([12, 50]);
         if (Math.random() < 0.4) kind.loons[1 - i].wait = seconds + uniform(0.8, 3); // the other one answers
       });
