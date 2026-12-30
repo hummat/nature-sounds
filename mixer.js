@@ -95,6 +95,14 @@ const HOMES = {
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
   seals: ["coast", 8],
 };
+/**
+ * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
+ * call. Water frogs call from April to early July (Schneider 1996), the other seasons are set by hand.
+ */
+const SEASONS = {
+  crickets: { months: [[5, 7]], month: 6 }, frogs: { months: [[4, 7]], month: 5 }, toads: { months: [[3, 8]], month: 5 },
+  bees: { months: [[3, 10]], month: 6 }, cowbells: { months: [[6, 9]], month: 7 },
+};
 
 const SUNRISE = 6, SUNSET = 20;
 /**
@@ -206,14 +214,15 @@ function scene(w) {
   const storming = above(w.storm, 0, 0.3), close = 1 - above(w.distance, 0.5, 3.5);
   const calm = (1 - above(wind, 0.35, 0.8)) * (1 - 0.9 * storming * close), dry = (limit) => 1 - above(rain, 0.4 * limit, limit);
   const surf = coast * (0.4 + 0.45 * sea), pours = Math.sqrt(rain);
+  const due = Object.fromEntries(Object.entries(SEASONS).map(([name, { months }]) => [name, inSeason(months, w.season)]));
   const animals = {
     ...Object.fromEntries(Object.entries(HABITS).map(([name, { level }]) => [name, level * w[name] * song(name, w)])),
-    crickets: 0.32 * w.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
-    frogs: 0.5 * w.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
+    crickets: 0.32 * w.crickets * due.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
+    frogs: 0.5 * w.frogs * due.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
     wolves: 0.5 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
-    toads: 0.35 * w.toads * night * above(warm, 0.25, 0.55) * calm * dry(0.5) * (pond + 0.4 * forest),
-    cowbells: 0.35 * w.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
-    bees: 0.25 * w.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
+    toads: 0.35 * w.toads * due.toads * night * above(warm, 0.25, 0.55) * calm * dry(0.5) * (pond + 0.4 * forest),
+    cowbells: 0.35 * w.cowbells * due.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
+    bees: 0.25 * w.bees * due.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
     whales: 0.5 * w.whales * coast,
     seals: 0.4 * w.seals * (0.75 + 0.25 * inSeason([[9, 2]], w.season)) * (1 - above(wind, 0.5, 0.9)) * (1 - 0.9 * storming * close) * dry(0.8) * coast,
   };
@@ -318,8 +327,9 @@ class Mixer {
       const [home, hour, month] = HOMES[caller];
       for (const name of PLACES) w[name] = name === home ? 1 : 0;
       Object.assign(w, { wind: 0.2, rain: 0, wet: 0.05, warm: 0.8, storm: 0, hour: last ? last.hour + ((((hour - last.hour) % 24) + 24) % 24) : hour + uniform(-0.7, 0.7) });
-      // the nearest such month, unless the bird is around anyway
-      if (month && inSeason(HABITS[caller].months, w.season) < 1) w.season = (month - 0.5) / 12 + Math.round(w.season - (month - 0.5) / 12);
+      // the nearest such month, unless the animal is around anyway
+      const { months, month: sure } = SEASONS[caller] ?? { months: HABITS[caller]?.months, month };
+      if (sure && inSeason(months, w.season) < 1) w.season = (sure - 0.5) / 12 + Math.round(w.season - (sure - 0.5) / 12);
       for (const animal of LAYERS.animals) w[animal] = 1;
     }
     flock(w, last, free, Object.keys(HABITS).filter((name) => held(name) > 0).length, free.has(caller) ? caller : undefined);
