@@ -552,7 +552,7 @@ class Strike {
     const small = clamp(Math.round(6000 / hits.length / long), 2, 8), every = Math.max(1, Math.floor((hits.length * long) / 700));
     for (const [n, [at, loud, side, dullness]] of hits.entries()) {
       if (n % 100 === 99) yield;
-      const level = loud * 10 ** (-at / 8); // the first crack stays the loudest: what swells up again later sounds like a gust
+      const level = loud * 10 ** (-at / 4); // the first crack stays the loudest: what swells up again later sounds like a gust
       add(at, 0.5 * level, side, dullness);
       for (let n = 0; n < small; n++) {
         const late = -0.09 * Math.log(1 - Math.random());
@@ -561,7 +561,7 @@ class Strike {
     }
     for (let late = 0.25; late < 21; late += uniform(0.4, 2.2)) { // one echo after another
       yield;
-      const loud = echoing * 1.1 * Math.sqrt(every) * 10 ** ((-19 - 0.8 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
+      const loud = echoing * 1.1 * Math.sqrt(every) * 10 ** ((-21 - 1.2 * late + 6 * clamp(gauss(), -2, 1.5)) / 20), side = uniform(-0.9, 0.9);
       const soft = dull + air(1000 * distance + SPEED * late) - air(1000 * distance) + 2;
       for (let n = Math.floor(every * Math.random()); n < hits.length; n += every) {
         const [at, level] = hits[n];
@@ -569,7 +569,7 @@ class Strike {
       }
     }
     for (let at = 0.1, n = 1; at < 23; at += uniform(0, 0.006) * long, n++) { // and from everywhere
-      add(at, Math.sqrt(energy * long) * 10 ** ((-46 - 0.8 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at);
+      add(at, Math.sqrt(energy * long) * 10 ** ((-46 - 1.2 * at) / 20), uniform(-1, 1), dull + 3 + 0.35 * at);
       if (n % 400 === 0) yield;
     }
     yield;
@@ -577,8 +577,8 @@ class Strike {
     this.sound = sound;
   }
   /**
-   * Bring the loudest moment near 1 and the long tail closer to it, slowly enough to leave every clap its punch. A strike that
-   * throws much of its `energy` at once stays louder than one that rolls: half of that difference is kept.
+   * Bring the loudest moment near 1 and fade out the end. A strike that throws much of its `energy` at once stays louder than
+   * one that rolls: half of that difference is kept.
    */
   even([left, right], rate, energy) {
     const size = Math.round(0.1 * rate), power = [];
@@ -587,10 +587,9 @@ class Strike {
       for (let k = i; k < Math.min(left.length, i + size); k++) sum += left[k] ** 2 + right[k] ** 2;
       power.push(sum / (2 * size));
     }
-    const around = (reach) => power.map((_, n) => { let sum = 0; for (let k = -reach; k <= reach; k++) sum += power[n + k] ?? 0; return sum / (2 * reach + 1); });
-    const top = Math.sqrt(Math.max(...around(1))), slow = around(5), most = Math.max(...slow);
+    const top = Math.sqrt(Math.max(...power.map((_, n) => ((power[n - 1] ?? 0) + power[n] + (power[n + 1] ?? 0)) / 3)));
     const at = clamp((top * top * 0.3 * rate) / energy / 0.3, 0.25, 4) ** 0.25 / top; // 0.3: the usual share in the loudest 0.3 s
-    const gain = slow.map((v, n) => Math.max(v / most, 1e-4) ** -0.08 * Math.min(1, (slow.length - 1 - n) / 40) * at); // the last 4 s fade out
+    const gain = power.map((_, n) => Math.min(1, (power.length - 1 - n) / 40) * at); // the last 4 s fade out
     let peak = 0;
     for (let i = 0; i < left.length; i++) {
       const n = Math.floor(i / size), g = gain[n] + ((gain[n + 1] ?? 0) - gain[n]) * (i / size - n);
@@ -2820,9 +2819,9 @@ class Engine {
       strike.at += size;
       if (strike.at + 2 >= l.length) return false;
       if (!audible) return true;
-      // Full scale is the end: the tips of a strong boom get rounded off (14 dB at most), which adds overtones that even
-      // small speakers play. Any more would turn it into a buzz.
-      const gain = Math.min(1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), (5 * CEILING) / strike.peak), apart = strike.ears ? 1 : width, same = (gain * (1 + apart)) / 2, other = (gain * (1 - apart)) / 2;
+      // Full scale is the end: only the tips of a strong boom get rounded off, by 3 dB at most. More makes it louder, but it
+      // sounds like an overdriven microphone.
+      const gain = Math.min(1.7 * this.volume.thunder * strike.loud * 2 ** (0.3 * brightness), (1.4 * CEILING) / strike.peak), apart = strike.ears ? 1 : width, same = (gain * (1 + apart)) / 2, other = (gain * (1 - apart)) / 2;
       if (!rolling) { nearLeft.fill(0); nearRight.fill(0); }
       rolling = true;
       let power = 0;
