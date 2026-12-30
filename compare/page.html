@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Listening test - Nature sounds</title>
+<link rel="icon" href="data:,">
+<script>
+  document.documentElement.dataset.theme = (() => { try { return localStorage.getItem("look"); } catch { return null; } })() ?? (matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night");
+</script>
+<style>
+@font-face { font-family: "National Park"; src: url(/*FONT*/) format("woff2"); font-weight: 200 800; font-display: block; }
+:root {
+  --ground: #0d1a20; --field: #14252c; --line: #2a4049; --text: #e2e9e3; --quiet: #9fb3b1; --main: #f1dfb6; --on-main: #1b1a12;
+  --real: #6cc0c9; --ours: #ecb56a; color-scheme: dark;
+}
+[data-theme=day] {
+  --ground: #dbe6e4; --field: #ecf3f1; --line: #a9bdba; --text: #17282a; --quiet: #48605f; --main: #1d4742; --on-main: #f4f8f5;
+  --real: #12707c; --ours: #8a5a00; color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { background: var(--ground); }
+body { margin: 0; color: var(--text); font: 400 1rem/1.45 "National Park", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, p { margin: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+header, main { max-width: 80rem; margin: 0 auto; padding: .5rem clamp(.75rem, 3vw, 2.5rem); }
+header { display: flex; align-items: center; gap: .5rem; border-bottom: 1px solid var(--line); }
+h1 { margin-right: auto; font-size: 1.25rem; line-height: 1.1; }
+h2 { font-size: 1.375rem; }
+button, textarea { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: .375rem; }
+button { min-height: 44px; padding: 0 1rem; font-weight: 600; cursor: pointer; touch-action: manipulation; user-select: none; }
+@media (hover: hover) { button:hover { border-color: var(--quiet); } }
+button:disabled { opacity: .45; cursor: default; }
+[aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--on-main); }
+.primary { background: var(--main); border-color: var(--main); color: var(--on-main); }
+.round { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
+.playing .go, :not(.playing) > svg .halt { display: none; }
+.quiet { color: var(--quiet); }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chips button { padding: 0 .75rem; }
+
+/* Quick round: the buttons sit at the bottom, under the thumb. */
+#quick { display: flex; flex-direction: column; gap: .75rem; max-width: 30rem; min-height: calc(100vh - 4.875rem); min-height: calc(100dvh - 4.875rem); margin: 0 auto; }
+#task, #done { display: flex; flex: 1; flex-direction: column; gap: .75rem; }
+#what { font-size: 1.75rem; line-height: 1.15; }
+#ask { font-size: 1.125rem; color: var(--quiet); }
+#pictures { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1 1 0; min-height: 12rem; cursor: pointer; }
+#pictures img { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; visibility: hidden; }
+#pictures img.on { visibility: visible; }
+.hands { display: grid; gap: .625rem; margin-top: auto; }
+#line { position: relative; height: 1.25rem; cursor: pointer; }
+#line::before, #line i { content: ""; position: absolute; top: .5rem; height: 4px; border-radius: 2px; }
+#line::before { left: 0; right: 0; background: var(--line); }
+#line i { left: 0; width: 0; background: var(--main); }
+#real { justify-self: center; display: flex; align-items: center; gap: .5rem; font-size: .9375rem; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
+.pair button { display: flex; align-items: center; justify-content: center; gap: .75rem; height: 7rem; border-width: 2px; font-size: 2.75rem; }
+.pair svg { width: 1.75rem; height: 1.75rem; }
+.answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .625rem; }
+.answers button { min-height: 4rem; padding: 0 .25rem; line-height: 1.2; }
+textarea { display: block; width: 100%; padding: .5rem .75rem; resize: vertical; }
+.actions { display: flex; justify-content: space-between; gap: .5rem; }
+.actions button { font-size: .9375rem; }
+#done { align-items: center; justify-content: center; text-align: center; }
+
+/* Compare */
+#sounds { margin: .25rem 0 .75rem; }
+.sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem clamp(1rem, 3vw, 2.5rem); align-items: start; margin-top: .75rem; }
+.side h2 { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.side h2::before { content: ""; width: .7rem; height: .7rem; border-radius: 50%; background: var(--hue); }
+.clip { padding: .75rem 0 1rem; border-top: 1px solid var(--line); scroll-margin: 1rem 0 5rem; }
+.clip.on { border-top: 3px solid var(--hue); padding-top: calc(.75rem - 2px); }
+.head { display: flex; gap: .75rem; align-items: center; margin-bottom: .5rem; }
+.head div { min-width: 0; overflow-wrap: anywhere; }
+.head h3 { font-size: 1.0625rem; }
+.head p { font-size: .875rem; line-height: 1.3; color: var(--quiet); }
+.picture { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: .25rem; }
+.pitch { position: relative; font-size: .75rem; color: var(--quiet); }
+.pitch span { position: absolute; right: 0; transform: translateY(-50%); line-height: 1; }
+.time { position: relative; height: 8rem; overflow: hidden; border-radius: .25rem; cursor: pointer; }
+.time img { display: block; width: 100%; height: 100%; }
+.time i { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px #000; }
+.length { grid-column: 2; font-size: .75rem; color: var(--quiet); }
+.scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .1rem 1rem; margin-top: .4rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.score { display: grid; grid-template-columns: minmax(0, 6rem) minmax(0, 1fr) 2.25rem; align-items: center; gap: .4rem; }
+.score:first-child { grid-column: 1 / -1; font-weight: 700; }
+.score span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.meter { position: relative; height: .4rem; background: var(--line); border-radius: 2px; }
+.meter b { position: absolute; inset: 0 auto 0 0; background: var(--hue); border-radius: 2px; }
+.meter::after { content: ""; position: absolute; left: 50%; top: -.2rem; bottom: -.2rem; width: 2px; margin-left: -1px; background: var(--text); }
+.score output { text-align: right; }
+#dock { display: none; }
+.keys { font-size: .875rem; color: var(--quiet); }
+kbd { font: inherit; font-weight: 700; }
+
+@media (max-width: 700px) {
+  .sides, .scores { grid-template-columns: minmax(0, 1fr); }
+  #compare { padding-bottom: 4.5rem; }
+  #dock { display: flex; align-items: center; gap: .75rem; position: fixed; inset: auto 0 0; padding: .5rem .75rem calc(.5rem + env(safe-area-inset-bottom)); background: var(--ground); border-top: 1px solid var(--line); }
+  #dock p { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+@media (max-width: 420px) { h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } #views { margin-right: auto; } }
+@media (pointer: coarse) { .keys { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Listening test</h1>
+  <div class="chips" id="views" role="group" aria-label="View">
+    <button type="button" id="toquick">Quick round</button>
+    <button type="button" id="tocompare">Compare</button>
+  </div>
+  <button type="button" id="theme" class="round" style="margin-left: auto" aria-label="Day or night" title="Day or night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18Z"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+</header>
+<main>
+  <p id="error" role="alert" hidden></p>
+  <div id="quick" hidden>
+    <p class="quiet" id="count"></p>
+    <section id="task">
+      <h2 id="what"></h2>
+      <p id="ask"></p>
+      <div id="pictures"></div>
+      <div class="hands">
+        <div id="line"><i></i></div>
+        <button type="button" id="real"></button>
+        <div class="pair"><button type="button" id="a"></button><button type="button" id="b"></button></div>
+        <div class="answers">
+          <button type="button" id="better-a">A is better</button>
+          <button type="button" id="better-same">No difference</button>
+          <button type="button" id="better-b">B is better</button>
+        </div>
+        <textarea id="note" rows="2" placeholder="Note, sent with your answer" aria-label="Note" hidden></textarea>
+        <div class="actions">
+          <button type="button" id="back">Back</button>
+          <button type="button" id="addnote" aria-controls="note">Add a note</button>
+        </div>
+        <p class="keys"><kbd>Space</kbd> play or pause, <kbd>left</kbd> A, <kbd>right</kbd> B, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> answer, <kbd>Backspace</kbd> back.</p>
+      </div>
+    </section>
+    <section id="done" hidden>
+      <h2>Done, thanks</h2>
+      <p id="summary"></p>
+      <button type="button" id="undo">Back</button>
+    </section>
+  </div>
+  <div id="compare" hidden>
+    <div class="chips" id="sounds" role="group" aria-label="Sound"></div>
+    <p class="quiet">Bars show how far a clip is from the recordings. The mark is 1.0, "as different as real ones are from each other". Shorter is closer.</p>
+    <p class="keys"><kbd>Space</kbd> play or pause, <kbd>up</kbd> and <kbd>down</kbd> other clip, <kbd>left</kbd> and <kbd>right</kbd> recordings or ours. The place in the clip is kept.</p>
+    <div class="sides">
+      <section class="side" id="reals" style="--hue: var(--real)"><h2>Recordings</h2><div></div></section>
+      <section class="side" id="ours" style="--hue: var(--ours)"><h2>Ours</h2><div></div></section>
+    </div>
+    <div id="dock">
+      <button type="button" id="dockplay" class="round primary" aria-label="Play or pause"></button>
+      <p id="docked"></p>
+      <button type="button" id="other">Other side</button>
+    </div>
+  </div>
+</main>
+<script>
+const clips = /*CLIPS*/[];
+const questions = /*QUESTIONS*/[];
+const state = /*STATE*/{};
+const NAMES = { open: "Wind in the open", mountain: "Mountain wind", forest: "Wind in a forest", distant: "Distant surf", drops: "Rain drops", plinks: "Rain on water", heavy: "Heavy rain", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" };
+const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4.5v15l12.5-7.5Z"/><path class="halt" d="M6.5 6h4v12h-4Zm7 0h4v12h-4Z"/></svg>';
+const $ = id => document.getElementById(id);
+const title = sound => NAMES[sound] ?? sound[0].toUpperCase() + sound.slice(1);
+const el = (tag, props, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
+const sounds = [...new Set(clips.map(c => c.sound))];
+let view;
+
+// One clip plays at a time. `now` keeps its place when another one takes over.
+let now = null, frame = 0;
+const audio = clip => clip.player ??= Object.assign(new Audio(`clips/${clip.file}`), { loop: true, preload: "auto", onplay: paint, onpause: paint });
+const playing = () => now !== null && !audio(now).paused;
+function fail(text) { $("error").textContent = text; $("error").hidden = false; }
+function start() {
+  audio(now).play().catch(error => { if (error.name !== "AbortError") fail(`This clip does not play: ${error.message}`); });
+}
+function choose(clip, keep = true) {
+  if (clip === now) return;
+  const was = playing(), at = now && keep ? audio(now).currentTime : 0;
+  if (was) audio(now).pause();
+  now = clip;
+  audio(clip).currentTime = at < clip.seconds ? at : 0;
+  if (was) start();
+  paint();
+}
+function toggle(clip = now) {
+  if (clip !== now) { const was = playing(); choose(clip, clip.sound === now?.sound); if (!was) start(); }
+  else if (playing()) audio(now).pause();
+  else start();
+}
+function stop() { if (playing()) audio(now).pause(); }
+function seek(event) {
+  const box = event.currentTarget.getBoundingClientRect();
+  audio(now).currentTime = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * now.seconds;
+  paint();
+}
+function paint() {
+  cancelAnimationFrame(frame);
+  const on = playing(), at = now ? audio(now).currentTime : 0;
+  if (view === "quick") paintQuick(on, at);
+  else {
+    for (const clip of clips) {
+      if (!clip.row) continue;
+      clip.row.classList.toggle("on", clip === now);
+      clip.button.classList.toggle("playing", clip === now && on);
+      clip.head.hidden = clip !== now;
+      clip.head.style.left = `${Math.min(100, at / clip.seconds * 100)}%`;
+    }
+    $("dockplay").classList.toggle("playing", on);
+    $("docked").textContent = now?.name ?? "";
+  }
+  if (on) frame = requestAnimationFrame(paint);
+}
+
+// Quick round
+let step = 0, seen = null; // `seen` is the picture on screen: "a", "b" or "real"
+const answered = new Set(state.answered), mine = new Map(); // what was tapped since the page opened
+const SLOTS = ["a", "b", "real"];
+for (const q of questions) for (const slot of SLOTS) if (q[slot]) q[slot].sound = q.id;
+function paintQuick(on, at) {
+  const q = questions[step];
+  if (!q) return;
+  for (const slot of SLOTS) {
+    const current = q.image ? seen === slot : q[slot] !== null && q[slot] === now;
+    $(slot).classList.toggle("playing", current && on);
+    $(slot).ariaPressed = current;
+  }
+  for (const picture of $("pictures").children) picture.className = picture.dataset.slot === seen ? "on" : "";
+  $("line").firstChild.style.width = now ? `${Math.min(100, at / now.seconds * 100)}%` : "0";
+}
+function look(slot) {
+  const q = questions[step];
+  if (q.image) { seen = slot; paint(); }
+  else toggle(q[slot]);
+}
+function question(index, play) {
+  stop(); now = null; step = index;
+  const q = questions[step];
+  $("task").hidden = !q; $("done").hidden = !!q; $("count").hidden = !q;
+  if (!q) return;
+  $("count").textContent = `${step + 1} of ${questions.length}`;
+  $("what").textContent = q.title;
+  $("ask").textContent = q.ask;
+  const given = mine.get(q.id);
+  $("note").value = given?.note ?? ""; $("note").hidden = !given?.note; $("addnote").hidden = !!given?.note;
+  for (const slot of ["a", "same", "b"]) $(`better-${slot}`).ariaPressed = given?.slot === slot;
+  $("back").disabled = !step;
+  $("line").hidden = q.image;
+  $("pictures").hidden = !q.image;
+  for (const slot of ["a", "b"]) $(slot).innerHTML = q.image ? slot.toUpperCase() : slot.toUpperCase() + ICON;
+  $("real").hidden = !q.real;
+  $("real").innerHTML = q.image ? "See a real one" : `${ICON}Hear a real one`;
+  seen = q.image ? "a" : null;
+  $("pictures").replaceChildren(...q.image ? SLOTS.filter(s => q[s]).map(s => {
+    const picture = el("img", { src: `clips/${q[s].file}`, alt: s === "real" ? "A real one" : `Version ${s.toUpperCase()}` });
+    picture.dataset.slot = s;
+    return picture;
+  }) : []);
+  if (!q.image) {
+    for (const slot of SLOTS) if (q[slot]) audio(q[slot]); // load all, so switching is quick
+    choose(q.a);
+    if (play) start(); // must happen inside the tap, or phones refuse
+  }
+  paint();
+}
+const unanswered = () => { const i = questions.findIndex(q => !answered.has(q.id)); return i < 0 ? questions.length : i; };
+let sent = Promise.resolve();
+function answer(slot) {
+  const q = questions[step], note = $("note").value.trim();
+  mine.set(q.id, { slot, note });
+  answered.add(q.id);
+  const body = JSON.stringify({ id: q.id, picked: slot === "same" ? null : q[slot].file, note });
+  sent = sent.then(() => fetch("answer", { method: "POST", body })).then(async reply => {
+    if (!reply.ok) throw new Error(reply.statusText);
+    $("summary").textContent = (await reply.json()).summary ?? "";
+  }).catch(() => {
+    answered.delete(q.id);
+    question(questions.indexOf(q), false);
+    fail("That answer was not saved. Check that the page's program still runs, then answer again.");
+  });
+  $("error").hidden = true;
+  document.activeElement.blur();
+  question(unanswered(), true);
+}
+for (const slot of SLOTS) $(slot).onclick = () => look(slot);
+for (const slot of ["a", "same", "b"]) $(`better-${slot}`).onclick = () => answer(slot);
+$("pictures").onclick = () => look(seen === "a" ? "b" : "a");
+$("line").onclick = event => { if (now) seek(event); };
+$("back").onclick = $("undo").onclick = () => question(step - 1, true);
+$("addnote").onclick = () => { $("note").hidden = false; $("addnote").hidden = true; $("note").focus(); };
+$("summary").textContent = state.summary ?? "";
+
+// Compare
+let shown = [];
+function row(clip, longest) {
+  clip.button = el("button", { type: "button", className: "round", innerHTML: ICON, ariaLabel: `Play ${clip.name}`, onclick: () => toggle(clip) });
+  clip.head = el("i", { hidden: true });
+  const image = el("img", { src: `clips/${clip.image}`, alt: `Spectrogram of ${clip.name}` });
+  const time = el("div", { className: "time", onclick: event => { const was = playing(); choose(clip, false); seek(event); if (!was) start(); } }, image, clip.head);
+  time.style.width = `${clip.seconds / longest * 100}%`;
+  const pitch = el("div", { className: "pitch", ariaHidden: true });
+  for (const [hz, label] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
+    const mark = el("span", {}, label);
+    mark.style.top = `${(1 - Math.log(hz / 40) / Math.log(12000 / 40)) * 100}%`;
+    pitch.append(mark);
+  }
+  const scores = el("div", { className: "scores" });
+  for (const [group, value] of Object.entries(clip.scores ?? {}).sort(([a], [b]) => (b === "all") - (a === "all"))) {
+    const fill = el("b"); fill.style.width = `${Math.min(1, value / 2) * 100}%`;
+    scores.append(el("div", { className: "score" }, el("span", { title: group }, group), el("span", { className: "meter" }, fill), el("output", {}, value.toFixed(1))));
+  }
+  return clip.row = el("article", { className: "clip" },
+    el("div", { className: "head" }, clip.button, el("div", {}, el("h3", {}, clip.name), el("p", {}, clip.info))),
+    el("div", { className: "picture" }, pitch, time, el("span", { className: "length" }, `${clip.seconds.toFixed(1)} s`)),
+    scores);
+}
+function show(sound) {
+  stop();
+  for (const clip of clips) clip.row = null;
+  const here = clips.filter(c => c.sound === sound), longest = Math.max(...here.map(c => c.seconds));
+  shown = [here.filter(c => c.real), here.filter(c => !c.real)];
+  [$("reals"), $("ours")].forEach((side, i) => side.lastElementChild.replaceChildren(...shown[i].length ? shown[i].map(c => row(c, longest)) : [el("p", { className: "quiet" }, "None.")]));
+  for (const button of $("sounds").children) button.ariaPressed = button.value === sound;
+  now = null;
+  if (here.length) choose(shown.flat()[0]);
+}
+function move(across, down) {
+  let side = shown.findIndex(list => list.includes(now)), at = shown[side].indexOf(now);
+  if (across && shown[1 - side].length) side = 1 - side;
+  choose(shown[side][Math.min(shown[side].length - 1, Math.max(0, at + down))]);
+  now.row.scrollIntoView({ block: "nearest" });
+}
+$("sounds").append(...sounds.map(s => el("button", { type: "button", value: s, onclick: () => show(s) }, title(s))));
+$("dockplay").innerHTML = ICON;
+$("dockplay").onclick = () => toggle();
+$("other").onclick = () => move(true, 0);
+
+function open(next) {
+  stop(); now = null; view = next;
+  $("error").hidden = true;
+  $("compare").hidden = view !== "compare";
+  $("quick").hidden = view !== "quick";
+  $("toquick").ariaPressed = view === "quick";
+  $("tocompare").ariaPressed = view === "compare";
+  if (view === "compare") show($("sounds").querySelector("[aria-pressed=true]")?.value ?? sounds[0]);
+  else question(unanswered(), false); // sound starts with the first tap
+}
+$("toquick").onclick = () => open("quick");
+$("tocompare").onclick = () => open("compare");
+$("theme").onclick = () => {
+  const look = document.documentElement.dataset.theme === "day" ? "night" : "day";
+  document.documentElement.dataset.theme = look;
+  try { localStorage.setItem("look", look); } catch {}
+};
+
+addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target.matches("textarea")) return;
+  const key = event.key;
+  if (view === "quick") {
+    const q = questions[step], slot = { 1: "a", 2: "same", 3: "b" }[key];
+    if (key === "Backspace" && step) question(step - 1, true);
+    else if (!q) return;
+    else if (slot) { if (!event.repeat) answer(slot); }
+    else if (key === "ArrowLeft" || key === "ArrowRight") { const side = key === "ArrowLeft" ? "a" : "b"; if (q.image || now !== q[side] || !playing()) look(side); }
+    else if (key === " ") { if (!event.repeat) q.image ? look(seen === "a" ? "b" : "a") : toggle(); }
+    else return;
+  } else {
+    if (!now) return;
+    if (key === " ") { if (!event.repeat) toggle(); }
+    else if (key === "ArrowUp" || key === "ArrowDown") move(false, key === "ArrowUp" ? -1 : 1);
+    else if (key === "ArrowLeft" || key === "ArrowRight") move(true, 0);
+    else return;
+  }
+  event.preventDefault();
+});
+// Firefox presses a focused button when space comes up.
+addEventListener("keyup", event => { if (event.key === " " && event.target.matches("button")) event.preventDefault(); });
+$("views").hidden = !questions.length || !clips.length;
+open(questions.length ? "quick" : "compare");
+</script>
+</body>
+</html>

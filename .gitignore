@@ -1,2 +1,4 @@
 site/
 *.mp3
+__pycache__/
+compare/votes.jsonl
