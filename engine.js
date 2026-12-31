@@ -2893,9 +2893,10 @@ class Engine {
     animals.gulls = [{ ...spot(-0.4, 60, 15), wait: 2 }, { ...spot(0.6, 100, 25), wait: uniform(8, 30) }, { ...spot(0.1, 150, 30), wait: uniform(15, 60) }].map((bird) => ({ ...bird, pitch: uniform(0.96, 1.04) * 2 ** (-3 / 12) }));
     // factors on the traced calls, so that they spread over 1.1 to 1.4 kHz, as measured (Bosch: 1.24 to 1.39 kHz)
     animals.toads = [[-0.7, 8], [0.15, 4], [0.6, 15], [-0.25, 25], [0.95, 12]].map(([pan, far], n) => ({ ...spot(pan, far), pitch: [1.03, 1.15, 1.28, 1.09, 1.21][n] * uniform(0.98, 1.02), every: uniform(1.9, 3.6), wait: uniform(0, 3), singing: uniform(20, 70) }));
-    // in a pond: the pitches of four animals spread over 440 to 530 Hz and their beat over 1.6 to 2.4 s, as recorded
-    animals.bellied = [[-0.55, 11], [0.1, 7], [0.65, 16], [-0.2, 24]].map(([pan, far], n) => ({
-      ...spot(pan, far), pitch: [452, 468, 494, 522][n] * uniform(0.97, 1.02), long: uniform(0.9, 1.15), every: uniform(1.6, 2.4), wait: uniform(0, 3), singing: uniform(30, 120),
+    // in a pond: the pitches of four animals spread over 440 to 530 Hz and their beat over 1.6 to 2.4 s, as recorded; two
+    // are close, the other two some 12 dB fainter (set by hand)
+    animals.bellied = [[-0.55, 9, 1], [0.1, 7, 0.8], [0.65, 24, 0.35], [-0.2, 32, 0.35]].map(([pan, far, near], n) => ({
+      ...spot(pan, far), near, pitch: [468, 452, 494, 522][n] * uniform(0.97, 1.02), long: uniform(0.9, 1.15), every: uniform(1.6, 2.4), wait: uniform(0, 3), singing: uniform(30, 120),
     }));
     animals.cows = [[-0.6, 25], [0.2, 12], [0.7, 20], [-0.2, 45], [0.4, 30]].map(([pan, far], n) => {
       const deep = n >= DEEP, bell = BELLS[n];
@@ -3860,10 +3861,14 @@ class Engine {
         // each animal keeps its pitch, its length and its beat, none of them exactly
         const unk = voice("bellied", toad, made, {
           wait: 0.002, shift: (toad.pitch * uniform(0.99, 1.012)) / middlePitch(made), stretch: toad.long * uniform(0.9, 1.12),
-          loud: uniform(0.7, 1.05), bright: 0, air: [0, 900, 0], rough: [0.04, 60], water: true, wet: 0.3,
+          loud: toad.near * uniform(0.75, 1.05), bright: 0, air: [0, 900, 0], rough: [0.04, 60], wet: 0.08, // the long echo of the lake would make a cave of the short call
         });
         tell(unk, unk.note.length);
         toad.wait = toad.every * uniform(0.86, 1.16) * (Math.random() < 0.07 ? 2 : 1);
+        // neighbours take turns: who is about to call while hearing this one waits, about half a beat at most, now and then not
+        for (const other of kind.bellied) {
+          if (other !== toad && other.wait < 0.25 * other.every && Math.random() > 0.1) other.wait = Math.max(unk.note.length + uniform(0.03, 0.15), other.every * uniform(0.25, 0.5));
+        }
       }
     }
     if (cowbells > AUDIBLE) {
