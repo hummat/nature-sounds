@@ -3401,8 +3401,8 @@ class Engine {
       };
       const shift = aim / middlePitch(made);
       // the hop: from below the tone to above it
-      const hop = note(at, 0.09, (0.68 * aim) / bird.pitch, { glide: 9, loud: 0.5, attack: 0.015, release: 0.02, wet: 0.25 });
-      const sing = (factor, loud) => voice("loon", bird, call, { wait: at + 0.07, shift: shift * factor, stretch: 1, loud, air: [0.02, 600, 0], fade: 0.03, water: true, wet: 0.25 });
+      const hop = note(at, 0.09, (0.68 * aim) / bird.pitch, { glide: 9, loud: 0.5, attack: 0.015, release: 0.02, wet: 0.12, water: false }); // the long echo of the lake, which suits the wail, makes a cave of the short laugh
+      const sing = (factor, loud) => voice("loon", bird, call, { wait: at + 0.07, shift: shift * factor, stretch: 1, loud, air: [0.02, 600, 0], fade: 0.03, wet: 0.12 });
       sing(1, 1.2);
       if (Math.random() < 0.3) sing(0.5, 0.15);
       first ??= hop;
