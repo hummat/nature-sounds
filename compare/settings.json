@@ -31,7 +31,6 @@
   "whales": {"fixed": {"whales": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "deer": {"fixed": {"deer": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "seals": {"fixed": {"seals": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
-  "sheep": {"fixed": {"sheep": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "greattit": {"fixed": {"greattit": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "chaffinch": {"fixed": {"chaffinch": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "thrush": {"fixed": {"thrush": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},

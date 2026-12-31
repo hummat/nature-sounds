@@ -1229,14 +1229,14 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "sheep", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: 0.4, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
-  deer: 1.5, seals: 3.8, sheep: -5,
+  deer: 1.5, seals: 3.8,
   brook: 2.8, campfire: 13.5, creak: 10,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
@@ -2403,7 +2403,7 @@ class Engine {
     const half = (list, more) => list.forEach((source, n) => Object.assign(source, { behind: n % 2 === 1, ...more }));
     for (const list of [wind.gaps, wind.trees]) half(list);
     wind.field.behind = true;
-    for (const list of [animals.crickets, animals.frogs, animals.toads, animals.wolves, animals.cows, animals.deer.stags, animals.flock.sheep]) half(list);
+    for (const list of [animals.crickets, animals.frogs, animals.toads, animals.wolves, animals.cows, animals.deer.stags]) half(list);
     for (const list of [animals.cuckoos, animals.pigeons, animals.woodpeckers, animals.owls, animals.ravens, animals.gulls]) half(list, { up: true });
     for (const name of Object.keys(BIRDS)) half(animals[name].birds, { up: true });
     animals.bee.behind = true;
@@ -2720,7 +2720,6 @@ class Engine {
     this.setupBirds(animals);
     this.setupRut(animals);
     this.setupHaulout(animals);
-    this.setupFlock(animals);
   }
 
   /** Stags far off among the trees. `pitch` is a factor on the pitch of a roar, `spacing` of its resonances in Hz: a large stag has both low. */
@@ -2794,98 +2793,6 @@ class Engine {
     });
     tell(moan, moan.note.length);
     bank.wait = Math.random() < 0.4 ? moan.note.length * uniform(0.35, 0.9) : moan.note.length + logUniform([1, 12]);
-  }
-
-  /**
-   * Sheep grazing on a meadow: ewes with deep voices and three lambs with higher ones, each lamb near its mother. Every
-   * animal has its own pitch, spectrum, and quaver, by which ewes and lambs know each other (Searby and Jouventin 2003).
-   */
-  setupFlock(animals) {
-    const pool = this.measured.bleat;
-    const animal = (young, pan, far) => {
-      const like = pool.filter((b) => b.young === young), [a, b] = [any(like), any(like)], share = uniform(0.2, 0.5);
-      return {
-        ...spot(pan, far, young ? 0.4 : 0.7), young,
-        // ewes call at 130 to 185 Hz, lambs higher; real ones often above 350 Hz, lowered here
-        pitch: young ? uniform(270, 340) : uniform(135, 185),
-        envelope: a.overtones.map((db, i) => db + share * (b.overtones[i] - db)),
-        tract: uniform(0.93, 1.07), // a longer throat has its resonances lower
-        quaver: uniform(0.5, 1.1), rate: uniform(7, 11),
-      };
-    };
-    const ewes = [[-0.7, 35], [-0.25, 60], [0.3, 28], [0.75, 50], [0.05, 90]].map(([pan, far]) => animal(false, pan, far * uniform(0.8, 1.2)));
-    const lambs = [[0, -0.55, 40], [2, 0.45, 35], [3, 0.6, 55]].map(([n, pan, far]) => ({ ...animal(true, pan, far * uniform(0.8, 1.25)), mother: ewes[n] }));
-    animals.flock = { wait: uniform(1, 4), singing: uniform(40, 100), ewes, lambs, sheep: [...ewes, ...lambs] };
-  }
-
-  /**
-   * A bleat of `sheep`, `wait` seconds from now: the course of a traced one, mixed with its nearest like, around the animal's
-   * own pitch and with its own spectrum; the quaver is made anew. A `low` one comes with the mouth closed, as a ewe answers
-   * her lamb close by: deeper (closed bleats at 126 Hz, Barluet de Beauchesne 2023), shorter, soft, and muffled above 800 Hz.
-   */
-  bleat(call, sheep, wait, low = false) {
-    const like = this.measured.bleat.filter((b) => b.young === sheep.young), traced = any(like);
-    const made = mixNote(traced, kinship(traced, like));
-    const seconds = made.seconds * (low ? uniform(0.55, 0.75) : uniform(0.9, 1.1));
-    const f0 = sheep.pitch * uniform(0.96, 1.04) * (low ? 0.8 : 1);
-    const middle = [...made.pitch].sort((a, b) => a - b)[made.pitch.length >> 1];
-    const points = Math.round(100 * seconds), course = resample(made.pitch, points), level = resample(made.level, points);
-    // the voice quavers several times a second, in pitch and in loudness, never quite evenly
-    const depth = sheep.quaver * traced.depth, dip = sheep.quaver * traced.dip, rate = sheep.rate * uniform(0.85, 1.15);
-    let phase = Math.random();
-    for (let i = 0; i < points; i++) {
-      phase += (rate * uniform(0.4, 1.6)) / 100;
-      course[i] *= (f0 / middle) * 2 ** ((depth * sine(phase)) / 12);
-      level[i] += dip * sine(phase + 0.3);
-    }
-    // the shape of the spectrum belongs to the animal, a little to this bleat; its pitches stay where they are when the voice rises
-    const shape = sheep.envelope.map((db, i) => db + 0.3 * (made.overtones[i] - db));
-    const overtones = Array.from({ length: Math.floor(6900 / f0) }, (_, n) => {
-      const hz = f0 * (n + 1), x = clamp(hz / sheep.tract / 100 - 1, 0, shape.length - 1), k = Math.min(shape.length - 2, Math.floor(x));
-      return shape[k] + (shape[k + 1] - shape[k]) * (x - k) - (low ? 12 * Math.max(0, Math.log2(hz / 800)) : 0);
-    });
-    return call("sheep", sheep, {
-      wait, call: { seconds, pitch: course, level, overtones }, pitch: f0, stretch: 1, loud: uniform(0.7, 1.1) * (low ? 0.55 : sheep.young ? 0.8 : 1),
-      rough: [0.15, 250], air: [0.03, 1800, 0], fade: 0.04, wet: 0.2, // an open meadow throws little back
-    }, Call);
-  }
-
-  /**
-   * Now and then a lamb calls, once or a few times, and its mother answers lower, or a ewe bleats and another one takes it
-   * up. Most of the time the flock just grazes.
-   */
-  graze(kind, { call, tell, due }) {
-    const flock = kind.flock;
-    if (!due("sheep", flock, [40, 120], [15, 60])) return;
-    let at = 0.002, first;
-    const say = (sheep, low) => {
-      const voice = this.bleat(call, sheep, at, low);
-      first ??= voice;
-      at += voice.note.length;
-      return voice;
-    };
-    if (Math.random() < 0.35) {
-      const lamb = any(flock.lambs);
-      for (let n = count([1, 3]); n > 0; n--) {
-        say(lamb, false);
-        at += uniform(0.5, 1.8);
-      }
-      at += uniform(-0.2, 0.8);
-      say(lamb.mother, Math.random() < 0.6);
-      if (Math.random() < 0.3) {
-        at += uniform(0.3, 1.5);
-        say(lamb, false);
-      }
-    } else {
-      const ewe = any(flock.ewes);
-      say(ewe, Math.random() < 0.15);
-      if (Math.random() < 0.3) {
-        at += uniform(0.8, 3);
-        say(Math.random() < 0.4 ? ewe : any(flock.ewes.filter((e) => e !== ewe)), false);
-      }
-    }
-    tell(first, at);
-    flock.wait = at + logUniform([2.5, 18]);
   }
 
   /** One row of state per bird of BIRDS: the whole species waits on one clock, so that its birds take turns. */
@@ -3447,7 +3354,7 @@ class Engine {
 
   /** Every animal rests, sings for a while and moves on; `pace` stretches the pauses, never the calls. */
   animals(kind, dt) {
-    const { crickets, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, sheep, bees, whales } = this.volume, { brightness, lively } = this.params;
+    const { crickets, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales } = this.volume, { brightness, lively } = this.params;
     // `wet` of a note is how much its surroundings throw back: open grass little, rock, forest and water much
     const call = (layer, animal, note, Voice = Note) => {
       const from = way(this.at(animal)), moving = Voice === Bee || Voice === Passing, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
@@ -3482,7 +3389,6 @@ class Engine {
     this.birdsong(kind, { call, tell, due, dt });
     if (this.volume.deer > AUDIBLE) this.rut(kind, { call, tell, due });
     if (this.volume.seals > AUDIBLE) this.haulout(kind, { voice, tell, due });
-    if (sheep > AUDIBLE) this.graze(kind, { call, tell, due });
     if (crickets > AUDIBLE) {
       for (const c of kind.crickets) {
         if (!due("crickets", c, [15, 90], [4, 45])) continue;
@@ -4791,7 +4697,7 @@ class Engine {
     put("brook", ...this.kinds.brook.places);
     put("campfire", this.kinds.fire.place);
     put("thunder", storm.place);
-    for (const [layer, list] of [["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["sheep", animals.flock.sheep], ["bees", [animals.bee]], ["whales", animals.whales], ["deer", animals.deer.stags], ["seals", animals.seals.seals]]) put(layer, ...list);
+    for (const [layer, list] of [["cuckoo", animals.cuckoos], ["pigeon", animals.pigeons], ["woodpecker", animals.woodpeckers], ["loon", animals.loons], ["owl", animals.owls], ["raven", animals.ravens], ["gulls", animals.gulls], ["crickets", animals.crickets], ["frogs", animals.frogs], ["toads", animals.toads], ["wolves", animals.wolves], ["cowbells", animals.cows], ["bees", [animals.bee]], ["whales", animals.whales], ["deer", animals.deer.stags], ["seals", animals.seals.seals]]) put(layer, ...list);
     for (const name of Object.keys(BIRDS)) if (name !== "crane" || animals.crane.flight) put(name, ...animals[name].birds);
     return out;
   }

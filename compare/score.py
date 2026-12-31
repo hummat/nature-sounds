@@ -34,7 +34,7 @@ from sounds import CACHE, Recording, clips, download, path, recordings
 RATE = 44100
 ENV_RATE = 400
 EVENTS = frozenset(
-    ["thunder", "bees", "blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "sheep", "whales", "deer", "seals", "creak",
+    ["thunder", "bees", "blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "whales", "deer", "seals", "creak",
      "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark"]
 )
 CORES = min(8, len(os.sched_getaffinity(0)))
