@@ -663,36 +663,36 @@ function binsOf(rate, bands, size) {
   }));
 }
 
-const REPEATED = 4096; // samples of its start that follow a loop of noise again, so that reading it needs no looking out for the end
 /**
- * Noise of one band at `rate`, of the level 1, as a loop without a seam, `blocks` (an even number) halves of a transform
- * long, with its first `REPEATED` samples once more behind it. Made in small steps; each transform gives two halves.
+ * What thunder is made of: many faint arrivals, so dense that they are noise, and on top of them clusters of pressure jumps,
+ * each a part of the channel and its echoes. How the clusters come at 0.3 km and at 3 km and farther (between, evenly in ln
+ * of the distance), searched so that renders are about as grainy as recordings in each band of pitches (kurtosis of the
+ * fine structure, spread of the short level and peaks per second): `clusters` per second, the `share` of the power in them
+ * and how far their strengths `spread` (ln); how `long` one lasts in s and how far its echoes are apart, as a `gap` in
+ * parts of that; what a clap that starts suddenly adds, in seconds of the sound at that moment (`burst`).
  */
-function* bandNoise(rate, bands, band, blocks) {
-  const half = N / 2, size = blocks * half, out = new Float32Array(size + REPEATED), re = new Float64Array(N), im = new Float64Array(N);
-  const { list } = binsOf(rate, bands, N)[band], fade = Float64Array.from({ length: N }, (_, i) => Math.sin((Math.PI * i) / N));
-  for (let b = 0; b < blocks / 2; b++) {
-    if (b % 4 === 3) yield;
-    re.fill(0); im.fill(0);
-    for (let n = 0; n < list.length; n += 2) {
-      const amp = Math.sqrt(list[n + 1]);
-      re[list[n]] = amp * gauss();
-      im[list[n]] = amp * gauss();
-    }
-    transform(re, im);
-    for (let i = 0, at = b * half, other = at + size / 2; i < N; i++) {
-      const w = fade[i];
-      out[at + i] += re[i] * w;
-      out[other + i] += im[i] * w;
-    }
+const GRAIN = {
+  near: { clusters: 10, share: 0.42, spread: 2, long: 0.049, gap: 0.049, burst: 0.018 },
+  far: { clusters: 11.5, share: 0.22, spread: 0.3, long: 0.035, gap: 0.06, burst: 0.03 },
+};
+/** A jump up and, this many seconds later at the middle of many, the jump back down (ln of the spread after it). */
+const WIDTH = [0.0023, 0.7];
+/**
+ * A resonance that lets the band `b` through, run twice over: {b0, a1, a2} of each run, `gain` that brings noise or jumps of
+ * unit power to unit power again, and its `response` to a single jump.
+ */
+function bandFilter(rate, b) {
+  const w = (2 * Math.PI * THUNDER_PITCHES[b]) / rate, alpha = Math.sin(w) / 4; // Q = 2
+  const b0 = alpha / (1 + alpha), a1 = (-2 * Math.cos(w)) / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
+  const response = new Float32Array(N);
+  let x2 = 0, x1 = 0, y1 = 0, y2 = 0, v1 = 0, v2 = 0, sum = 0;
+  for (let i = 0; i < 8 * N; i++) {
+    const x = i ? 0 : 1, y = b0 * (x - x2) - a1 * y1 - a2 * y2, v = b0 * (y - y2) - a1 * v1 - a2 * v2;
+    x2 = x1; x1 = x; y2 = y1; y1 = y; v2 = v1; v1 = v;
+    sum += v * v;
+    if (i < N) response[i] = v;
   }
-  for (let i = 0; i < half; i++) out[i] += out[size + i]; // the last block runs over the end of the loop
-  let power = 0;
-  for (let i = 0; i < size; i++) power += out[i] * out[i];
-  const scale = Math.sqrt(size / power);
-  for (let i = 0; i < size; i++) out[i] *= scale;
-  for (let i = 0; i < REPEATED; i++) out[size + i] = out[i];
-  return out;
+  return { b0, a1, a2, gain: 1 / Math.sqrt(sum), response };
 }
 
 /**
@@ -744,6 +744,8 @@ function walk(memory) {
 }
 
 const BIN = 0.01, LONGEST = 28; // how finely the arrivals of a bolt are counted, and how long a strike can last, both in s
+// How long the recorded strikes from 3 km on last, in s: five of nine roll on for the whole 28 s, the others 11 to 16 s.
+const FAR_LASTING = [11, 11, 15, 16, 27, 28, 28, 28, 28];
 
 /**
  * How long the sound of the bolt's `lines` ([points in km, loudness]) takes to arrive, and how much power of it comes in
@@ -786,6 +788,19 @@ function compose(model, { distance, power, brightness, inCloud, heard }) {
     const boost = f < 150 ? 5 : 0;
     return levels[low] * (1 - part) + levels[Math.min(top, low + 1)] * part + boost - 0.2 * absorption(f) * 1000 * Math.max(0, distance - 7) + 3 * brightness * Math.log2(f / 300);
   });
+
+  // A far strike often rolls on longer than its bolt alone lets it, by echoes off hills and clouds: from 3 km on it is as
+  // long as one of the recorded ones, the arrivals drawn out to that, and from 2 to 3 km now and then.
+  if (Math.random() < km - 2) {
+    let end = heard.length - 1;
+    while (end > 0 && !heard[end]) end--;
+    const stretch = (Math.min(LONGEST, any(FAR_LASTING) + uniform(-1, 1)) - 3) / (end * BIN);
+    if (stretch > 1) {
+      const drawn = new Float64Array(heard.length);
+      for (let i = 0; i <= end; i++) drawn[Math.min(drawn.length - 1, Math.floor(i * stretch))] += heard[i];
+      heard = drawn;
+    }
+  }
 
   // what arrives within `wide` bins around the bin `i`
   const sums = new Float64Array(heard.length + 1);
@@ -866,6 +881,8 @@ function compose(model, { distance, power, brightness, inCloud, heard }) {
   for (const c of claps) Object.assign(c, { height: Math.max(0, 10 ** (Math.min(c.level, first.level) / 10) - 10 ** (background(c.at) / 10)), shares: unitPower(c.colour) });
 
   // steps: fine around the sharpest rises, which get a front, else longer the later
+  // the claps with a sudden start break up: each adds clusters worth this many seconds of the sound at that moment
+  const bursts = claps.filter((c) => !inCloud && (c === first || c.rise < 0.3)).map((c) => ({ at: c.at, strength: c === first ? 1 : 0.25 }));
   const sharp = inCloud ? [] : claps.filter((c) => c === first || c.rise < 0.1).sort((a, b) => b.level - a.level).slice(0, 12);
   if (!inCloud && !sharp.includes(first)) sharp.push(first);
   const fine = sharp.map((c) => [c.at - c.rise - 0.005, c.at + 0.04]).sort((a, b) => a[0] - b[0]);
@@ -949,7 +966,7 @@ function compose(model, { distance, power, brightness, inCloud, heard }) {
     for (let b = 0; b <= top; b++) power[b] *= hit ? gain * bright[b] : gain;
   }
   const hits = sharp.map((c) => ({ step: steps.findIndex((s) => s.to > c.at), hard: clamp(c === first ? model.hard[0] * uniform(1, 1.5) : model.hard[1] * uniform(0.5, 1.5), 0, 1) }));
-  return { steps, hits };
+  return { steps, hits, bursts };
 }
 
 /** dB per band as shares of the power. */
@@ -1035,20 +1052,20 @@ function composeRoar(model, seconds, harsh = false, far = 300) {
   return { seconds: frames * 0.02, pitch: Float32Array.from(pitch), power: power.map((p) => p / loud), noise, harsh };
 }
 
-// The noise of a band is made at the sample rate divided by this: the low ones need far less, which saves much of the work.
-// Below 540 Hz an eighth does, below 2 kHz half.
+// A band is filtered at the sample rate divided by this: the low ones need far less, which saves much of the work. Below
+// 540 Hz an eighth does, below 2 kHz half.
 const SLOWER = Array.from({ length: THUNDER.count }, (_, b) => (b < 9 ? 8 : b < 13 ? 2 : 1));
 const TIERS = [8, 2, 1].map((by) => ({ by, first: SLOWER.indexOf(by), end: SLOWER.lastIndexOf(by) + 1 }));
-// Long enough for a loop of noise, and all of different lengths, so that they never repeat together: halves of a transform.
-const LOOPS = SLOWER.map((by, b) => (by === 8 ? 4 + 2 * b : by === 2 ? 2 * b - 12 : 2 * b - 16));
 
 /**
- * The front of a sharp rise, as hard as the recording had it: three short pulses a few milliseconds apart with a share of
- * the energy of its first moment.
+ * The front of a sharp rise, as hard as the recording had it: a short pulse with a share of the energy of its first moment,
+ * and after it a ragged string of weaker ones, up and down, at uneven times.
  */
-function front(rate, power, hard, spread) {
-  const pulse = impulse(rate, THUNDER, power.map((p) => p * hard * rate * 0.006), N / 2);
-  const out = new Float32Array(pulse.length + Math.round(0.012 * rate));
+function front(rate, power, hard) {
+  const pulse = impulse(rate, THUNDER, power.map((p) => p * hard * rate * 0.006), N / 2), spread = [[0, 0.8]];
+  for (let late = uniform(0.001, 0.006); late < 0.06; late += uniform(0.002, 0.016))
+    spread.push([late, (Math.random() < 0.5 ? -0.6 : 0.6) * Math.exp(-late / 0.025) * uniform(0.3, 1.2)]);
+  const out = new Float32Array(pulse.length + Math.round(spread.at(-1)[0] * rate));
   for (const [late, loud] of spread) {
     const at = Math.round(late * rate);
     for (let i = 0; i < pulse.length; i++) out[at + i] += loud * pulse[i];
@@ -1062,18 +1079,22 @@ function front(rate, power, hard, spread) {
  */
 const joulesOf = (power) => 1.2e4 * 12 ** power;
 
+// How much of what arrives `t` s after the start comes straight from the bolt: the start all of it, the late roll little; the
+// rest comes from all around.
+const fromBolt = (t) => Math.max(0.3, Math.min(1, Math.exp((0.5 - t) / 1.5)));
+
 /**
  * One flash and its thunder. A random crooked bolt gives the picture of the flash, how long the sound takes to arrive and
- * when its parts come (see `arrivals` and `compose`); the sound itself is noise of each band, made anew every time, with a
- * sharp front of short pulses at each sudden rise. It begins where the bolt is, and the roll comes from all around. Lengths
+ * when its parts come (see `arrivals` and `compose`); the sound itself is faint noise and clusters of pressure jumps (see
+ * `GRAIN`), drawn anew every time and filtered into bands, with a sharp front of pulses at each sudden rise. It begins where the bolt is, and the roll comes from all around. Lengths
  * in km.
  */
 class Strike {
   /**
-   * `model`: what strikes are like (model.json). `noise`: the loops of each band, at `rate` divided by `SLOWER`, the sample
+   * `model`: what strikes are like (model.json). `filters`: that of each band, at `rate` divided by `SLOWER`, the sample
    * rate of the finished `sound`, filled as they are needed. `pan` is the sine of the direction. `ears`: for headphones.
    */
-  constructor({ model, noise, rate, distance, power, bangs = 0, pan, brightness, ears = false }) {
+  constructor({ model, filters, rate, distance, power, bangs = 0, pan, brightness, ears = false }) {
     // Each strike has its own energy, lognormal like the currents of lightning. Now and then, as often as `bangs` says, a very
     // strong one comes; that is a return stroke, so it reaches the ground.
     const bang = Math.random() < 0.3 * bangs;
@@ -1104,8 +1125,8 @@ class Strike {
 
     // The shock from the channel has a jump that grows as E^(3/8) and lasts longer by the same (Jones, Goyer and Plooster
     // 1968), so its sound grows as about E^(9/16) over one pitch range.
-    this.loud = (inCloud ? 0.8 : 1) * 0.8 * (joules / joulesOf(0.5)) ** (9 / 16) * spread(1000 * distance);
-    const { steps, hits } = compose(model, { distance, power, brightness, inCloud, heard });
+    this.loud = (inCloud ? 0.8 : 1) * 0.82 * (joules / joulesOf(0.5)) ** (9 / 16) * spread(1000 * distance);
+    const { steps, hits, bursts } = compose(model, { distance, power, brightness, inCloud, heard });
     // Both ears hear the start from the direction of the bolt: a ball for a head is enough, as thunder has little above
     // 2 kHz. Loudspeakers only pan it. The channels are the left and the right one.
     const angles = [Math.acos(-clamp(pan, -1, 1)), Math.acos(clamp(pan, -1, 1))], side = ((clamp(pan, -1, 1) + 1) * Math.PI) / 4;
@@ -1114,107 +1135,172 @@ class Strike {
       : Math.SQRT2 * (ear ? Math.sin(side) : Math.cos(side)))));
     // at low pitches the far ear hears it 3 (a / c) sin(azimuth) later (Kuhn; Aaronson and Hartmann 2014)
     const lags = [1, -1].map((ear) => (ears ? Math.round(((3 * HEAD_RADIUS) / SPEED) * Math.max(0, ear * clamp(pan, -1, 1)) * rate) : 0));
-    // how much of each step comes from there: the start all of it, the late roll little. What comes from all around is
-    // still alike at both ears at low pitches, whose waves are long against the head.
-    const near = Float32Array.from(steps, (s) => Math.max(0.3, Math.min(1, Math.exp((0.5 - s.from) / 1.5))));
-    const alike = Float32Array.from(THUNDER_PITCHES, (f) => Math.sqrt(Math.max(0, diffuse(f))));
     const times = Float64Array.from(steps, (s) => (s.from + s.to) / 2);
     const amps = Array.from({ length: THUNDER.count }, (_, b) => Float32Array.from(steps, (s) => Math.sqrt(s.power[b])));
     for (const { step, hard } of hits) for (const amp of amps) amp[step] *= Math.sqrt(1 - 0.6 * hard);
-    const count = Math.ceil(steps.at(-1).to * rate);
-    Object.assign(this, { rate, noise, steps, hits, gains, lags, near, alike, times, amps, fronts: [], wait: delay, at: 0, made: 0, peak: 4.5 });
+    const seconds = steps.at(-1).to, count = Math.ceil(seconds * rate);
+    Object.assign(this, { rate, filters, steps, hits, bursts, seconds, distance, gains, lags, times, amps, fronts: [], wait: delay, at: 0, made: 0, peak: 5.4 });
     this.sound = [new Float32Array(count), new Float32Array(count)];
     this.work = this.build();
   }
   /** Compute the `sound` in small steps, one per `work.next()`, so that slow phones can do it while the thunder is on its way. */
   *build() {
-    const { rate, noise, steps, hits, gains, lags, near, sound } = this, count = sound[0].length;
-    for (let b = 0; b < THUNDER.count; b++) {
-      if (noise[b]) continue;
-      noise[b] = yield* bandNoise(rate / SLOWER[b], THUNDER, b, LOOPS[b]);
-      yield;
-    }
+    const { rate, filters, steps, hits, gains, lags, sound } = this, count = sound[0].length;
+    for (let b = 0; b < THUNDER.count; b++) filters[b] ??= bandFilter(rate / SLOWER[b], b);
     for (const { step, hard } of hits) {
-      const { power } = steps[step], data = front(rate, power, hard, [[0, 0.8], [uniform(0.002, 0.005), 0.5], [uniform(0.006, 0.012), 0.33]]);
+      const { power } = steps[step], data = front(rate, power, hard), at = Math.round(steps[step].from * rate);
       const all = power.reduce((a, b) => a + b, 0);
       for (let ear = 0; ear < 2; ear++) {
         // the head changes a pulse as a whole about as much as it changes its bands together
-        const loud = near[step] * Math.sqrt(power.reduce((sum, p, b) => sum + p * gains[ear][b] ** 2, 0) / all);
-        this.fronts.push({ ear, loud, at: Math.round(steps[step].from * rate) + lags[ear], data });
+        const loud = fromBolt(steps[step].from) * Math.sqrt(power.reduce((sum, p, b) => sum + p * gains[ear][b] ** 2, 0) / all);
+        this.fronts.push({ ear, loud, at: at + lags[ear], data });
       }
       // the sharpest sample, where the loudest second is 0 dB: a front on top of the noise
-      for (const v of data) this.peak = Math.max(this.peak, 4.5 + Math.abs(v) * Math.max(this.fronts.at(-1).loud, this.fronts.at(-2).loud));
+      for (const v of data) this.peak = Math.max(this.peak, 5.4 + Math.abs(v) * Math.max(this.fronts.at(-1).loud, this.fronts.at(-2).loud));
       yield;
     }
+    // The arrivals at the three rates of the bands, for both ears.
+    const far = clamp(Math.log(this.distance / 0.3) / Math.log(10), 0, 1);
+    const mix = (key) => GRAIN.near[key] * (1 - far) + GRAIN.far[key] * far;
+    const clusters = mix("clusters"), share = mix("share"), spread = mix("spread");
+    // the faint ones are noise of each band's own, from the table of bell-curve numbers, each from its own place in it
+    this.faint = Math.sqrt(1 - share);
+    this.places = Uint16Array.from({ length: THUNDER.count * 4 }, () => Math.floor(uniform(0, GAUSS.length)));
+    const lasting = mix("long"), apart = mix("gap"), burst = mix("burst");
+    const half = (count >> 1) + 16, lengths = [(half >> 2) + 16, half, count], jumps = [];
+    for (let k = 0; k < 3; k++) {
+      jumps.push({ rate: this.rate / TIERS[k].by, ears: [new Float32Array(lengths[k]), new Float32Array(lengths[k])] });
+      yield;
+    }
+    // A jump of `size` (its square is power times seconds) at `t` s, each rate the same one; `high` and `mid` are what is
+    // left of it above 2 kHz and above 540 Hz. It comes from the bolt, or from anywhere around: then not alike in the ears
+    // and a little earlier in one.
+    const jump = (t, size, direct, high, mid) => {
+      const wide = WIDTH[0] * Math.exp(WIDTH[1] * gauss()), turn = direct ? Math.PI / 4 : uniform(0, Math.PI / 2);
+      const sign = Math.random() < 0.5 ? -Math.SQRT2 * size : Math.SQRT2 * size, late = direct ? 0 : uniform(-0.0007, 0.0007);
+      for (let ear = 0; ear < 2; ear++) {
+        const loud = sign * (ear ? Math.sin(turn) : Math.cos(turn)), when = ear ? Math.max(0, t + late) : t;
+        for (let k = 0; k < 3; k++) {
+          const { rate, ears } = jumps[k], x = ears[ear], i = Math.floor(when * rate), j = i + Math.max(1, Math.round(wide * rate));
+          if (j >= x.length) continue;
+          const height = loud * (k === 2 ? high : k === 1 ? mid : 1) * Math.sqrt(rate / 2);
+          x[i] += height;
+          x[j] -= height;
+        }
+      }
+    };
+    // A part of the channel and its echoes: jumps that come ever later and weaker, and the later the duller.
+    const lates = new Float64Array(64), sizes = new Float64Array(64);
+    const cluster = (t, energy) => {
+      const long = lasting * uniform(0.5, 1.6);
+      let n = 1, sum = 1;
+      sizes[0] = 1;
+      for (let late = 0; n < 64 && (late -= Math.log(1 - Math.random()) * long * apart) < 3 * long; n++) {
+        const size = Math.exp(-late / long) * Math.abs(gauss());
+        lates[n] = late;
+        sizes[n] = size;
+        sum += size * size;
+      }
+      const scale = Math.sqrt(energy / sum);
+      for (let k = 0; k < n; k++) jump(t + lates[k], scale * sizes[k], !k && Math.random() < fromBolt(t), Math.exp(-lates[k] / 0.02), Math.exp(-lates[k] / 0.06));
+    };
+    const SPAN = 0.5;
+    for (let start = 0; start < this.seconds; start += SPAN) {
+      const long = Math.min(SPAN, this.seconds - start), mean = clusters * long;
+      for (let n = Math.round(mean + Math.sqrt(mean) * gauss()); n > 0; n--) cluster(start + uniform(0, long), (share / clusters) * Math.exp(spread * gauss() - spread ** 2 / 2));
+      yield;
+    }
+    // a clap breaks into clusters, each weaker than the one before, that trail it
+    for (const { at, strength } of this.bursts) {
+      let t = at + uniform(0.03, 0.08); // after the front, not on top of it
+      for (let n = Math.round(uniform(2, 6)), energy = strength * burst; n > 0; n--, energy *= uniform(0.3, 0.8)) {
+        cluster(t, energy * Math.exp(0.5 * gauss()));
+        t += uniform(0.02, 0.11);
+      }
+      yield;
+    }
+    this.jumps = jumps;
+    this.tiers = [0, 1].map((k) => [new Float32Array(lengths[k]), new Float32Array(lengths[k])]); // the sound of the slower ones
+    this.states = new Float64Array(THUNDER.count * 2 * 6);
+    this.done = [0, 0, 0];
+    yield;
     for (let from = 0; from < count; from = this.made) {
       const to = Math.min(count, from + 8 * Math.round(0.00625 * rate));
-      this.render(from, to);
+      this.render(to);
       this.made = to;
       yield;
     }
+    this.jumps = this.tiers = undefined;
   }
   /**
-   * Add the samples `from` to `to`: noise of each band, as loud as the trace says, with straight lines from the middle of
-   * one step to the next, and the fronts. What comes from the bolt is the same noise in both ears, a little later in the far
-   * one; the rest is other stretches of it in each.
+   * Add the samples up to `to`: each band's filter run over the arrivals, as loud as the trace says, with straight lines
+   * from the middle of one step to the next, and the fronts.
    */
-  render(from, to) {
-    const { rate, sound } = this, [late, later] = this.lags;
-    this.add(sound, 0, to, rate, TIERS[2].first, TIERS[2].end, late, later, from);
-    // The lower bands: the lowest at an eighth of `rate`, raised to half of it along smooth curves, where the middle ones
-    // join them, and all of these raised to `rate` and delayed for the far ear. `from` is even.
-    const start = (from >> 1) - 2, length = (to >> 1) + 4 - start, first = (start >> 2) - 2, size = (length >> 2) + 6;
-    const low = [new Float32Array(size), new Float32Array(size)], half = [new Float32Array(length), new Float32Array(length)];
-    this.add(low, first, first + size, rate / 8, TIERS[0].first, TIERS[0].end, 0, 0);
-    this.add(half, start, start + length, rate / 2, TIERS[1].first, TIERS[1].end, 0, 0);
+  render(to) {
+    const { sound, done } = this, [low, half] = this.tiers, [late, later] = this.lags, at = done[2];
+    // The lower bands: the lowest at an eighth of the rate, raised to half of it along smooth curves, where the middle ones
+    // join them, and all of these raised to the full rate and delayed for the far ear.
+    const halfTo = Math.min(half[0].length, ((to >> 3) + 1) * 4), lowTo = Math.min(low[0].length, (halfTo >> 2) + 3);
+    this.filter(low, 0, done[0], lowTo);
+    this.filter(half, 1, done[1], halfTo);
+    this.filter(sound, 2, at, to, late, later);
     for (let ear = 0; ear < 2; ear++) {
       const x = low[ear], y = half[ear], out = sound[ear], delay = this.lags[ear];
-      for (let k = start >> 2; 4 * k < start + length; k++) {
-        const n = k - first, j = 4 * k - start, a = x[n - 1], b = x[n], c = x[n + 1], d = x[n + 2];
+      for (let j = done[1]; j < halfTo; j += 4) {
+        const n = j >> 2, a = x[n - 1] || 0, b = x[n], c = x[n + 1], d = x[n + 2];
         y[j] += b;
         y[j + 1] += -0.0703125 * a + 0.8671875 * b + 0.2265625 * c - 0.0234375 * d;
         y[j + 2] += 0.5625 * (b + c) - 0.0625 * (a + d);
         y[j + 3] += -0.0234375 * a + 0.2265625 * b + 0.8671875 * c - 0.0703125 * d;
       }
-      for (let k = from >> 1; 2 * k < to; k++) {
-        const n = k - start, i = 2 * k + delay;
+      for (let n = at >> 1; 2 * n < to; n++) {
+        const i = 2 * n + delay;
         out[i] += y[n];
-        out[i + 1] += 0.5625 * (y[n] + y[n + 1]) - 0.0625 * (y[n - 1] + y[n + 2]);
+        out[i + 1] += 0.5625 * (y[n] + y[n + 1]) - 0.0625 * ((y[n - 1] || 0) + y[n + 2]);
       }
     }
-    for (const { ear, at, loud, data } of this.fronts) {
-      const out = this.sound[ear];
-      for (let i = Math.max(from, at); i < Math.min(to, at + data.length); i++) out[i] += loud * data[i - at];
+    done[0] = lowTo; done[1] = halfTo; done[2] = to;
+    for (const { ear, at: start, loud, data } of this.fronts) {
+      const out = sound[ear];
+      for (let i = Math.max(at, start); i < Math.min(to, start + data.length); i++) out[i] += loud * data[i - start];
     }
   }
   /**
-   * Add the samples `from` to `to` (counted at `rate`) of the bands `first` to `end` to the two channels of `out`, which
-   * begin at the sample `origin`, the left one `late` samples later and the right one `later`.
+   * Add the samples `from` to `to` of the bands of tier `k` (counted at its rate) to the two channels of `out`, the left one
+   * `late` samples later and the right one `later`.
    */
-  add([left, right], origin, to, rate, first, end, late, later, from = origin) {
-    const { noise, times, amps, gains, near, alike } = this, last = times.length - 1;
+  filter(out, k, from, to, late = 0, later = 0) {
+    if (to <= from) return;
+    const { filters, times, amps, gains, states, places, faint } = this, last = times.length - 1, { rate, ears } = this.jumps[k], { first, end } = TIERS[k];
     let step = 0;
     while (step < last && times[step + 1] * rate <= from) step++;
     for (let b = first; b < end; b++) {
-      const amp = amps[b], table = noise[b], size = table.length - REPEATED, gl = gains[0][b], gr = gains[1][b];
-      let p = (from + 7919 * b + size) % size, q = (p + (size >> 2)) % size, s = (p + (size >> 1)) % size;
-      for (let k = step, i = from; i < to; k++) {
-        const here = times[k] * rate, next = k < last ? times[k + 1] * rate : Infinity, until = Math.min(to, Math.ceil(next));
-        const a = amp[k], rest = k < last ? amp[k + 1] - a : 0, run = until - i;
-        // more than 56 dB under the loudest second, a band can't be heard
-        if (a > 0.0016 || a + rest > 0.0016) {
-          const same = Math.max(near[k], alike[b]), other = Math.SQRT1_2 * Math.sqrt(1 - same * same), l = same * gl, r = same * gr;
-          const slope = k < last ? rest / (next - here) : 0, left0 = i - origin + late, right0 = i - origin + later;
-          let now = a + slope * Math.max(0, i - here);
-          for (let n = 0; n < run; n++) {
-            const x = table[p + n];
-            left[left0 + n] += now * (l * x + other * table[q + n]);
-            right[right0 + n] += now * (r * x + other * table[s + n]);
-            now += slope;
-          }
+      const amp = amps[b], { b0, a1, a2, gain } = filters[b];
+      // what comes from all around is still alike at both ears at low pitches, whose waves are long against the head
+      const alike = Math.sqrt(Math.max(0, diffuse(THUNDER_PITCHES[b])));
+      for (let ear = 0; ear < 2; ear++) {
+        // neighbouring bands turn what passes both of them almost against each other: every other one is turned over
+        const x = ears[ear], y = out[ear], side = (b & 1 ? -gain : gain) * gains[ear][b], shift = ear ? later : late, z = 6 * (2 * b + ear);
+        const both = places[4 * b], own = places[4 * b + 1 + ear];
+        let x1 = states[z], x2 = states[z + 1], y1 = states[z + 2], y2 = states[z + 3], v1 = states[z + 4], v2 = states[z + 5];
+        for (let k = step, i = from; i < to; k++) {
+          const here = times[k] * rate, next = k < last ? times[k + 1] * rate : Infinity, until = Math.min(to, Math.ceil(next));
+          const a = amp[k], rest = k < last ? amp[k + 1] - a : 0;
+          // more than 56 dB under the loudest second, a band can't be heard
+          if (a > 0.0016 || a + rest > 0.0016) {
+            const slope = k < last ? (rest / (next - here)) * side : 0;
+            let now = a * side + slope * Math.max(0, i - here);
+            const same = Math.max(fromBolt(times[k]), alike), common = faint * same, apart = faint * Math.sqrt(1 - same * same);
+            for (; i < until; i++) {
+              const u = x[i] + common * GAUSS[(both + i) & 65535] + apart * GAUSS[(own + i) & 65535], w = b0 * (u - x2) - a1 * y1 - a2 * y2, v = b0 * (w - y2) - a1 * v1 - a2 * v2;
+              x2 = x1; x1 = u; y2 = y1; y1 = w; v2 = v1; v1 = v;
+              y[i + shift] += now * v;
+              now += slope;
+            }
+          } else x1 = x2 = y1 = y2 = v1 = v2 = 0;
+          i = until;
         }
-        i = until;
-        p = (p + run) % size; q = (q + run) % size; s = (s + run) % size;
+        states[z] = x1; states[z + 1] = x2; states[z + 2] = y1; states[z + 3] = y2; states[z + 4] = v1; states[z + 5] = v2;
       }
     }
   }
@@ -2385,7 +2471,7 @@ class Engine {
     this.kinds.animals = { tint: [], tone: new Float64Array(BANDS), voices: [], block: new Float32Array(HOP), woods: new Woods(sampleRate), send: new Float32Array(HOP), lake: new Woods(sampleRate, 2.2, 13, 20), over: new Float32Array(HOP) };
     this.kinds.storm = {
       tint: [], tone: new Float64Array(BANDS), strikes: [], wait: 0, cell: new Smooth(200, this.dt), heard: false, near: [0, 1].map(() => new Float32Array(HOP / 2 + 3)),
-      model: thunder, noise: [], shapes: [], place: spot(0, 4000, 2500), // no traced band needs more than half the samples
+      model: thunder, filters: [], shapes: [], place: spot(0, 4000, 2500), // no traced band needs more than half the samples
     };
     this.setupScene();
     this.setupAnimals();
@@ -4091,7 +4177,7 @@ class Engine {
     if ((before || kind.wait <= 0) && (audible || lightning > 0)) {
       kind.wait = before ? uniform(0.1, 0.4) : clamp(-Math.log(1 - Math.random()), 0.1, 1.8);
       const strike = kind.ready ?? new Strike({
-        model: kind.model, noise: kind.noise, rate: this.rate / 2, brightness: this.params.brightness, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power, bangs,
+        model: kind.model, filters: kind.filters, rate: this.rate / 2, brightness: this.params.brightness, distance: clamp(distance * 2 ** uniform(-0.6, 0.6), 0.25, 25), power, bangs,
         pan: clamp(0.35 * cell + uniform(-0.45, 0.45), -0.9, 0.9), ears: this.headphones,
       });
       if (!before && kind.strikes.some((s) => s.left > strike.wait)) { // two claps at once sound like surf: keep it for later
@@ -4100,7 +4186,7 @@ class Engine {
       }
       kind.ready = undefined;
       kind.strikes.push(strike);
-      if (before) strike.wait = uniform(3, 3.5); // time enough to compute it, and the noise the first strike needs
+      if (before) strike.wait = uniform(3, 3.5); // time enough to compute it
       else this.flashes.push({ ...strike.flash, light: lightning, heard: audible });
     }
     this.roll(kind, audible);
@@ -4133,7 +4219,7 @@ class Engine {
       if (this.tap) {
         const step = strike.step(at);
         for (let b = 0; b < THUNDER.count; b++) {
-          const power = 0.5 * gain * gain * strike.amps[b][step] ** 2, shape = (kind.shapes[b] ??= this.shape(kind.noise[b].subarray(0, N), strike.rate / SLOWER[b]));
+          const power = 0.5 * gain * gain * strike.amps[b][step] ** 2, shape = (kind.shapes[b] ??= this.shape(kind.filters[b].response, strike.rate / SLOWER[b]));
           for (let p = 0; p < POINTS; p++) this.tap[p] += power * shape[p];
         }
       }
