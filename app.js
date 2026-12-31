@@ -9,9 +9,9 @@ const km = (x) => { const d = 2 ** x, wait = d / 0.343; return `${d < 2 ? d.toFi
 const SECTIONS = {
   wind: ["Wind", [["original", "Original", 0.8], ["open", "Open"], ["mountain", "Mountains"], ["forest", "Forest"], ["creak", "Creaking trees"]]],
   water: ["Water", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`], ["brook", "Brook"]]],
-  rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "On water"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"], ["car", "On a car"], ["window", "On a window"]]],
+  rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "On water"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"], ["car", "On a car"], ["window", "On a window"], ["street", "On a street"]]],
   storm: ["Storm", [
-    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
+    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"], ["walls", "Echo off houses"],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
   fire: ["Fire", [["campfire", "Campfire"]]],
@@ -312,7 +312,7 @@ const presets = Object.entries(PRESETS).map(([name, values]) => {
     mixing.auto.value = "off"; // or the preset wouldn't last
     path = undefined;
     for (const section of controls.querySelectorAll("section:not(#group-overall)")) turn(section, true);
-    const mix = { ...Object.fromEntries([...LAYERS, "lightning"].map((layer) => [layer, 0])), ...BASE, ...values };
+    const mix = { ...Object.fromEntries([...LAYERS, "lightning", "walls"].map((layer) => [layer, 0])), ...BASE, ...values };
     for (const [key, value] of Object.entries(mix)) set(key, value);
     if (playing) apply({ preset: true, fade: 2 });
     else start({ preset: true, fade: 0.01 });
@@ -328,7 +328,7 @@ const mark = (chosen) => { own = !chosen; for (const { button } of presets) butt
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 const labels = Object.fromEntries(Object.values(SECTIONS).flatMap(([, rows]) => rows.map(([name, label]) => [name, label])));
-const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal", car: "Rain on a car", window: "Rain on a window" }[name] ?? labels[name], color: [0, 0, 0], steady: STEADY.includes(name) })), PROFILES);
+const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal", car: "Rain on a car", window: "Rain on a window", street: "Rain on a street" }[name] ?? labels[name], color: [0, 0, 0], steady: STEADY.includes(name) })), PROFILES);
 
 const behind = new Behind({ box: $("behind"), map: $("map"), spectrum: $("spectrum"), spotted: $("spotted"), layers: view.layers });
 function look(values) {

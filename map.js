@@ -5,7 +5,7 @@ const SPAN = 20, COLUMNS = 400, ROWS = 96; // seconds, and steps in time and pit
 const DEEP = 35, HIGH = 12000; // Hz, as in the profiles
 const PITCHES = [[60, "rumble"], [400, "voice"], [2200, "birdsong"], [7000, "hiss"]];
 const ONE = { creak: "Creaking tree", blackbirds: "Blackbird", gulls: "Gull", crickets: "Cricket", frogs: "Frog", toads: "Midwife toad", wolves: "Wolf", cowbells: "Cow bell", whales: "Whale", seals: "Grey seal", bellied: "Fire-bellied toad", stork: "White stork", swift: "Swift", crane: "Crane", thunder: "Thunderstorm", swell: "Wave", breakers: "Breaking wave" };
-const LAKE = ["swell", "breakers", "loon", "whales"], ROOFS = ["tent", "roof", "metal"], DROPS = ["distant", "drops", "plinks", "heavy"];
+const LAKE = ["swell", "breakers", "loon", "whales"], ROOFS = ["tent", "roof", "metal"], DROPS = ["distant", "drops", "plinks", "heavy", "street"];
 
 /** Distance from the middle of the map, from 0 to 1. Every ring is ten times as far away as the one before, so 2 m and 5 km both fit. */
 const outward = (metres) => Math.log(1 + metres) / Math.log(1 + FARTHEST);
@@ -303,7 +303,7 @@ class Behind {
   }
   /** Drops around the listener, as far away as they are heard. */
   drawDrops(g, half, { layer, x, y }, now) {
-    const { rain } = this.colors, far = Math.hypot(x, y), size = { distant: 2, drops: 4, plinks: 5, heavy: 7 }[layer], count = 14, seed = far + size;
+    const { rain } = this.colors, far = Math.hypot(x, y), size = { distant: 2, drops: 4, plinks: 5, heavy: 7, street: 4 }[layer], count = 14, seed = far + size;
     g.lineWidth = 1.25;
     for (let k = 0; k < count; k++) {
       const turn = this.calm.matches ? 0.5 : now / 1.1 + k / count, n = Math.floor(turn) + 97 * k, age = turn % 1, angle = 2 * Math.PI * dice(n + seed), out = far * (0.5 + 1.2 * dice(n + seed + 0.5));
