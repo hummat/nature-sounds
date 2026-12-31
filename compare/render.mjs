@@ -11,7 +11,8 @@ import { join } from "node:path";
 const RATE = 44100, HOP = 512, LEAD = 0.3;
 // where the engine keeps the animals of each sound, and the sounds that line up several calls at once, of which one is kept
 const ANIMALS = { blackbirds: "blackbirds", cuckoo: "cuckoos", pigeon: "pigeons", woodpecker: "woodpeckers", loon: "loons", owl: "owls", raven: "ravens", gulls: "gulls", crickets: "crickets", frogs: "frogs", toads: "toads", wolves: "pack", cowbells: "cows", bees: "bee", whales: "whales", deer: "deer", seals: "seals",
-  greattit: "greattit", chaffinch: "chaffinch", thrush: "thrush", chiffchaff: "chiffchaff", oriole: "oriole", swift: "swift", crane: "crane", curlew: "curlew", nightjar: "nightjar", nightingale: "nightingale", robin: "robin", wren: "wren", skylark: "skylark" };
+  greattit: "greattit", chaffinch: "chaffinch", thrush: "thrush", chiffchaff: "chiffchaff", oriole: "oriole", swift: "swift", crane: "crane", curlew: "curlew", nightjar: "nightjar", nightingale: "nightingale", robin: "robin", wren: "wren", skylark: "skylark",
+  bellied: "bellied", snipe: "snipe", stork: "stork" };
 const FIRST = { raven: (v, i) => !i, gulls: (v, i) => !i, wolves: (v, i) => !i, whales: (v, i) => !i, deer: (v, i) => !i, pigeon: (v) => v.note.wait < 2.8 };
 const { values: args } = parseArgs({ options: { engine: { type: "string", default: join(import.meta.dirname, "..") } } });
 const read = (name) => readFileSync(join(args.engine, name), "utf8");

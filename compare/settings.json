@@ -45,5 +45,8 @@
   "skylark": {"fixed": {"skylark": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "brook": {"fixed": {"brook": 0.7}, "free": {"strength": [0, 0.8], "brightness": [-1, 1]}},
   "campfire": {"fixed": {"campfire": 0.7}, "free": {"brightness": [-1, 1]}},
-  "creak": {"fixed": {"creak": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
+  "creak": {"fixed": {"creak": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "bellied": {"fixed": {"bellied": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "snipe": {"fixed": {"snipe": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "stork": {"fixed": {"stork": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
 }

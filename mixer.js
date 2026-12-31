@@ -77,6 +77,7 @@ function weather(last) {
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
     crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
     whales: 0, // nobody hears them above the water
+    bellied: visits(0.45),
     seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
     brook: visits(0.45), campfire: visits(0.3), creak: visits(0.5), // not every wood has two trees that rub
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
@@ -96,6 +97,7 @@ const HOMES = {
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
   seals: ["coast", 8],
+  bellied: ["pond", 22], snipe: ["pond", 20, 4], stork: ["pond", 12, 6],
 };
 /**
  * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
@@ -105,6 +107,8 @@ const HOMES = {
 const SEASONS = {
   crickets: { months: [[5, 9]], month: 6 }, frogs: { months: [[4, 7]], month: 5 }, toads: { months: [[3, 8]], month: 5 },
   bees: { months: [[3, 10]], month: 6 }, cowbells: { months: [[6, 9]], month: 7 },
+  // fire-bellied toads call from April to August
+  bellied: { months: [[4, 8]], month: 5 },
 };
 
 const SUNRISE = 6, SUNSET = 20;
@@ -166,6 +170,13 @@ const HABITS = {
     hours: (h) => Math.max(above(h, SUNSET - 1, SUNSET + 1), 1 - above(h, SUNRISE - 2, SUNRISE - 1.3)),
   },
   owl: { level: 0.5, often: 0.55, months: [[1, 12]], lull: [[6, 7]], place: { forest: 1, pond: 0.3 }, hours: (h) => 1 - above(h, 5, 7) * (1 - above(h, 19, 21)), rain: 0.25 },
+  // drumming over its marsh, most at dusk and after sunrise (hours and months set by hand)
+  snipe: {
+    level: 0.4, often: 0.45, months: [[4, 6]], place: { pond: 1, coast: 0.3, mountain: 0.2 }, rain: 0.4,
+    hours: (h) => Math.max(around(h, SUNSET, 1.3), 0.6 * around(h, SUNRISE, 1)),
+  },
+  // on its nest by day, from arrival to the young flying (set by hand)
+  stork: { level: 0.4, often: 0.4, months: [[3, 8]], place: { pond: 1, coast: 0.3, mountain: 0.1 }, hours: daily(0, 0.8, 0.8, 0), rain: 0.5 },
 };
 /** 1 while the time of year `season` is within the months, with a short way in and out. */
 const inSeason = (months, season) => Math.max(...months.map(([first, last]) => {
@@ -224,6 +235,8 @@ function scene(w) {
     frogs: 0.5 * w.frogs * due.frogs * night * above(warm, 0.15, 0.45) * calm * dry(0.9) * (0.75 + 0.25 * wet) * pond,
     wolves: 0.5 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
     toads: 0.35 * w.toads * due.toads * night * above(warm, 0.25, 0.55) * calm * dry(0.5) * (pond + 0.4 * forest),
+    // they call by day as well as at night, most in the evening
+    bellied: 0.4 * w.bellied * due.bellied * Math.max(night, dusk, 0.4) * above(warm, 0.25, 0.55) * calm * dry(0.8) * pond,
     cowbells: 0.35 * w.cowbells * due.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
     bees: 0.25 * w.bees * due.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
     whales: 0.5 * w.whales * coast,

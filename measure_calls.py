@@ -221,6 +221,14 @@ PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float,
         ((1221243, "wav"), [(29.31, 29.49), (29.83, 30.07)]),
         ("Sparrer/59517", [(1.06, 1.38), (1.64, 2.03)]),
     ]),
+    # the "unk" of fire-bellied toads, single calls of one animal each, from recordings with little else in them
+    "bellied": (350, 700, 1024, 3, [
+        ((676784, "wav"), [(0.47, 0.76), (1.75, 2.04), (2.71, 3.00), (4.75, 5.04)]),
+        ((649731, "m4a"), [(1.65, 1.96), (5.78, 6.09), (9.94, 10.24)]),
+        ((1497169, "wav"), [(5.46, 5.77), (8.39, 8.71), (10.07, 10.38)]),
+        ((646691, "wav"), [(1.38, 1.67), (6.31, 6.60), (12.17, 12.48)]),
+        ((1473494, "mp3"), [(5.95, 6.33)]),
+    ]),
 }
 PHRASED = {"pigeon", "longcall", "kewick"}
 
