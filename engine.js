@@ -1300,7 +1300,7 @@ const BALANCE = {
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1.5, seals: 3.8, sheep: -5,
-  brook: 2.8, campfire: 13.5, cave: 8, creak: 8,
+  brook: 2.8, campfire: 13.5, cave: 8, creak: 10,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -2005,78 +2005,111 @@ class Bee {
 
 /**
  * How far two swaying trees must have moved apart since they last slid before the contact gives way, as a share of how far
- * a steady wind of 8 m/s bends them. Set by hand, so that wood creaks now and then in a moderate wind and hardly in a calm.
+ * a steady wind of 8 m/s bends them, and the wind in m/s at the trees under which they stay quiet. Both set by hand, so
+ * that wood creaks now and then in a fresh wind, a few times a minute, and not at all with the strength slider near calm.
  */
-const BREAKAWAY = 1;
+const BREAKAWAY = 0.5, FRESH = 8;
 
 /**
- * A pair of trees that creak, at `place`: each sways at its own pace, and the wood at the contact rings at its own pitches.
- * The recordings ring between 250 Hz and 3 kHz; the high ones squeak, so these stay lower.
+ * A pair of trees that creak, at `place`: each sways at its own pace, and the wood at the contact passes on some pitches
+ * better than others. Damp wood takes the energy out in a few milliseconds, so these are broad bands, not ringing tones.
  */
 function creaker(place) {
   const hz = uniform(0.22, 0.4), sway = [hz, hz * uniform(1.15, 1.5)].map((f) => ({ hz: f, turn: 2 * Math.PI * f, damping: uniform(0.047, 0.088), x: 1, w: 0 }));
   const low = logUniform([220, 560]);
   // [Hz, share, seconds to fade to 1/e]
-  const modes = [[low, 1, uniform(0.009, 0.02)], [low * uniform(1.7, 2.4), 0.7, uniform(0.006, 0.012)], [low * uniform(3, 4.2), 0.3, uniform(0.003, 0.007)]];
+  const modes = [
+    [low, 1, uniform(0.0025, 0.005)], [low * uniform(1.7, 2.4), 0.8, uniform(0.002, 0.004)],
+    [low * uniform(3, 4.2), 0.5, uniform(0.0015, 0.003)], [uniform(2200, 3000), 0.25, uniform(0.001, 0.002)],
+  ];
   return { ...place, sway, modes, held: 0, wait: uniform(0, 3) };
 }
 
-/** One slide of wood over wood: a row of small jumps, each of which rings the wood (`modes`). */
+/**
+ * One slide of wood over wood: a row of sharp little jumps. Few a second are heard as clicks, more as a rattle, and very
+ * many even ones as a groan with all its overtones. The high ones of the recordings squeak, so these are lowered.
+ */
 class Creak {
-  constructor(modes, seconds, peak, loud) {
-    const tune = uniform(0.95, 1.05);
-    Object.assign(this, { wait: 0, seconds, peak, loud, age: 0, phase: 0, next: Math.random(), jolt: 0, ring: 0, low: 0, wander: 0 });
-    // a groan is held at the wood's own pitch, or an octave or two under it, whichever is nearest
-    this.lock = peak > 50 ? modes[0][0] * tune / Math.max(1, Math.round((modes[0][0] * tune) / peak)) : 0;
-    this.modes = modes.map(([hz, share, fade]) => ({ hz: hz * tune, share, fade, y1: 0, y2: 0 }));
+  constructor(courses, modes, loud) {
+    const course = any(courses), typical = (c) => c.rate.reduce((sum, r) => sum + Math.log(r), 0) / c.rate.length, own = typical(course);
+    const alike = (c) => Math.abs(Math.log(c.rate.length / course.rate.length)) + Math.abs(typical(c) - own);
+    // the most alike of a few others
+    let partner = course, least = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const other = any(courses), apart = alike(other);
+      if (other !== course && apart < least) [partner, least] = [other, apart];
+    }
+    const weight = uniform(0.2, 0.8), n = Math.max(8, Math.round(((1 - weight) * course.rate.length + weight * partner.rate.length) * uniform(0.85, 1.15)));
+    const mixed = (key, map) => {
+      const a = resample(course[key].map(map), n), b = resample(partner[key].map(map), n);
+      return a.map((v, i) => (1 - weight) * v + weight * b[i]);
+    };
+    const higher = uniform(-0.2, 0.2), tune = uniform(0.94, 1.06);
+    Object.assign(this, {
+      wait: 0, seconds: 0.02 * n, loud, age: 0, phase: 0, next: Math.random(), carry: 0, low: 0, top: 0, in1: 0, in2: 0, out1: 0, out2: 0,
+      // ln of the jumps a second, the fast ones lowered, and the loudness as an amplitude
+      rate: mixed("rate", (r) => Math.log(r > 60 ? 60 * (r / 60) ** 0.65 : r) + higher),
+      level: mixed("level", (db) => db).map((db) => 10 ** (db / 20)),
+      modes: modes.map(([hz, share, fade]) => ({ hz: hz * tune, share, fade, y1: 0, y2: 0, x1: 0, x2: 0 })),
+    });
   }
 
   play(block, rate) {
-    const { modes, seconds, peak, lock } = this, dt = block.length / rate;
-    const part = this.age / seconds;
-    let jumps = 0, height = 0;
-    if (part < 1) {
-      this.wander = 0.9 * this.wander + 0.44 * gauss();
-      const push = Math.sin(Math.PI * (0.04 + 0.92 * part));
-      jumps = peak * push ** 1.5 * Math.exp(0.15 * this.wander);
-      if (lock && Math.abs(jumps / lock - 1) < 0.35) jumps = lock * (1 + 0.004 * gauss());
-      // many small jumps carry each less than a few big ones
-      height = this.loud * Math.sqrt(push) * Math.sqrt(40 / Math.max(40, jumps));
-    }
+    const { modes, seconds } = this, dt = block.length / rate, last = this.rate.length - 1;
+    const at = (values, age) => {
+      const x = clamp(age / 0.02, 0, last), i = Math.min(last - 1, x | 0);
+      return values[i] + (x - i) * (values[i + 1] - values[i]);
+    };
+    const on = this.age < seconds, jumps = Math.exp(at(this.rate, this.age)), then = Math.exp(at(this.rate, this.age + dt));
+    // many small jumps carry each less than a few big ones; it starts and stops without a jolt
+    const loud = (age) => this.loud * at(this.level, age) * Math.min(1, age / 0.02, Math.max(0, seconds - age) / 0.03 + 0.1) * Math.sqrt(40 / Math.max(40, jumps));
+    const height = on ? loud(this.age) : 0, ends = on ? loud(this.age + dt) : 0;
+    // even rows for a groan, ragged ones for single clicks
+    const even = clamp((jumps - 25) / 60, 0, 1), wobble = 0.25 + (0.004 - 0.25) * even, spread = 0.35 + (0.06 - 0.35) * even;
     const rows = modes.map((m) => {
       const r = Math.exp(-1 / (m.fade * rate)), w = (2 * Math.PI * m.hz) / rate;
-      return [2 * r * Math.cos(w), r * r, m.share * Math.sin(w)];
+      return [2 * r * Math.cos(w), r * r, (m.share * (1 - r * r)) / 2];
     });
-    // the contact is soft: hardly anything above 2 kHz gets into the wood
-    const even = lock > 0, step = jumps / rate, dull = Math.exp(-1 / (0.0004 * rate)), soft = 1 - Math.exp((-2 * Math.PI * 2000) / rate);
-    let { phase, next, jolt, ring, low } = this;
+    // a sharp step in the force on the wood: overtones fall off above 700 Hz; nothing below 150 Hz gets out
+    const soft = 1 - Math.exp((-2 * Math.PI * 700) / rate), k = Math.tan((Math.PI * 150) / rate), norm = 1 / (1 + Math.SQRT2 * k + k * k);
+    const a1 = 2 * (k * k - 1) * norm, a2 = (1 - Math.SQRT2 * k + k * k) * norm;
+    let { phase, next, carry, low, top, in1, in2, out1, out2 } = this;
+    const dull = 1 - Math.exp((-2 * Math.PI * 3000) / rate);
     for (let i = 0; i < block.length; i++) {
-      let x = 0;
-      phase += step;
-      if (phase >= next) {
-        const a = height * Math.exp((even ? 0.08 : 0.4) * gauss());
-        x = a;
-        jolt = 0.3 * a;
-        phase = 0;
-        next = Math.max(0.3, 1 + (even ? 0.015 : 0.3) * gauss());
+      const share = i / block.length, step = (jumps + (then - jumps) * share) / rate;
+      let x = carry;
+      carry = 0;
+      if (on && (phase += step) >= next) {
+        const a = (height + (ends - height) * share) * Math.exp(spread * gauss()), late = Math.min(1, (phase - next) / step);
+        // between two samples, so that the period of a groan stays exact
+        x += a * late;
+        carry = a * (1 - late);
+        phase -= next;
+        next = Math.max(0.3, 1 + wobble * gauss());
       }
-      x += jolt * (Math.random() - 0.5);
-      jolt *= dull;
       low += soft * (x - low);
-      let out = 0;
-      for (let n = 0; n < 3; n++) {
+      let out = 0.15 * low;
+      for (let n = 0; n < 4; n++) {
         const m = modes[n], [c1, c2, gain] = rows[n];
-        const y = c1 * m.y1 - c2 * m.y2 + gain * low;
+        const y = c1 * m.y1 - c2 * m.y2 + gain * (low - m.x2);
+        m.x2 = m.x1;
+        m.x1 = low;
         m.y2 = m.y1;
         m.y1 = y;
         out += y;
       }
-      block[i] = 0.1 * out;
-      ring = Math.max(ring * 0.999, Math.abs(out));
+      const high = norm * (out - 2 * in1 + in2) - a1 * out1 - a2 * out2;
+      in2 = in1;
+      in1 = out;
+      out2 = out1;
+      out1 = high;
+      // and it falls off softly above 3 kHz, for taste
+      top += dull * (high - top);
+      block[i] = 30 * top;
     }
-    Object.assign(this, { phase, next, jolt, ring, low });
+    Object.assign(this, { phase, next, carry, low, top, in1, in2, out1, out2 });
     this.age += dt;
-    return this.age < seconds || ring > 1e-4 * this.loud;
+    return this.age < seconds + 0.05;
   }
 }
 
@@ -2329,9 +2362,10 @@ const band = (q, low, high) => (q * high) / ((q + low) * (q + high));
 const between = (x, low, high, steep) => 1 / ((1 + Math.exp(2 * steep * (low - x))) * (1 + Math.exp(2 * steep * (x - high))));
 
 class Engine {
-  constructor({ calls, head, thunder, stag, ...model }, sampleRate) {
+  constructor({ calls, head, thunder, stag, creak, ...model }, sampleRate) {
     this.measured = calls; // animal calls
     this.stag = stag; // what roars are like
+    this.creakCourses = creak; // the course of how fast and how loud creaks go
     this.calls = []; // {layer, x, y, z, seconds, loud} of every call and breaking wave since the caller last emptied it
     this.rate = sampleRate;
     this.dt = HOP / sampleRate;
@@ -2729,7 +2763,7 @@ class Engine {
     wind.trees = share([[-0.95, 12, 1], [-0.55, 25, 0.7], [-0.15, 30, 1.2], [0.25, 15, 0.8], [0.6, 10, 1.1], [0.95, 20, 0.75]].map(([pan, far, size]) => place(spot(pan, far, 7 * size), { size })));
     // pairs of trunks and boughs that lean on each other: [pan, metres away, metres up]
     wind.creaks = [[-0.8, 14, 4], [-0.3, 30, 6], [0.15, 10, 3], [0.55, 22, 5], [0.9, 34, 4]].map(([pan, far, z]) => creaker(place(spot(pan, far, z))));
-    Object.assign(wind, { voices: [], block: new Float32Array(HOP), send: new Float32Array(HOP), woods: new Woods(this.rate) });
+    Object.assign(wind, { voices: [], block: new Float32Array(HOP), send: new Float32Array(HOP), woods: new Woods(this.rate), hush: 0, bout: 2 });
     waves.tide = new Tide(...slow);
     waves.far = source(waves, spot(0, SEA), -6, -23, showers, waves.quick);
     waves.wait = 0;
@@ -4206,6 +4240,7 @@ class Engine {
    * each bit of way, so they come faster the faster the wood moves, and not at all where the sway turns around.
    */
   creaks(kind, direction, dt) {
+    kind.hush -= this.dt;
     for (const tree of kind.creaks) {
       const force = (this.speed(kind, tree, direction, dt, CROWNS, 10) / 8) ** 2;
       for (const s of tree.sway) {
@@ -4214,23 +4249,35 @@ class Engine {
       }
       const [a, b] = tree.sway, apart = a.x - b.x;
       if ((tree.wait -= this.dt) > 0) tree.held = apart;
-      else if (Math.abs(apart - tree.held) > BREAKAWAY) this.stroke(kind, tree, Math.abs(a.w - b.w));
+      else if (kind.hush <= 0 && this.params.strength > 0.1 && tree.v > FRESH && Math.abs(apart - tree.held) > BREAKAWAY) {
+        this.stroke(kind, tree, Math.abs(a.w - b.w));
+        // a gust brings one to three creaks, then the wood is quiet for a good while; set by hand, as the recordings were
+        // chosen for their creaks and don't tell how long one waits for them
+        if (--kind.bout > 0) kind.hush = uniform(0.6, 2);
+        else {
+          kind.bout = 1 + ((Math.random() * 3) | 0);
+          kind.hush = uniform(6, 18);
+        }
+      }
+    }
+    // one creak soon after the sound is turned on, unless the air is calm
+    if ((kind.greet -= this.dt) <= 0) {
+      kind.greet = Infinity;
+      if (this.params.strength > 0.1) this.stroke(kind, any(kind.creaks), 0.5);
     }
   }
 
   /**
-   * One creak: the contact of `tree` slides for a while, at first and at last slowly. `speed` is how fast the two move
-   * apart. How long it slides and how fast the jumps come is after the recordings: clicks one by one at 8 to 35 a second,
-   * or so many that they join to a groan, which the wood holds at one of its own pitches as a bowed string does (mode
-   * locking, Avanzini et al. 2005).
+   * One creak: the contact of `tree` slides for a while, and `speed` is how fast the two move apart. How long it takes, how
+   * fast the jumps come and how loud they are follows a blend of two traced creaks, from single clicks through a rattle
+   * into a groan and back.
    */
   stroke(kind, tree, speed) {
-    const effort = clamp(speed / 0.5, 0.5, 1.6), seconds = Math.min(logUniform([0.2, 1.4]), 0.45 / tree.sway[0].hz);
-    const groan = Math.random() < 0.4, peak = (groan ? logUniform([70, 230]) : logUniform([9, 35])) * Math.sqrt(effort);
-    const from = this.seen(tree), note = new Creak(tree.modes, seconds, peak, effort * logUniform([0.6, 1.4]) * from.gain * (500 / 1500) ** (this.params.brightness / 2));
-    tree.wait = seconds + 0.15; // and it sticks again
+    const effort = clamp(speed / 0.5, 0.5, 1.6), from = this.seen(tree);
+    const note = new Creak(this.creakCourses, tree.modes, effort * logUniform([0.6, 1.4]) * from.gain * (500 / 1500) ** (this.params.brightness / 2));
+    tree.wait = note.seconds + 0.15; // and it sticks again
     const { x, y, z } = this.at(tree);
-    kind.voices.push({ layer: "creak", pan: from.pan, turn: from.turn, wet: 0.3 * from.echo, send: kind.send, place: tree, moving: false, note, event: { layer: "creak", x, y, z, seconds, loud: this.params.creak * from.gain } });
+    kind.voices.push({ layer: "creak", pan: from.pan, turn: from.turn, wet: 0.3 * from.echo, send: kind.send, place: tree, moving: false, note, event: { layer: "creak", x, y, z, seconds: note.seconds, loud: this.params.creak * from.gain } });
   }
 
   /**
@@ -4337,12 +4384,15 @@ class Engine {
     this.tapInto(open > AUDIBLE ? "open" : mountain > forest ? "mountain" : "forest");
     if (air > 0.0001 * AUDIBLE ** 2) this.openWind(kind, air, 0.002 * open ** 2, direction, dt);
     if (original > AUDIBLE) this.originalWind(kind, original, direction, dt);
-    if (creak > AUDIBLE) {
+    if (creak <= AUDIBLE) kind.greet = undefined;
+    else {
+      kind.greet ??= uniform(2, 5);
       this.tapInto("creak");
       this.creaks(kind, direction, dt);
       this.mixVoices(kind);
       kind.woods.play(kind.send, this.tail[0], this.tail[1], this.before, this.worn);
-    } else kind.voices.length = 0;
+    }
+    if (creak <= AUDIBLE) kind.voices.length = 0;
     // The wind speed at the lake for the picture, in m/s, from the average over the places that are heard. The lake lies in the
     // shelter of the trees: up to 4 m/s nothing reaches the water, a storm reaches it whole. Wind too quiet to hear leaves it alone.
     let speed = 0, heard = 0;

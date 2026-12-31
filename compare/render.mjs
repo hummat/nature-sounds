@@ -57,7 +57,7 @@ function hold(engine, sound) {
     };
   }
   if (sound === "creak") {
-    const wind = engine.kinds.wind, rest = () => { for (const tree of wind.creaks) tree.wait = Infinity; };
+    const wind = engine.kinds.wind, rest = () => { wind.greet = Infinity; for (const tree of wind.creaks) tree.wait = Infinity; };
     rest();
     return () => {
       engine.stroke(wind, wind.creaks[Math.floor(Math.random() * wind.creaks.length)], 0.5);

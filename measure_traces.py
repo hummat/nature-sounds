@@ -2,14 +2,15 @@
 # requires-python = "==3.12.*"
 # dependencies = ["numpy", "scipy", "pyworld", "setuptools<80"]
 # ///
-"""Learn what thunder and a roaring red deer stag are like from recordings, and write those numbers to model.json.
+"""Learn what thunder, a roaring red deer stag and creaking trees are like from recordings, and write those numbers to model.json.
 
     uv run measure_traces.py ~/.cache/nature-sounds
 
 Each strike and each roar is first traced: how much power each band of pitches holds over time, for a roar also its pitch
 and how much of it is noise, the way a vocoder takes a voice apart. Of the strikes what goes into the model are typical
 values, how widely they spread and how they change together, and the engine draws every strike from those. Of the roars the
-traced courses go into the model, and the engine blends every roar it makes from two of them.
+traced courses go into the model, and the engine blends every roar it makes from two of them. Of creaking wood it is
+the course of how fast it jumps and how loud it is, blended the same way.
 Recordings are under CC0 or CC BY.
 """
 
@@ -20,7 +21,7 @@ import sys
 import numpy as np
 import pyworld
 from scipy.ndimage import median_filter, uniform_filter1d
-from scipy.signal import find_peaks
+from scipy.signal import butter, find_peaks, sosfiltfilt
 
 from measure_calls import audio
 
@@ -370,6 +371,109 @@ def stag(folder: pathlib.Path) -> dict:
         )
     return {"roars": roars}
 
+# Creaks of trees: (recording, from, how long, in seconds), single ones picked by how far they stand out
+CREAKS: list[tuple[str, float, float]] = [
+    ("felix.blume/414115", 97.67, 1.37),
+    ("felix.blume/414115", 133.76, 1.33),
+    ("felix.blume/414115", 127.64, 0.34),
+    ("felix.blume/414115", 154.87, 0.73),
+    ("felix.blume/414115", 82.56, 0.62),
+    ("felix.blume/414115", 104.88, 0.45),
+    ("felix.blume/414115", 90.22, 0.46),
+    ("felix.blume/414115", 137.48, 0.57),
+    ("felix.blume/414115", 145.45, 1.83),
+    ("felix.blume/414115", 91.13, 0.4),
+    ("felix.blume/414115", 110.83, 0.48),
+    ("felix.blume/414115", 106.55, 0.29),
+    ("felix.blume/414115", 152.77, 0.61),
+    ("felix.blume/414115", 170.5, 0.39),
+    ("felix.blume/414115", 173.69, 1.82),
+    ("felix.blume/414115", 12.48, 0.53),
+    ("felix.blume/414115", 88.23, 0.61),
+    ("felix.blume/414115", 153.75, 0.35),
+    ("Sacha.Julien/726217", 49.09, 1.34),
+    ("Sacha.Julien/726217", 40.39, 1.31),
+    ("Sacha.Julien/726217", 46.74, 1.12),
+    ("Sacha.Julien/726217", 42.71, 0.66),
+    ("Sacha.Julien/726217", 37.05, 1.5),
+    ("Sacha.Julien/726217", 1.68, 0.84),
+    ("Sacha.Julien/726217", 12.75, 0.72),
+    ("Sacha.Julien/726217", 32.92, 1.88),
+    ("Sacha.Julien/726217", 44.55, 0.56),
+    ("Sacha.Julien/726217", 4.95, 1.32),
+    ("Sacha.Julien/726217", 18.42, 1.15),
+    ("Sacha.Julien/726217", 23.4, 0.5),
+    ("vhio/811076", 216.31, 1.89),
+    ("vhio/811076", 179.1, 1.14),
+    ("vhio/811076", 356.37, 0.71),
+    ("vhio/811076", 359.89, 1.22),
+    ("vhio/811076", 363.35, 0.39),
+    ("vhio/811076", 177.14, 0.38),
+    ("vhio/811076", 46.78, 0.66),
+    ("felix.blume/140047", 144.12, 0.33),
+    ("felix.blume/140047", 146.66, 0.54),
+    ("felix.blume/140047", 29.39, 0.39),
+    ("felix.blume/140047", 12.75, 0.71),
+    ("felix.blume/140047", 141.91, 0.53),
+    ("felix.blume/140047", 55.05, 0.48),
+    ("etienne.leplumey/553501", 58.95, 0.36),
+    ("etienne.leplumey/553501", 62.68, 0.32),
+    ("etienne.leplumey/553501", 56.93, 0.45),
+    ("etienne.leplumey/553501", 55.41, 0.36),
+    ("etienne.leplumey/553501", 53.48, 0.48),
+    ("TRP/574557", 4.77, 0.43),
+    ("TRP/574557", 51.26, 0.48),
+    ("TRP/574557", 41.67, 0.58),
+    ("TRP/574557", 56.15, 0.65),
+    ("TRP/574557", 43.32, 0.62),
+    ("TRP/574557", 20.84, 0.4),
+]
+CREAK_RATE, CREAK_STEP = 44100, 882  # 20 ms steps
+
+
+def creak(folder: pathlib.Path, source: str, at: float, seconds: float) -> dict:
+    """
+    The course of one creak: how many jumps of the sliding wood there are a second, and how loud it is, in steps of 20 ms.
+    A groan has a pitch, which is the rate; single clicks are counted one by one.
+    """
+    start = max(0.0, at - 2)
+    sound = audio(folder, source, (start, at + seconds + 2), CREAK_RATE).astype(float)
+    band = sosfiltfilt(butter(4, [150, 5000], "bandpass", fs=CREAK_RATE, output="sos"), sound)
+    a, b = int(max(0.0, at - 0.1 - start) * CREAK_RATE), int((at + seconds + 0.1 - start) * CREAK_RATE)
+    around = [np.sqrt(np.mean(band[i : i + CREAK_STEP] ** 2)) for i in range(0, len(band) - CREAK_STEP, CREAK_STEP)]
+    quiet = np.percentile(around, 10)
+    level = np.array([np.sqrt(np.mean(band[i : i + CREAK_STEP] ** 2)) for i in range(a, b - CREAK_STEP + 1, CREAK_STEP)])
+    on = np.flatnonzero(level > max(3 * quiet, 0.07 * level.max()))
+    first, last = on[0], on[-1] + 1
+    clicks_of = uniform_filter1d(np.abs(sosfiltfilt(butter(2, 600, "highpass", fs=CREAK_RATE, output="sos"), sound)), 66)
+    floor = np.percentile(clicks_of, 20)
+    peaks, _ = find_peaks(clicks_of[a:b], distance=int(0.004 * CREAK_RATE), prominence=max(4 * floor, 0.12 * clicks_of[a:b].max()), wlen=int(0.03 * CREAK_RATE))
+    clicks = peaks / CREAK_RATE
+    rate = np.zeros(len(level))
+    for i in range(len(level)):
+        mid = a + i * CREAK_STEP + CREAK_STEP // 2
+        window = band[mid - 1102 : mid + 1103] - band[mid - 1102 : mid + 1103].mean()
+        repeats = np.fft.irfft(np.abs(np.fft.rfft(window, 8192)) ** 2)[: len(window) // 2 + 200]
+        repeats /= (repeats[0] + 1e-20) * np.maximum(1 - np.arange(len(repeats)) / len(window), 0.3)
+        lags, _ = find_peaks(repeats[: CREAK_RATE // 60])
+        lags = lags[lags >= CREAK_RATE // 1000]
+        best = repeats[lags].max() if len(lags) else 0
+        t = (mid - a) / CREAK_RATE
+        if best > 0.55:  # a groan
+            rate[i] = CREAK_RATE / lags[repeats[lags] > 0.85 * best][0]
+        elif len(clicks) > 1:
+            k = min(max(np.searchsorted(clicks, t), 1), len(clicks) - 1)
+            gap = clicks[k] - clicks[k - 1]
+            if clicks[k - 1] - 0.1 < t < clicks[k] + 0.1 and gap < 0.25:
+                rate[i] = 1 / gap
+    rate, level = rate[first:last], level[first:last]
+    known = np.flatnonzero(rate)
+    rate = np.exp(np.interp(np.arange(len(rate)), known, np.log(rate[known])))
+    rate = np.exp(median_filter(np.log(np.clip(rate, 5, 800)), 5, mode="nearest"))
+    loud = np.maximum(20 * np.log10(level / level.max() + 1e-9), -30)
+    return {"rate": np.round(rate).astype(int).tolist(), "level": np.round(loud).astype(int).tolist()}
+
+
 def rounded(value: object) -> object:
     """Arrays as lists, numbers with two decimals."""
     if isinstance(value, dict):
@@ -385,6 +489,7 @@ if __name__ == "__main__":
     model = json.loads(goal.read_text())
     model["thunder"] = rounded(thunder(folder))
     model["stag"] = stag(folder)
+    model["creak"] = [creak(folder, *row) for row in CREAKS]
     model["calls"].pop("roar", None)
-    print({name: f"{len(json.dumps(model[name], separators=(',', ':'))) / 1000:.1f} KB" for name in ("thunder", "stag")})
+    print({name: f"{len(json.dumps(model[name], separators=(',', ':'))) / 1000:.1f} KB" for name in ("thunder", "stag", "creak")})
     goal.write_text(json.dumps(model, separators=(",", ":")))
