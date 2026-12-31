@@ -102,7 +102,7 @@ uv run compare/compare.py page thunder     # listen to recordings and the app si
 - What `score` and `prove` work out is kept in `~/.cache/nature-sounds`, so the next run is much faster. It is worked out again when the recordings, the engine, the settings or the measures change. Delete the folder to free the space.
 - `look <sound>` saves one picture with the spectrograms of the app and up to four recordings. It shows faults that the score misses.
 - `fit <sound>` looks for the settings that come closest to each recording.
-- `round <list.json>` asks which of two versions sounds better and saves the answers. It works on a phone too, with `--host 0.0.0.0`.
+- `round <list.json>` asks which of two versions is closer to the real one and which is nicer to keep on, over up to three examples each, and saves the answers. A clip that is mostly silence stops it. It works on a phone too, with `--host 0.0.0.0`.
 - `prove` tests the score itself: it recognises about three quarters of the recordings and rejects nearly all the noise that only has the same frequencies. The sounds marked UNSURE need more recordings or better measures, so trust your ears there.
 
 To add a recording, put its Freesound number, or its address and page for other sites, and its clean parts into `compare/recordings.json`. Rumble below a bird's voice is cut from its recordings (`LOWEST` in `compare/sounds.py`).

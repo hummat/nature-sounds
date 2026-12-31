@@ -42,27 +42,30 @@ svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
 .chips button { padding: 0 .75rem; }
 
 /* Quick round: the buttons sit at the bottom, under the thumb. */
-#quick { display: flex; flex-direction: column; gap: .75rem; max-width: 30rem; min-height: calc(100vh - 4.875rem); min-height: calc(100dvh - 4.875rem); margin: 0 auto; }
-#task, #done { display: flex; flex: 1; flex-direction: column; gap: .75rem; }
-#what { font-size: 1.75rem; line-height: 1.15; }
-#ask { font-size: 1.125rem; color: var(--quiet); }
+#quick { display: flex; flex-direction: column; gap: .5rem; max-width: 30rem; min-height: calc(100vh - 4.875rem); min-height: calc(100dvh - 4.875rem); margin: 0 auto; }
+#task, #done { display: flex; flex: 1; flex-direction: column; gap: .5rem; }
+#what { font-size: 1.5rem; line-height: 1.15; }
+#ask { font-size: 1.0625rem; line-height: 1.3; color: var(--quiet); }
 #pictures { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); flex: 1 1 0; min-height: 12rem; cursor: pointer; }
 #pictures img { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; visibility: hidden; }
 #pictures img.on { visibility: visible; }
-.hands { display: grid; gap: .625rem; margin-top: auto; }
+.hands { display: grid; gap: .5rem; margin-top: auto; }
 #line { position: relative; height: 1.25rem; cursor: pointer; }
 #line::before, #line i { content: ""; position: absolute; top: .5rem; height: 4px; border-radius: 2px; }
 #line::before { left: 0; right: 0; background: var(--line); }
 #line i { left: 0; width: 0; background: var(--main); }
 #real { justify-self: center; display: flex; align-items: center; gap: .5rem; font-size: .9375rem; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
-.pair button { display: flex; align-items: center; justify-content: center; gap: .75rem; height: 7rem; border-width: 2px; font-size: 2.75rem; }
-.pair svg { width: 1.75rem; height: 1.75rem; }
-.answers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .625rem; }
-.answers button { min-height: 4rem; padding: 0 .25rem; line-height: 1.2; }
+.pair button { display: flex; align-items: center; justify-content: center; gap: .75rem; height: 4.5rem; border-width: 2px; font-size: 2.25rem; }
+.pair svg { width: 1.5rem; height: 1.5rem; }
+.answers { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
+.answers button { min-height: 3rem; padding: 0 .25rem; font-size: .9375rem; line-height: 1.15; }
+#examples button { min-height: 44px; }
+.topic { margin-bottom: -.25rem; font-size: .9375rem; color: var(--quiet); }
 textarea { display: block; width: 100%; padding: .5rem .75rem; resize: vertical; }
-.actions { display: flex; justify-content: space-between; gap: .5rem; }
-.actions button { font-size: .9375rem; }
+.actions { display: flex; gap: .5rem; }
+.actions button { padding: 0 .75rem; font-size: .9375rem; }
+#next { flex: 1; }
 #done { align-items: center; justify-content: center; text-align: center; }
 
 /* Compare */
@@ -123,20 +126,22 @@ kbd { font: inherit; font-weight: 700; }
       <p id="ask"></p>
       <div id="pictures"></div>
       <div class="hands">
+        <div class="answers" id="examples" role="group" aria-label="Example"></div>
         <div id="line"><i></i></div>
         <button type="button" id="real"></button>
         <div class="pair"><button type="button" id="a"></button><button type="button" id="b"></button></div>
-        <div class="answers">
-          <button type="button" id="better-a">A is better</button>
-          <button type="button" id="better-same">No difference</button>
-          <button type="button" id="better-b">B is better</button>
-        </div>
-        <textarea id="note" rows="2" placeholder="Note, sent with your answer" aria-label="Note" hidden></textarea>
+        <p class="topic" id="chosenhead"></p>
+        <div class="answers" id="chosen" role="group" aria-labelledby="chosenhead"></div>
+        <p class="topic" id="keephead"></p>
+        <div class="answers" id="keep" role="group" aria-labelledby="keephead"></div>
+        <textarea id="note" rows="1" placeholder="Note, sent with your answer" aria-label="Note" hidden></textarea>
         <div class="actions">
           <button type="button" id="back">Back</button>
-          <button type="button" id="addnote" aria-controls="note">Add a note</button>
+          <button type="button" id="addnote" aria-controls="note">Note</button>
+          <button type="button" id="cant">I can't hear it</button>
+          <button type="button" id="next" class="primary">Next</button>
         </div>
-        <p class="keys"><kbd>Space</kbd> play or pause, <kbd>left</kbd> A, <kbd>right</kbd> B, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> answer, <kbd>Backspace</kbd> back.</p>
+        <p class="keys"><kbd>Space</kbd> play or pause, <kbd>left</kbd> A, <kbd>right</kbd> B, <kbd>up</kbd> <kbd>down</kbd> example, <kbd>1</kbd> to <kbd>4</kbd> answer, <kbd>Enter</kbd> next, <kbd>Backspace</kbd> back.</p>
       </div>
     </section>
     <section id="done" hidden>
@@ -219,15 +224,22 @@ function paint() {
 }
 
 // Quick round
-let step = 0, seen = null; // `seen` is the picture on screen: "a", "b" or "real"
-const answered = new Set(state.answered), mine = new Map(); // what was tapped since the page opened
+let step = 0, example = 0, seen = null; // `seen` is the picture on screen: "a", "b" or "real"
+const answered = new Set(state.answered), drafts = new Map(); // what was tapped since the page opened
 const SLOTS = ["a", "b", "real"];
-for (const q of questions) for (const slot of SLOTS) if (q[slot]) q[slot].sound = q.id;
+for (const q of questions) for (const clips of q.examples) for (const slot of SLOTS) if (clips[slot]) clips[slot].sound = q.id;
+// For each kind of question: the heading and the answers of the first choice, then of the second.
+const CHOICES = {
+  pair: { chosen: ["Closer to the real one", { a: "A", same: "No difference", b: "B", neither: "Neither" }], keep: ["Nicer to keep on", { a: "A", same: "No difference", b: "B" }] },
+  single: { chosen: ["Believable", { good: "Good", okay: "Okay", bad: "Not yet" }], keep: ["Nice to keep on", { yes: "Yes", no: "No" }] },
+};
+const draft = () => drafts.get(questions[step].id);
 function paintQuick(on, at) {
   const q = questions[step];
   if (!q) return;
+  const clips = q.examples[example];
   for (const slot of SLOTS) {
-    const current = q.image ? seen === slot : q[slot] !== null && q[slot] === now;
+    const current = q.image ? seen === slot : clips[slot] !== null && clips[slot] === now;
     $(slot).classList.toggle("playing", current && on);
     $(slot).ariaPressed = current;
   }
@@ -235,54 +247,82 @@ function paintQuick(on, at) {
   $("line").firstChild.style.width = now ? `${Math.min(100, at / now.seconds * 100)}%` : "0";
 }
 function look(slot) {
-  const q = questions[step];
-  if (!q?.[slot]) return;
+  const q = questions[step], clip = q?.examples[example][slot];
+  if (!clip) return;
   if (q.image) { seen = slot; paint(); }
-  else toggle(q[slot]);
+  else toggle(clip);
+}
+// The same side of another example, from its start.
+function pick(index) {
+  const clips = questions[step].examples;
+  const slot = SLOTS.find(s => clips[example][s] === now) ?? "a";
+  example = index;
+  choose(clips[example][slot], false);
+  if (!playing()) start();
+  mark();
+}
+// Shows what is chosen; the first choice is enough to go on.
+function mark() {
+  const d = draft();
+  [...$("examples").children].forEach((button, i) => { button.ariaPressed = i === example; });
+  for (const field of ["chosen", "keep"]) for (const button of $(field).children) button.ariaPressed = d[field] === button.value;
+  $("cant").ariaPressed = d.chosen === "cant";
+  $("next").disabled = !d.chosen;
+}
+function set(field, value) {
+  const d = draft();
+  d[field] = d[field] === value ? null : value;
+  mark();
 }
 function question(index, play) {
-  stop(); now = null; step = index;
+  stop(); now = null; step = index; example = 0;
   const q = questions[step];
   $("task").hidden = !q; $("done").hidden = !!q; $("count").hidden = !q;
   if (!q) return;
+  if (!drafts.has(q.id)) drafts.set(q.id, { chosen: null, keep: null, note: "" });
+  const { note } = draft(), first = q.examples[0], single = !first.b;
   $("count").textContent = `${step + 1} of ${questions.length}`;
   $("what").textContent = q.title;
   $("ask").textContent = q.ask;
-  const given = mine.get(q.id);
-  $("note").value = given?.note ?? ""; $("note").hidden = !given?.note; $("addnote").hidden = !!given?.note;
-  for (const slot of ["a", "same", "b"]) {
-    $(`better-${slot}`).ariaPressed = given?.slot === slot;
-    $(`better-${slot}`).textContent = (q.b ? { a: "A is better", same: "No difference", b: "B is better" } : { a: "Good", same: "Okay", b: "Not yet" })[slot];
+  $("note").value = note; $("note").hidden = !note; $("addnote").hidden = !!note;
+  for (const [field, [head, options]] of Object.entries(CHOICES[single ? "single" : "pair"])) {
+    $(`${field}head`).textContent = head;
+    $(field).replaceChildren(...Object.entries(options).map(([value, label]) => el("button", { type: "button", value, onclick: () => set(field, value) }, label)));
   }
+  $("keephead").hidden = $("keep").hidden = $("cant").hidden = q.image;
+  $("examples").hidden = q.examples.length < 2;
+  $("examples").replaceChildren(...q.examples.map((_, i) => el("button", { type: "button", onclick: () => pick(i) }, `Example ${i + 1}`)));
   $("back").disabled = !step;
+  $("next").textContent = step + 1 < questions.length ? "Next" : "Finish";
   $("line").hidden = q.image;
   $("pictures").hidden = !q.image;
-  const letter = slot => q.b ? slot.toUpperCase() : "Ours";
+  const letter = slot => single ? "Ours" : slot.toUpperCase();
   for (const slot of ["a", "b"]) $(slot).innerHTML = q.image ? letter(slot) : letter(slot) + ICON;
-  $("b").hidden = !q.b;
-  $("a").style.gridColumn = q.b ? "" : "1 / -1";
-  $("real").hidden = !q.real;
+  $("b").hidden = single;
+  $("a").style.gridColumn = single ? "1 / -1" : "";
+  $("real").hidden = !first.real;
   $("real").innerHTML = q.image ? "See a real one" : `${ICON}Hear a real one`;
   seen = q.image ? "a" : null;
-  $("pictures").replaceChildren(...q.image ? SLOTS.filter(s => q[s]).map(s => {
-    const picture = el("img", { src: `clips/${q[s].file}`, alt: s === "real" ? "A real one" : `Version ${s.toUpperCase()}` });
+  $("pictures").replaceChildren(...q.image ? SLOTS.filter(s => first[s]).map(s => {
+    const picture = el("img", { src: `clips/${first[s].file}`, alt: s === "real" ? "A real one" : `Version ${s.toUpperCase()}` });
     picture.dataset.slot = s;
     return picture;
   }) : []);
+  mark();
   if (!q.image) {
-    for (const slot of SLOTS) if (q[slot]) audio(q[slot]); // load all, so switching is quick
-    choose(q.a);
+    for (const clips of q.examples) for (const slot of SLOTS) if (clips[slot]) audio(clips[slot]); // load all, so switching is quick
+    choose(first.a);
     if (play) start(); // must happen inside the tap, or phones refuse
   }
   paint();
 }
 const unanswered = () => { const i = questions.findIndex(q => !answered.has(q.id)); return i < 0 ? questions.length : i; };
 let sent = Promise.resolve();
-function answer(slot) {
-  const q = questions[step], note = $("note").value.trim();
-  mine.set(q.id, { slot, note });
+function answer() {
+  const q = questions[step], { chosen, keep, note } = draft();
+  if (!chosen) return;
   answered.add(q.id);
-  const body = JSON.stringify({ id: q.id, picked: !q.b ? { a: "good", same: "okay", b: "bad" }[slot] : slot === "same" ? null : q[slot].file, note });
+  const body = JSON.stringify({ id: q.id, chosen, keep, note: note.trim() });
   sent = sent.then(() => fetch("answer", { method: "POST", body })).then(async reply => {
     if (!reply.ok) throw new Error(reply.statusText);
     $("summary").textContent = (await reply.json()).summary ?? "";
@@ -296,11 +336,13 @@ function answer(slot) {
   question(unanswered(), true);
 }
 for (const slot of SLOTS) $(slot).onclick = () => look(slot);
-for (const slot of ["a", "same", "b"]) $(`better-${slot}`).onclick = () => answer(slot);
+$("cant").onclick = () => set("chosen", "cant");
+$("next").onclick = answer;
 $("pictures").onclick = () => look(seen === "a" ? "b" : "a");
 $("line").onclick = event => { if (now) seek(event); };
 $("back").onclick = $("undo").onclick = () => question(step - 1, true);
 $("addnote").onclick = () => { $("note").hidden = false; $("addnote").hidden = true; $("note").focus(); };
+$("note").oninput = () => { draft().note = $("note").value; };
 $("summary").textContent = state.summary ?? "";
 
 // Compare
@@ -370,11 +412,13 @@ addEventListener("keydown", event => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.target.matches("textarea")) return;
   const key = event.key;
   if (view === "quick") {
-    const q = questions[step], slot = { 1: "a", 2: "same", 3: "b" }[key];
+    const q = questions[step];
     if (key === "Backspace" && step) question(step - 1, true);
     else if (!q) return;
-    else if (slot) { if (!event.repeat) answer(slot); }
-    else if (key === "ArrowLeft" || key === "ArrowRight") { const side = key === "ArrowLeft" ? "a" : "b"; if (q.image || now !== q[side] || !playing()) look(side); }
+    else if (key >= "1" && key <= "4") { if (!event.repeat) $("chosen").children[key - 1]?.click(); }
+    else if (key === "Enter" && !event.target.matches("button")) { if (!event.repeat) answer(); }
+    else if (key === "ArrowUp" || key === "ArrowDown") pick(Math.min(q.examples.length - 1, Math.max(0, example + (key === "ArrowUp" ? -1 : 1))));
+    else if (key === "ArrowLeft" || key === "ArrowRight") { const side = key === "ArrowLeft" ? "a" : "b"; if (q.image || now !== q.examples[example][side] || !playing()) look(side); }
     else if (key === " ") { if (!event.repeat) q.image ? look(seen === "a" ? "b" : "a") : toggle(); }
     else return;
   } else {

@@ -8,13 +8,18 @@ uv run compare/compare.py score [sound ...]    how close each sound is; 1.0 is a
 uv run compare/compare.py fit <sound ...>      how close the engine can get to every single recording, and with which settings
 uv run compare/compare.py page [sound ...]     local page: recordings next to the engine
 uv run compare/compare.py look <sound ...>     one picture per sound: spectrograms of the engine (3 seeds) above up to 4 recordings
-uv run compare/compare.py round <list.json>    quick round: which of two versions sounds better? Votes go to compare/votes.jsonl
+uv run compare/compare.py round <list.json>    quick round: which of two versions is closer to the real one? Answers go to compare/votes.jsonl
 uv run compare/compare.py prove                test the score itself with recordings, fakes and older versions of the thunder
 
 --old <commit> uses the engine of that commit. --host 0.0.0.0 opens a page to the local network, for listening on a phone.
-A list for `round` holds {"id", "title", "ask", "sound", "old": {"commit", "settings", "seed"}, "new": {...}}, or "old" and
-"new" with an "image" instead. Without "old", the new one gets a rating. "seconds" plays that much of a sound with its
-pauses instead of one call. Every round needs new ids.
+A list for `round` holds questions:
+  {"id", "title", "ask", "sound", "seconds": 12, "examples": [{"new": {...}, "old": {...}, "real": {"id": 868957, "part": 1}}, ...]}
+"new" and "old" hold {"commit" or "engine" (a folder), "seed", "settings"}; without both, the engine here. Up to three
+examples per question; with one, "new", "old" and "real" may stand in the question itself. "real" may be just the
+recording's id (default: the first one) and "part" counts from 0. Without "old", the new one is rated on its own.
+"seconds" plays that much of a sound with its pauses instead of one call. A clip with a pause over 3 s, or silent for
+over 40 % of its length, stops the round unless the question says "pauses": true. Instead of examples, "old" and "new"
+can each hold an "image". Every round needs new ids.
 """
 
 import argparse
@@ -43,21 +48,25 @@ ROOT = Path(__file__).resolve().parent.parent
 FORK = multiprocessing.get_context("fork")  # the processes share what is loaded before they start
 SETTINGS = json.loads(Path(__file__).with_name("settings.json").read_text())
 SEEDS = range(1, 9)
+ENGINE_FILES = ("engine.js", "model.json", "heads.json")
+LONGEST = 10  # seconds, a quick round cuts clips to this unless the question sets "seconds"
+PAUSE, SILENT = 3.0, 0.4  # a quick round stops on a longer pause or a bigger share of silence
+QUIET = 30.0  # dB under the loud parts of a clip, below which it counts as silent
 THUNDERS = {"b804415": "first, shaped noise", "4f90460": "second, shaped noise", "1eb6255": "third, after real peals", "6859d12": "shock waves"}
+
+
+def git(*command: str) -> bytes:
+    return subprocess.run(["git", *command], cwd=ROOT, capture_output=True, check=True).stdout
 
 
 def version(commit: str | None) -> Path | None:
     """Folder with the engine of an older commit."""
     if not commit:
         return None
-
-    def git(*command: str) -> bytes:
-        return subprocess.run(["git", *command], cwd=ROOT, capture_output=True, check=True).stdout
-
     # by hash, because names like HEAD move on
     folder = CACHE / "engines" / git("rev-parse", "--verify", f"{commit}^{{commit}}").decode().strip()
     files = git("ls-tree", "--name-only", folder.name).decode().split()
-    for name in ("engine.js", "model.json", "heads.json"):
+    for name in ENGINE_FILES:
         if name in files and not (folder / name).exists():
             keep(folder / name, methodcaller("write", git("show", f"{folder.name}:{name}")))
     return folder
@@ -95,7 +104,7 @@ def judge_of(sound: str) -> Judge:
 def fingerprint(engine: Path | None) -> bytes:
     """Of everything a render is made with."""
     folder = engine or ROOT
-    files = (folder / "engine.js", folder / "model.json", folder / "heads.json", Path(__file__).with_name("render.mjs"), Path(__file__).with_name("engine.py"))
+    files = (*(folder / name for name in ENGINE_FILES), Path(__file__).with_name("render.mjs"), Path(__file__).with_name("engine.py"))
     return b"".join(blake2b(path.read_bytes()).digest() for path in files if path.exists())
 
 
@@ -216,27 +225,95 @@ def page(sounds: list[str], old: str | None, host: str) -> None:
     serve(entries, host=host)
 
 
+def engine_of(side: dict) -> tuple[Path, dict]:
+    """The folder a side of a question is rendered from, and what the answer keeps to render it again."""
+    if commit := side.get("commit"):
+        folder = version(commit)
+        assert folder  # a commit has a folder
+        return folder, {"commit": folder.name}
+    given = Path(side.get("engine", ROOT)).resolve()
+    files = {name: (given / name).read_bytes() for name in ENGINE_FILES if (given / name).exists()}
+    if "engine.js" not in files:
+        raise SystemExit(f"No engine.js in {given}")
+    if given == ROOT and not git("status", "--porcelain", "--", *ENGINE_FILES):
+        return ROOT, {"commit": git("rev-parse", "HEAD").decode().strip()}
+    # a folder changes while it is worked on, so it is rendered from a copy that stays
+    folder = CACHE / "engines" / blake2b(repr(files).encode(), digest_size=16).hexdigest()
+    for name, data in files.items():
+        if not (folder / name).exists():
+            keep(folder / name, methodcaller("write", data))
+    return folder, {"engine": str(given), "copy": str(folder)}
+
+
+def rendered(sound: str, side: dict, seconds: float | None) -> dict:
+    """Our clip for one side, its score and how it was made."""
+    folder, made = engine_of(side)
+    renderer, seed = renderer_of(folder), side.get("seed", 1)
+    settings = SETTINGS[sound]["fixed"] | side.get("settings", {})
+    # the score knows single calls only, and compares the sound for loudspeakers with the recordings
+    score = None if seconds else judge_of(sound).score(renderer.render(sound, settings, seed=seed))["all"]
+    settings |= {"ears": 1}  # people listen with headphones
+    clip = renderer.render(sound, settings, seconds=seconds or 12, seed=seed, whole=bool(seconds))
+    return {"clip": clip[: round((seconds or LONGEST) * RATE)], "score": score, "made": made | {"seed": seed, "settings": settings, "seconds": seconds}}
+
+
+def reference(sound: str, wanted: int | dict | None, seconds: float | None) -> dict:
+    """The part of a real recording a question plays next to ours."""
+    wanted = wanted if isinstance(wanted, dict) else {"id": wanted}
+    recording = next((r for r in recordings(sound) if wanted.get("id") in (None, r.id)), None)
+    if not recording:
+        raise SystemExit(f"recordings.json has no recording {wanted['id']} of {sound}")
+    part = wanted.get("part", 0)
+    return {"clip": clips(recording)[part][: round((seconds or LONGEST) * RATE)], "made": {"id": recording.id, "part": part}}
+
+
+def quick(question: dict) -> dict:
+    """A question of the list with its clips."""
+    shown = {key: question[key] for key in ("id", "title", "ask")} | {"sound": question.get("sound")}
+    if "image" in question.get("new", {}):
+        old, new = ({"image": side["image"], "made": side} if side else None for side in (question.get("old"), question["new"]))
+        return shown | {"examples": [{"old": old, "new": new, "real": None}]}
+    sound, seconds = question["sound"], question.get("seconds")
+    examples = question.get("examples") or [question]
+    if len(examples) > 3 or len({"old" in example for example in examples}) > 1:
+        raise SystemExit(f"{question['id']}: give up to three examples, with an old version in every one or in none")
+    return shown | {"examples": [
+        {
+            "old": rendered(sound, example["old"], seconds) if "old" in example else None,
+            "new": rendered(sound, example["new"], seconds),
+            "real": reference(sound, example.get("real"), seconds),
+        }
+        for example in examples
+    ]}
+
+
+def silence(clip: np.ndarray) -> tuple[float, float]:
+    """The longest pause of a clip in seconds and the share of it that is silent."""
+    frame = RATE // 20
+    power = np.square(clip[: len(clip) // frame * frame]).reshape(-1, frame, 2).mean(axis=(1, 2))
+    quiet = power <= np.percentile(power, 95) * 10 ** (-QUIET / 10)
+    edges = np.diff(quiet.astype(np.int8), prepend=0, append=0)
+    pauses = np.flatnonzero(edges == -1) - np.flatnonzero(edges == 1)
+    return float(pauses.max(initial=0) * frame / RATE), float(quiet.mean())
+
+
 def ask(path: Path, host: str) -> None:
-    questions = []
-    for question in json.loads(path.read_text()):
-        if "image" in question["new"]:
-            questions.append(question | {"a": question["old"], "b": question["new"], "real": None})
-            continue
-        sound, found, seconds = question["sound"], real(question["sound"]), question.get("seconds")
-        judge, items = Judge(sound, found), []
-        for side in filter(None, (question.get("old"), question["new"])):
-            seed, engine, settings = side.get("seed", 1), version(side.get("commit")), side.get("settings")
-            if seconds:
-                with Renderer(engine) as renderer:
-                    clip = renderer.render(sound, SETTINGS[sound]["fixed"] | (settings or {}) | {"ears": 1}, seconds=seconds, seed=seed, whole=True)
-                items.append({"clip": clip, "score": None})  # the score knows single calls only
-            else:
-                # people listen with headphones, while the score compares the sound for loudspeakers with the recordings
-                [(_, scores)] = ours(sound, judge, engine, settings, range(seed, seed + 1))
-                [(clip, _)] = ours(sound, judge, engine, (settings or {}) | {"ears": 1}, range(seed, seed + 1))
-                items.append({"clip": clip, "score": scores["all"]})
-        number = question.get("real", next(iter(found)))
-        questions.append({key: question[key] for key in ("id", "title", "ask")} | {"seconds": seconds, "a": items[0], "b": items[1] if len(items) > 1 else None, "real": {"clip": found[number][0]}})
+    listed = json.loads(path.read_text())
+    questions = [quick(question) for question in listed]
+    faults = []
+    for question, wanted in zip(questions, listed):
+        lengths = []
+        for number, example in enumerate(question["examples"], 1):
+            heard = {name: item["clip"] for name, item in example.items() if item and "clip" in item}
+            lengths.append(", ".join(f"{name} {len(clip) / RATE:.1f} s" for name, clip in heard.items()))
+            for name, clip in heard.items():
+                pause, share = silence(clip)
+                if not wanted.get("pauses") and (pause > PAUSE or share > SILENT):
+                    faults.append(f"  {question['id']}, example {number}, {name}: longest pause {pause:.1f} s, silent for {share:.0%}")
+        if any(lengths):
+            print(f"{question['id']}: " + "; ".join(lengths), flush=True)
+    if faults:
+        raise SystemExit("\n".join(['Too much silence. Choose another seed or part, or say "pauses": true:', *faults]))
     serve([], questions, host=host)
     print("The score agreed in", agreement(), "decided votes.")
 
