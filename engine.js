@@ -5316,7 +5316,7 @@ class Engine {
         if (mm > 1.5 && (kind.thud -= this.dt) <= 0) {
           kind.thud = uniform(0.3, 1.7) / thuds;
           const from = { pan: 0, width: 0.95, ...where(layer) };
-          this.scatter(kind.thuds[Math.random() < bright ? 1 : 0], 1.0001 / this.dt, (1.7 * gain) / Math.sqrt(this.dt), from, 0.45);
+          this.scatter(kind.thuds[Math.random() < bright ? 1 : 0], 1.0001 / this.dt, (1.5 * gain) / Math.sqrt(this.dt), from, 0.35);
         }
       }
     }
