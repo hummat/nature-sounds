@@ -648,7 +648,6 @@ const LOUDNESS = [[0, -34], [0.05, -28], [0.25, -24], [0.5, -19.5], [0.75, -13.5
 /** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, blur into the splashing. */
 const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
 const SPLASH = 0.01; // how loud the splashing between the bubbles is
-const MURMUR = 9e-7; // the power of the flame's flutter, set by hand: any louder and it is heard as wind
 const CRACK = 0.45; // the peak of a crackle that only a hundredth are louder than, at full level, set by hand
 /** Where the water of the brook gurgles: pan and metres away. */
 const BROOK = [[-0.75, 9], [-0.3, 4.5], [0.2, 4], [0.7, 7]];
@@ -2670,8 +2669,7 @@ class Engine {
   setupFire() {
     this.kinds.fire = {
       tint: [], tone: new Float64Array(BANDS), place: spot(...HEARTH),
-      flicker: [new Smooth(2.5, this.dt), new Smooth(0.2, this.dt)],
-      activity: new Smooth(8, this.dt), queue: [], wait: uniform(0.2, 1), popWait: uniform(8, 25), settle: uniform(30, 90), flare: 0,
+      activity: new Smooth(8, this.dt), queue: [], wait: uniform(0.2, 1), popWait: uniform(8, 25), settle: uniform(30, 90),
       shape: undefined, shaped: 0,
     };
   }
@@ -2679,19 +2677,14 @@ class Engine {
   /**
    * A campfire 2.5 m away. What one hears is the wood: separate crackles, most of them quiet and a few far louder, alone and
    * in bunches, now and then a dull pop and, rarely, a log that settles. There are about 4 a second with the slider in the
-   * middle, more or less from one stretch to the next, as in recordings (1 to 8 a second). Under them the draught only
-   * flutters below about 100 Hz, swelling and nearly gone again: a steady murmur sounds like wind. The pops, the settling
-   * log and what follows it are set by hand: no recording has them clearly enough to measure.
+   * middle, more or less from one stretch to the next, as in recordings (1 to 8 a second). The flame itself is left out:
+   * recordings don't show it apart from the wind, and made noise for it is heard as wind. The pops, the settling log and
+   * what follows it are set by hand: no recording has them clearly enough to measure.
    */
   fire(kind) {
     const level = this.volume.campfire, dt = this.dt, { place } = kind;
-    const [swell, flutter] = kind.flicker.map((s) => s.next());
     this.tapInto("campfire");
-    kind.flare *= Math.exp(-dt / 2);
-    const draught = clamp(0.65 + 0.4 * swell + 0.25 * flutter + kind.flare, 0.1, 2);
     const from = this.seen(place), { x, y, z } = place;
-    const low = Math.log(45), top = Math.log(110);
-    this.paint((x) => between(x, low, top, 1.5), MURMUR * (level * draught) ** 2, from);
     const more = clamp(2 * this.params.campfire, 0.4, 2); // a bigger fire snaps more often
     const lively = more * Math.exp(0.45 * kind.activity.next()), hearth = { pan: from.pan, width: 0.08, az: Math.atan2(x, y), el: Math.atan2(z - HEAD, Math.hypot(x, y)) };
     const later = (at, name, db, pitch, stretch) => kind.queue.push({ at, name, db, pitch, stretch });
@@ -2729,7 +2722,7 @@ class Engine {
       this.calls.push({ layer: "campfire", x, y, z, seconds: 0.4, loud: this.params.campfire * from.gain });
     }
     if ((kind.settle -= dt) <= 0) {
-      // a log gives way: it drops with a few dull knocks, the embers crunch and the draught leaps up
+      // a log gives way: it drops with a few dull knocks and the embers crunch
       kind.settle = logUniform([60, 240]);
       let at = 0;
       for (let n = 0; n < 3; n++) {
@@ -2737,7 +2730,6 @@ class Engine {
         at += uniform(0.08, 0.25);
       }
       for (let n = 0; n < 24; n++) later(0.05 - Math.log(1 - Math.random()) * 0.45, Math.random() < 0.6 ? "crunch" : any(), strength() - 4);
-      kind.flare = 0.7;
       this.calls.push({ layer: "campfire", x, y, z, seconds: 1.5, loud: this.params.campfire * from.gain });
     }
     // every one that is due in this block, made now and heard once
