@@ -56,6 +56,14 @@ function hold(engine, sound) {
       return { done: () => !storm.strikes.length, settle() {} };
     };
   }
+  if (sound === "creak") {
+    const wind = engine.kinds.wind, rest = () => { for (const tree of wind.creaks) tree.wait = Infinity; };
+    rest();
+    return () => {
+      engine.stroke(wind, wind.creaks[Math.floor(Math.random() * wind.creaks.length)], 0.5);
+      return { done: () => !wind.voices.length, settle: rest };
+    };
+  }
   const kind = engine.kinds.animals, all = Object.values(ANIMALS).flatMap((name) => kind[name] ?? []);
   const rest = () => { for (const animal of all) Object.assign(animal, { wait: Infinity, singing: Infinity }); };
   rest();

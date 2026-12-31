@@ -20,6 +20,8 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
+**Creaking trees** are two trunks or boughs that sway at their own pace and rub on each other. The wood sticks, then gives way in small jumps, one for each bit of way: slow ones are heard as single clicks, fast ones join into a groan at one of the wood's own pitches. It happens more in stronger wind, hardly at all in a calm, and never where the sway turns around. The high squeaks of some recordings are left out.
+
 **The brook** gurgles because water traps air behind the stones. The bubbles ring, and bigger ones ring lower. Several places along the stream each gurgle in their own way.
 
 **The campfire** is mostly the wood: dry snaps in bunches, most of them faint and a few much louder, some with a short woody ring. Now and then something pops or a log settles. Under it all the flame only murmurs.
@@ -139,6 +141,7 @@ The app wears one of the heads in `heads.json` (`EAR` in `engine.js` chooses it)
 The physics behind the sounds:
 
 - **Wind:** gusts after [Kaimal and others (1972)](https://doi.org/10.1002/qj.49709841707), wind noise at the ears loosely after [van den Berg (2006)](https://pure.rug.nl/ws/portalfiles/portal/14548137/17_thesis.pdf) (his law was measured on screened microphones, and the recordings and score fit a simpler one better), tones of gaps after Rossiter's formula ([Rowley and Williams 2006](https://doi.org/10.1146/annurev.fluid.38.050304.092057)) with the constants of [Tracy and Plentovich (1997)](https://ntrs.nasa.gov/citations/19980008833), trees after [Bolin (2009)](https://doi.org/10.3813/AAA.918189)
+- **Creaking trees:** how fast trees sway and how fast the swaying dies after [Milne (1991)](https://doi.org/10.1093/treephys/9.3.383), [Gardiner (1989)](https://cdn.forestresearch.gov.uk/1989/03/fcop024.pdf) and [Jonsson and others (2007)](https://doi.org/10.1007/s00468-007-0147-x), friction that rings a body at its own pitches after [Avanzini, Serafin and Rocchesso (2005)](https://doi.org/10.1109/TSA.2005.852984)
 - **Waves:** their heights after [Longuet-Higgins (1952), On the statistical distribution of the heights of sea waves](https://elischolar.library.yale.edu/journal_of_marine_research/774/), their booms after [Loewen and Melville (1994)](https://doi.org/10.1121/1.408573) and Dallas and Tollefsen (2015, Canadian Acoustics)
 - **Brook:** bubbles after [van den Doel (2005)](http://persianney.com/kvdoelcsubc/publications/tap05.pdf), but gliding as little as in recordings
 - **Campfire:** a low roar of the flame with crackles on top, an idea from [Chadwick and James (2011)](https://www.cs.cornell.edu/projects/Sound/fire/)
@@ -173,7 +176,7 @@ The physics behind the sounds:
 - **Skylark:** a song flight of several minutes without a break after [Briefer and others (2008)](https://doi.org/10.1242/jeb.013359)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-There are 369 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
+There are 376 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>
@@ -206,6 +209,7 @@ There are 369 recordings, from [Freesound](https://freesound.org) and, for some 
 - **Grey seals:** [740052](https://freesound.org/people/naturenotesuk/sounds/740052/) by naturenotesuk, [862151](https://freesound.org/people/Sandy-Ogilvie/sounds/862151/) by Sandy-Ogilvie, [495933](https://freesound.org/people/schaarsen/sounds/495933/) by schaarsen
 - **Brook:** [620566](https://freesound.org/people/nlux/sounds/620566/) by nlux, [488324](https://freesound.org/people/Irolan/sounds/488324/) by Irolan, [559955](https://freesound.org/people/Cinetony/sounds/559955/) by Cinetony, [833140](https://freesound.org/people/gregwht/sounds/833140/) by gregwht, [826598](https://freesound.org/people/pepasystem/sounds/826598/) by pepasystem, [697496](https://freesound.org/people/Geoff-Bremner-Audio/sounds/697496/) by Geoff-Bremner-Audio, [184191](https://freesound.org/people/thorvandahl/sounds/184191/) by thorvandahl, [833315](https://freesound.org/people/George_Papargyris/sounds/833315/) by George_Papargyris
 - **Campfire:** [681366](https://freesound.org/people/SKrafft/sounds/681366/) by SKrafft, [695769](https://freesound.org/people/RyanKingArt/sounds/695769/) by RyanKingArt, [40699](https://freesound.org/people/Spandau/sounds/40699/) by Spandau, [790754](https://freesound.org/people/JWS24/sounds/790754/) by JWS24, [721816](https://freesound.org/people/ghosting11/sounds/721816/) by ghosting11, [714776](https://freesound.org/people/KVV_Audio/sounds/714776/) by KVV_Audio, [548142](https://freesound.org/people/europa143/sounds/548142/) by europa143
+- **Creaking trees:** [414115](https://freesound.org/people/felix.blume/sounds/414115/) and [140047](https://freesound.org/people/felix.blume/sounds/140047/) by felix.blume, [553501](https://freesound.org/people/etienne.leplumey/sounds/553501/) by etienne.leplumey, [574557](https://freesound.org/people/TRP/sounds/574557/) by TRP, [726217](https://freesound.org/people/Sacha.Julien/sounds/726217/) by Sacha.Julien, [786358](https://freesound.org/people/RandomRecord19/sounds/786358/) by RandomRecord19, [811076](https://freesound.org/people/vhio/sounds/811076/) by vhio
 
 From iNaturalist:
 

@@ -819,7 +819,7 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: 0.4, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
@@ -827,7 +827,7 @@ const BALANCE = {
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1, seals: 3.8,
-  brook: 2.8, campfire: 13.5,
+  brook: 2.8, campfire: 13.5, creak: 8,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -1484,6 +1484,83 @@ class Bee {
   }
 }
 
+/**
+ * How far two swaying trees must have moved apart since they last slid before the contact gives way, as a share of how far
+ * a steady wind of 8 m/s bends them. Set by hand, so that wood creaks now and then in a moderate wind and hardly in a calm.
+ */
+const BREAKAWAY = 1;
+
+/**
+ * A pair of trees that creak, at `place`: each sways at its own pace, and the wood at the contact rings at its own pitches.
+ * The recordings ring between 250 Hz and 3 kHz; the high ones squeak, so these stay lower.
+ */
+function creaker(place) {
+  const hz = uniform(0.22, 0.4), sway = [hz, hz * uniform(1.15, 1.5)].map((f) => ({ hz: f, turn: 2 * Math.PI * f, damping: uniform(0.047, 0.088), x: 1, w: 0 }));
+  const low = logUniform([220, 560]);
+  // [Hz, share, seconds to fade to 1/e]
+  const modes = [[low, 1, uniform(0.009, 0.02)], [low * uniform(1.7, 2.4), 0.7, uniform(0.006, 0.012)], [low * uniform(3, 4.2), 0.3, uniform(0.003, 0.007)]];
+  return { ...place, sway, modes, held: 0, wait: uniform(0, 3) };
+}
+
+/** One slide of wood over wood: a row of small jumps, each of which rings the wood (`modes`). */
+class Creak {
+  constructor(modes, seconds, peak, loud) {
+    const tune = uniform(0.95, 1.05);
+    Object.assign(this, { wait: 0, seconds, peak, loud, age: 0, phase: 0, next: Math.random(), jolt: 0, ring: 0, low: 0, wander: 0 });
+    // a groan is held at the wood's own pitch, or an octave or two under it, whichever is nearest
+    this.lock = peak > 50 ? modes[0][0] * tune / Math.max(1, Math.round((modes[0][0] * tune) / peak)) : 0;
+    this.modes = modes.map(([hz, share, fade]) => ({ hz: hz * tune, share, fade, y1: 0, y2: 0 }));
+  }
+
+  play(block, rate) {
+    const { modes, seconds, peak, lock } = this, dt = block.length / rate;
+    const part = this.age / seconds;
+    let jumps = 0, height = 0;
+    if (part < 1) {
+      this.wander = 0.9 * this.wander + 0.44 * gauss();
+      const push = Math.sin(Math.PI * (0.04 + 0.92 * part));
+      jumps = peak * push ** 1.5 * Math.exp(0.15 * this.wander);
+      if (lock && Math.abs(jumps / lock - 1) < 0.35) jumps = lock * (1 + 0.004 * gauss());
+      // many small jumps carry each less than a few big ones
+      height = this.loud * Math.sqrt(push) * Math.sqrt(40 / Math.max(40, jumps));
+    }
+    const rows = modes.map((m) => {
+      const r = Math.exp(-1 / (m.fade * rate)), w = (2 * Math.PI * m.hz) / rate;
+      return [2 * r * Math.cos(w), r * r, m.share * Math.sin(w)];
+    });
+    // the contact is soft: hardly anything above 2 kHz gets into the wood
+    const even = lock > 0, step = jumps / rate, dull = Math.exp(-1 / (0.0004 * rate)), soft = 1 - Math.exp((-2 * Math.PI * 2000) / rate);
+    let { phase, next, jolt, ring, low } = this;
+    for (let i = 0; i < block.length; i++) {
+      let x = 0;
+      phase += step;
+      if (phase >= next) {
+        const a = height * Math.exp((even ? 0.08 : 0.4) * gauss());
+        x = a;
+        jolt = 0.3 * a;
+        phase = 0;
+        next = Math.max(0.3, 1 + (even ? 0.015 : 0.3) * gauss());
+      }
+      x += jolt * (Math.random() - 0.5);
+      jolt *= dull;
+      low += soft * (x - low);
+      let out = 0;
+      for (let n = 0; n < 3; n++) {
+        const m = modes[n], [c1, c2, gain] = rows[n];
+        const y = c1 * m.y1 - c2 * m.y2 + gain * low;
+        m.y2 = m.y1;
+        m.y1 = y;
+        out += y;
+      }
+      block[i] = 0.1 * out;
+      ring = Math.max(ring * 0.999, Math.abs(out));
+    }
+    Object.assign(this, { phase, next, jolt, ring, low });
+    this.age += dt;
+    return this.age < seconds || ring > 1e-4 * this.loud;
+  }
+}
+
 const RINGING = new Float32Array(HOP); // room for all Knocks to work in
 /**
  * Knocks that ring at the pitches `modes` ([Hz, loudness, seconds]); `strikes` holds the time and loudness of each, and
@@ -2073,6 +2150,9 @@ class Engine {
     wind.gaps = share([[-0.9, 25, 4, 0.032], [-0.5, 45, 12, 0.024], [0.1, 18, 2, 0.045], [0.5, 60, 20, 0.018], [0.9, 35, 8, 0.015]].map(([pan, far, z, width]) =>
       place(spot(pan, far, z), { width, jump: uniform(7, 11), mode: 1, narrow: uniform(0.09, 0.14), turn: new Smooth(5, this.dt) })));
     wind.trees = share([[-0.95, 12, 1], [-0.55, 25, 0.7], [-0.15, 30, 1.2], [0.25, 15, 0.8], [0.6, 10, 1.1], [0.95, 20, 0.75]].map(([pan, far, size]) => place(spot(pan, far, 7 * size), { size })));
+    // pairs of trunks and boughs that lean on each other: [pan, metres away, metres up]
+    wind.creaks = [[-0.8, 14, 4], [-0.3, 30, 6], [0.15, 10, 3], [0.55, 22, 5], [0.9, 34, 4]].map(([pan, far, z]) => creaker(place(spot(pan, far, z))));
+    Object.assign(wind, { voices: [], block: new Float32Array(HOP), send: new Float32Array(HOP), woods: new Woods(this.rate) });
     waves.tide = new Tide(...slow);
     waves.far = source(waves, spot(0, SEA), -6, -23, showers, waves.quick);
     waves.wait = 0;
@@ -3068,9 +3148,14 @@ class Engine {
         whale.dive = uniform(480, 900);
       }
     }
+    this.sing(kind);
+  }
+
+  /** Add what the voices of `kind` sound now, from their places, and what their surroundings throw back. */
+  sing(kind) {
     const [left, right] = this.tail, { block } = kind;
     kind.send.fill(0);
-    kind.over.fill(0);
+    kind.over?.fill(0);
     const { worn, before } = this, turning = worn || before;
     kind.voices = kind.voices.filter((v) => {
       if (v.note.wait > this.dt) { v.note.wait -= this.dt; return true; }
@@ -3113,7 +3198,7 @@ class Engine {
       return alive;
     });
     kind.woods.play(kind.send, left, right, before, worn);
-    kind.lake.play(kind.over, left, right, before, worn);
+    kind.lake?.play(kind.over, left, right, before, worn);
   }
 
   /**
@@ -3447,6 +3532,41 @@ class Engine {
   }
 
   /**
+   * Wood that rubs on wood in the wind. Two trees, or a trunk and the bough against it, sway at their own pace: damped
+   * swings (damping 0.047 to 0.088 of critical for crowns that knock together, Gardiner 1989; 0.14 to 0.5 Hz for spruce and
+   * pine of 14 to 34 m, Milne 1991, Jonsson et al. 2007) pushed by the drag of the wind, which grows with its square.
+   * Friction holds the two until their swaying apart has loaded the contact enough; then it slides in small jumps, one for
+   * each bit of way, so they come faster the faster the wood moves, and not at all where the sway turns around.
+   */
+  creaks(kind, direction, dt) {
+    for (const tree of kind.creaks) {
+      const force = (this.speed(kind, tree, direction, dt, CROWNS, 10) / 8) ** 2;
+      for (const s of tree.sway) {
+        s.w += (s.turn * s.turn * (force - s.x) - 2 * s.damping * s.turn * s.w) * this.dt;
+        s.x += s.w * this.dt;
+      }
+      const [a, b] = tree.sway, apart = a.x - b.x;
+      if ((tree.wait -= this.dt) > 0) tree.held = apart;
+      else if (Math.abs(apart - tree.held) > BREAKAWAY) this.stroke(kind, tree, Math.abs(a.w - b.w));
+    }
+  }
+
+  /**
+   * One creak: the contact of `tree` slides for a while, at first and at last slowly. `speed` is how fast the two move
+   * apart. How long it slides and how fast the jumps come is after the recordings: clicks one by one at 8 to 35 a second,
+   * or so many that they join to a groan, which the wood holds at one of its own pitches as a bowed string does (mode
+   * locking, Avanzini et al. 2005).
+   */
+  stroke(kind, tree, speed) {
+    const effort = clamp(speed / 0.5, 0.5, 1.6), seconds = Math.min(logUniform([0.2, 1.4]), 0.45 / tree.sway[0].hz);
+    const groan = Math.random() < 0.4, peak = (groan ? logUniform([70, 230]) : logUniform([9, 35])) * Math.sqrt(effort);
+    const from = this.seen(tree), note = new Creak(tree.modes, seconds, peak, effort * logUniform([0.6, 1.4]) * from.gain * (500 / 1500) ** (this.params.brightness / 2));
+    tree.wait = seconds + 0.15; // and it sticks again
+    const { x, y, z } = this.at(tree);
+    kind.voices.push({ layer: "creak", pan: from.pan, turn: from.turn, wet: 0.3 * from.echo, send: kind.send, place: tree, moving: false, note, event: { layer: "creak", x, y, z, seconds, loud: this.params.creak * from.gain } });
+  }
+
+  /**
    * Many trees. Needles, twigs and branches shed vortices at 0.2 v / d; with diameters from 1 mm to 2 cm no single tone stands
    * out, and their power grows with about v ** 4 in all, as measured on trees (Fégeant; Bolin 2009).
    */
@@ -3537,7 +3657,7 @@ class Engine {
   }
 
   wind(kind, dt) {
-    const { original, open, mountain, forest } = this.volume;
+    const { original, open, mountain, forest, creak } = this.volume;
     kind.at = (kind.at + 1) % kind.past.length;
     kind.past[kind.at] = kind.tide.next(dt);
     kind.gustPast[kind.at] = kind.gust.next(10 / meanWind(this.level(kind.past[kind.at])), dt);
@@ -3551,10 +3671,15 @@ class Engine {
     this.tapInto(open > AUDIBLE ? "open" : mountain > forest ? "mountain" : "forest");
     if (air > 0.0001 * AUDIBLE ** 2) this.openWind(kind, air, 0.002 * open ** 2, direction, dt);
     if (original > AUDIBLE) this.originalWind(kind, original, direction, dt);
+    if (creak > AUDIBLE) {
+      this.tapInto("creak");
+      this.creaks(kind, direction, dt);
+      this.sing(kind);
+    } else kind.voices.length = 0;
     // The wind speed at the lake for the picture, in m/s, from the average over the places that are heard. The lake lies in the
     // shelter of the trees: up to 4 m/s nothing reaches the water, a storm reaches it whole. Wind too quiet to hear leaves it alone.
     let speed = 0, heard = 0;
-    for (const [places, volume] of [[kind.trees, forest], [kind.gaps, mountain], [kind.open, open], [kind.sources, original]]) {
+    for (const [places, volume] of [[kind.trees, forest], [kind.creaks, creak], [kind.gaps, mountain], [kind.open, open], [kind.sources, original]]) {
       if (volume <= AUDIBLE) continue;
       for (const s of places) {
         const share = volume ** 2 / places.length;
@@ -4068,6 +4193,7 @@ class Engine {
     put("open", ...wind.open);
     put("mountain", ...wind.gaps);
     put("forest", ...wind.trees);
+    put("creak", ...wind.creaks);
     const shore = waves.shore.map((stretch) => stretch.spot);
     put("swell", waves.far, spot(0, BEACH), ...shore);
     put("breakers", spot(0, BEACH), ...shore);
