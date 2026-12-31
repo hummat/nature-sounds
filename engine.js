@@ -609,69 +609,6 @@ function crackle(rate, { low, high, burst, modes = 0, from, to, ring, body }) {
 
 /** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, blur into the splashing. */
 const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
-
-/**
- * A drop from a stalactite, 5.3 mm across and much the same in all caves (Parmentier and others 2019), after a fall of
- * `fall` metres: it lands at 10 m/s sqrt(1 - exp(-2 g h / (10 m/s)²)), whichever is heard is louder the faster it is. The
- * impact is a soft knock that dies away within a few contact times (its size over its speed). Into a pool, mostly, it drags
- * an air bubble of about `bubble` metres radius under, which rings as in `plunk`, sometimes with a second, smaller one
- * after it (Medwin and others 1992). On wet rock (no `bubble`) it splashes apart into a few small drops that tick down
- * around it (Parmentier). Caves leave bubbles that ring up to 10 kHz; only radii from 1.8 mm (below 1.8 kHz) are kept, so
- * that the pings stay low. Returns the sound and its loudness.
- */
-function drip(rate, bubble, fall) {
-  const speed = 10 * Math.sqrt(1 - Math.exp((-2 * 9.81 * fall) / 100)), contact = 0.0053 / speed;
-  const loud = (speed / 7) * Math.exp(clamp(0.25 * gauss(), -0.6, 0.45));
-  const out = new Float32Array(Math.ceil(0.25 * rate));
-  const add = (grain, at, gain) => {
-    const start = Math.round(at * rate);
-    for (let i = 0; i < grain.length && start + i < out.length; i++) out[start + i] += gain * grain[i];
-  };
-  const knock = (high, fade) => unit(splat(rate, high / 6, high, fade * contact * uniform(0.7, 1.4), contact));
-  const ping = (radius, at, gain) => {
-    const pitch = 3.26 / radius, die = 0.13 / radius + 0.0072 * radius ** -1.5;
-    const tone = new Float32Array(Math.ceil((6 / die) * rate));
-    for (let i = 0; i < tone.length; i++) {
-      const t = i / rate;
-      tone[i] = sine(pitch * t * (1 + 0.05 * die * t)) * (1 - Math.exp(-t / 0.0007)) * Math.exp(-die * t);
-    }
-    add(unit(tone), at, gain);
-  };
-  if (bubble) {
-    add(knock(1.8 / contact, 4), 0, 0.6);
-    if (Math.random() < 0.85) {
-      const radius = bubble * uniform(0.9, 1.12), at = uniform(0.004, 0.016);
-      ping(radius, at, 1);
-      if (Math.random() < 0.2) ping(clamp(radius * uniform(0.6, 0.85), 0.0018, 0.005), at + uniform(0.03, 0.09), 0.4);
-    }
-  } else {
-    add(knock(3 / contact, 4), 0, 1);
-    for (let n = Math.floor(uniform(1, 5)); n > 0; n--) add(knock(4 / contact, 1.5), uniform(0.008, 0.06), uniform(0.08, 0.25));
-  }
-  // a drop is too small to move much air at low pitches: nothing below about 200 Hz, 12 dB per octave
-  const pole = 1 - Math.exp((-2 * Math.PI * 200) / rate);
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0, low = 0; i < out.length; i++) out[i] -= low += pole * (out[i] - low);
-  }
-  return { data: out, loud };
-}
-
-/** A sound made in advance, played once after `wait` seconds. */
-class Drip {
-  constructor(data, loud, wait) {
-    Object.assign(this, { data, loud, wait, at: 0 });
-  }
-  play(block, rate) {
-    let i = 0;
-    if (this.wait > 0) {
-      i = Math.min(block.length, Math.ceil(this.wait * rate));
-      this.wait -= i / rate;
-    }
-    const { data, loud } = this;
-    for (; i < block.length && this.at < data.length; i++) block[i] += loud * data[this.at++];
-    return this.at < data.length;
-  }
-}
 const SPLASH = 0.01; // how loud the splashing between the bubbles is
 const MURMUR = 2.4e-6; // the power of the flame's roar, set by hand: between the snaps not above what was found too loud
 /** Where the water of the brook gurgles: pan and metres away. */
@@ -1292,7 +1229,7 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], cave: ["cave"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "sheep", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "sheep", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: 0.4, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
@@ -1300,7 +1237,7 @@ const BALANCE = {
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1.5, seals: 3.8, sheep: -5,
-  brook: 2.8, campfire: 13.5, cave: 8, creak: 10,
+  brook: 2.8, campfire: 13.5, creak: 10,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -2255,14 +2192,13 @@ class Howl {
 /**
  * Echo of a forest: over a hundred faint reflections at random times, dense at first; unlike delay loops it can't ring.
  * Each of `near` first reflections is thrown back `far` times on its way to each ear, which takes far less work than
- * near * far separate ones. What lies above `cutoff` Hz is lost; half the sample rate is enough. The echo dies away by
- * 60 dB in 1.36 `seconds`.
+ * near * far separate ones. It's dull anyway, so half the sample rate is enough.
  */
 class Woods {
-  constructor(rate, seconds = 0.6, near = 9, far = 14, cutoff = 2800) {
+  constructor(rate, seconds = 0.6, near = 9, far = 14) {
     const size = 2 ** Math.ceil(Math.log2((seconds * rate) / 2 + HOP));
     // everything is stored twice in a row, so that no reading has to wrap around
-    Object.assign(this, { data: new Float32Array(2 * size), first: new Float32Array(2 * size), size, mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * cutoff) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
+    Object.assign(this, { data: new Float32Array(2 * size), first: new Float32Array(2 * size), size, mask: size - 1, at: 0, low: 0, damp: 1 - Math.exp((-2 * Math.PI * 2800) / rate), quiet: 0, tail: Math.ceil((seconds * rate) / HOP) + 1 });
     this.wet = new Float32Array(HOP / 2);
     this.other = new Float32Array(HOP / 2);
     this.last = [0, 0];
@@ -2454,7 +2390,6 @@ class Engine {
     this.setupScene();
     this.setupAnimals();
     this.setupBrook();
-    this.setupCave();
     this.setupFire();
     this.setupPlaces();
   }
@@ -2473,7 +2408,6 @@ class Engine {
     for (const name of Object.keys(BIRDS)) half(animals[name].birds, { up: true });
     animals.bee.behind = true;
     for (const list of [animals.loons, animals.whales, animals.seals.seals]) half(list, { sea: true });
-    half(this.kinds.cave.places);
     brook.places.forEach((place, n) => { place.middle = { x: PAST[n][0], y: PAST[n][1], z: 0 }; });
     rain.places = Object.fromEntries(Object.entries(FALLS).map(([layer, [far, z]]) => [layer, rain.sides.map(([pan], n) => ({ ...spot(pan, far, z), behind: n === 1 }))]));
   }
@@ -2511,60 +2445,6 @@ class Engine {
     }
     const around = azimuth + inside * turned, out = Math.max(0.01, flat) ** (1 - inside) * Math.max(0.01, far) ** inside;
     return { x: out * Math.sin(around), y: out * Math.cos(around), z: z + inside * (high - z) };
-  }
-
-  /**
-   * A cave: water seeps through the rock and drips from the ceiling at a handful of places, a few near and more far off.
-   * Each drips on its own, mostly regularly, like a tap, with an interval of seconds to half a minute that wavers, now and
-   * then a second drop on its heels (Mariethoz and others 2012 measured irregular and chaotic drips in Australia). After
-   * some minutes a place runs dry and another one starts.
-   */
-  setupCave() {
-    this.kinds.cave = {
-      tint: [], tone: new Float64Array(BANDS), places: [], voices: [], block: new Float32Array(HOP), send: new Float32Array(HOP), shift: uniform(60, 200),
-      // the long dull echo of the rock and a shorter brighter one: high pitches die away sooner (recordings)
-      echoes: [new Woods(this.rate, 1.3, 32, 56, 1500), new Woods(this.rate, 0.7, 24, 40, 6000)],
-    };
-    for (let n = 0; n < 9; n++) this.kinds.cave.places.push(this.drippingPlace(n));
-  }
-
-  /** The `n`th place where water drips: the first three near, to be heard one by one, the others far off. */
-  drippingPlace(n) {
-    const near = n < 3, far = near ? logUniform([2, 6]) : logUniform([7, 22]);
-    const pan = near ? uniform(-0.7, 0.7) : uniform(-1, 1), period = logUniform(near ? [2.5, 9] : [3, 20]);
-    return {
-      ...spot(pan, far), period, irregular: Math.random() < 0.25, wait: uniform(0, period), slow: new Smooth(20, this.dt),
-      fall: logUniform([1.5, 12]), bubble: Math.random() < 0.7 ? logUniform([0.0019, 0.0048]) : 0,
-    };
-  }
-
-  cave(kind) {
-    const level = this.volume.cave, dt = this.dt;
-    this.tapInto("cave");
-    if ((kind.shift -= dt) <= 0) {
-      kind.shift = uniform(60, 200);
-      const n = Math.floor(9 * Math.random());
-      kind.places[n] = Object.assign(this.drippingPlace(n), { behind: kind.places[n].behind });
-    }
-    for (const place of kind.places) {
-      const slow = place.slow.next();
-      if ((place.wait -= dt) > 0) continue;
-      // now and then the next drop forms in the wake of the last one and follows right away
-      const soon = place.irregular && Math.random() < 0.25;
-      place.wait = soon ? uniform(0.15, 0.6) : place.period * Math.exp(0.1 * slow + (place.irregular ? 0.3 : 0.04) * clamp(gauss(), -2, 2));
-      const from = way(this.at(place)), { data, loud } = drip(this.rate, place.bubble, place.fall);
-      const voice = {
-        layer: "cave", place, gain: from.gain, pan: from.pan, turn: from.turn, send: kind.send,
-        // the echo fills the cave evenly: as loud as the drop itself about 3 m away, wherever it falls
-        wet: spread(3) / from.gain, note: new Drip(data, loud * from.gain, uniform(0.001, dt)),
-      };
-      const { x, y, z } = this.at(place);
-      voice.event = { layer: "cave", x, y, z, seconds: 0.3, loud: this.params.cave * from.gain };
-      kind.voices.push(voice);
-    }
-    this.mixVoices(kind);
-    const [left, right] = this.tail, { worn, before } = this;
-    for (const echo of kind.echoes) echo.play(kind.send, left, right, before, worn);
   }
 
   setupBrook() {

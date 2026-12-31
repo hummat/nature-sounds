@@ -8,7 +8,7 @@ const FADE = 60; // seconds
 const km = (x) => { const d = 2 ** x, wait = d / 0.343; return `${d < 2 ? d.toFixed(1) : Math.round(d)} km, ${wait < 10 ? wait.toFixed(1) : Math.round(wait)} s`; };
 const SECTIONS = {
   wind: ["Wind", [["original", "Original", 0.8], ["open", "Open"], ["mountain", "Mountains"], ["forest", "Forest"], ["creak", "Creaking trees"]]],
-  water: ["Water", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`], ["brook", "Brook"], ["cave", "Cave drips"]]],
+  water: ["Water", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`], ["brook", "Brook"]]],
   rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "On water"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"]]],
   storm: ["Storm", [
     ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
