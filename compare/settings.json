@@ -55,5 +55,9 @@
   "dove": {"fixed": {"dove": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "blackcap": {"fixed": {"blackcap": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "sparrows": {"fixed": {"sparrows": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
-  "jackdaws": {"fixed": {"jackdaws": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
+  "jackdaws": {"fixed": {"jackdaws": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "bittern": {"fixed": {"bittern": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "eagleowl": {"fixed": {"eagleowl": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "hoopoe": {"fixed": {"hoopoe": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "geese": {"fixed": {"geese": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
 }

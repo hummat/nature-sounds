@@ -119,6 +119,13 @@ BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int | str, s
         (104845, "wav", 5.6, 6.9), (104845, "wav", 9.9, 11.2),
     ]),
     "swift": ((3000, 8000, 256, 2, 0.15), [(739862, "m4a", 10.6, 12.5), (419335, "mp3", 0.1, 2.8), (742491, "m4a", 4.4, 6.1), (1882412, "wav", 6.0, 8.0)]),
+    # one "hoop-hoop-hoop" each; a short window, since a hoop lasts a tenth of a second
+    "hoopoe": ((450, 750, 1024, 1, 0.05), [
+        (1492127, "m4a", 0.7, 1.3), (1492127, "m4a", 2.8, 3.4), (1492127, "m4a", 5.1, 5.73), (452362, "wav", 3.05, 3.55),
+        (452362, "wav", 4.95, 5.5), (452362, "wav", 7.28, 7.8), (452362, "wav", 9.35, 9.87), (1989587, "wav", 2.48, 3.07),
+        (1989587, "wav", 4.3, 4.9), (1989587, "wav", 6.25, 6.83), (1989587, "wav", 8.18, 8.78), (395762, "wav", 2.45, 3.15),
+        (1461216, "mp3", 1.56, 1.95), (1461216, "mp3", 3.14, 3.55),
+    ]),
     # the trumpeting part of single calls; the first three are loud and close, with all their overtones
     "crane": ((600, 1600, 1024, 5, 0.15), [
         (1839463, "mp3", 2.2, 2.55), (1839463, "mp3", 3.2, 3.7), (1839463, "mp3", 4.3, 4.75),
@@ -249,8 +256,47 @@ PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float,
         ((1369964, "wav"), [(17.03, 17.22), (17.30, 17.75), (18.07, 18.30)]),
         ((2008387, "wav"), [(5.10, 5.37), (5.40, 5.92), (6.14, 6.45)]),
     ]),
+    # booms of bitterns, each with the pumping breath in before it (the higher, fainter first note) where one is heard
+    "bittern": (100, 240, 1024, 4, [
+        ((1816536, "wav"), [(2.15, 2.52), (2.58, 3.14)]),
+        ((1816536, "wav"), [(4.35, 4.70), (4.78, 5.40)]),
+        ((244352, "mp3"), [(0.97, 1.25), (1.40, 1.85)]),
+        ((244352, "mp3"), [(3.14, 3.37), (3.56, 3.98)]),
+        ((244352, "mp3"), [(5.77, 6.17)]),
+        ((918604, "wav"), [(2.95, 3.12), (3.14, 3.42)]),
+        ((918604, "wav"), [(5.25, 5.40), (5.42, 5.73)]),
+        ((918604, "wav"), [(7.31, 7.72)]),
+        ((918604, "wav"), [(9.54, 9.94)]),
+        ((913952, "m4a"), [(1.18, 1.57)]),
+        ((913952, "m4a"), [(3.33, 3.79)]),
+        ((1041248, "mp3"), [(1.51, 2.12)]),
+        ((1041248, "mp3"), [(3.91, 4.45)]),
+    ]),
+    # the "oo-hu" of male eagle owls, one note each
+    "eagleowl": (250, 550, 1024, 3, [
+        ((161653, "mp3"), [(9.86, 10.90)]),
+        ((161653, "mp3"), [(17.30, 18.40)]),
+        ((161653, "mp3"), [(24.05, 25.10)]),
+        ((161653, "mp3"), [(33.93, 34.95)]),
+        ((160258, "mp3"), [(15.15, 15.60)]),
+        ((160258, "mp3"), [(30.74, 31.20)]),
+        ((1308245, "mp3"), [(10.40, 10.85)]),
+        ((1308245, "mp3"), [(32.65, 33.10)]),
+        ((2196577, "wav"), [(8.40, 8.90)]),
+        ((1751650, "wav"), [(0.95, 1.70)]),
+    ]),
+    # the higher answer of females
+    "eagleowlher": (380, 650, 1024, 3, [
+        ((2196577, "wav"), [(9.14, 9.72)]),
+        ((2196577, "wav"), [(10.69, 11.15)]),
+        ((2196577, "wav"), [(12.65, 13.18)]),
+        ((2196577, "wav"), [(14.93, 15.55)]),
+        ((1751650, "wav"), [(9.69, 10.55)]),
+    ]),
 }
-PHRASED = {"pigeon", "longcall", "kewick", "dove"}
+PHRASED = {"pigeon", "longcall", "kewick", "dove", "bittern"}
+# The "hu" of an eagle owl trails off far below its peak, so these are followed further than 18 dB down.
+DEPTHS = {"eagleowl": 28}
 
 # Calls of jackdaws, each picked by eye from the spectrogram. The strongest line, which is followed, is the second harmonic
 # of the voice. (iNaturalist sound, file type, from, to), all under CC0 or CC BY.
@@ -357,8 +403,8 @@ def smooth_coo(pitch: list) -> list:
     return [round(float(v)) for v in np.convolve(np.pad(pitch, 2, "edge"), np.ones(5) / 5, "valid")]
 
 
-def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]], low: int, high: int, size: int, overtones: int) -> list[dict]:
-    """The notes of one phrase, each down to 18 dB under its peak: when it starts, how loud it is and its curves."""
+def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]], low: int, high: int, size: int, overtones: int, depth: int = 18) -> list[dict]:
+    """The notes of one phrase, each down to `depth` dB under its peak: when it starts, how loud it is and its curves."""
     early = max(0.0, spans[0][0] - 2)
     pitch, tone = trace(audio(folder, source, (early, spans[-1][1] + 2)), low, high, overtones, size)
     loud = loudness(tone)
@@ -366,12 +412,77 @@ def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float
     for start, end in spans:
         first, last = (round((t - early) * RATE / HOP) for t in (start, end))
         inside = loud[first:last]
-        on = first + np.flatnonzero(inside > inside.max() - 18)
+        on = first + np.flatnonzero(inside > inside.max() - depth)
         call = curves(pitch, tone, loud, int(on[0]), int(on[-1]), WHALE_POINTS)
         call = {"at": on[0] * HOP / RATE, **call, "pitch": steady(call["pitch"]), "overtones": audible(call["overtones"]), "loud": float(inside.max())}
         found.append(call)
     begin, top = found[0]["at"], max(c["loud"] for c in found)
     return [c | {"at": round(float(c["at"] - begin), 3), "loud": round(c["loud"] - top)} for c in found]
+
+
+# Flight calls of greylag geese, syllable by syllable, one row for those that one goose gives in one breath. From the
+# clean, near calls of four recordings.
+GOOSE: list[tuple[Source, list[tuple[float, float]]]] = [
+    ((213622, "mp3"), [(4.85, 5.10), (5.18, 5.35)]),
+    ((213622, "mp3"), [(5.63, 5.86), (6.05, 6.21), (6.29, 6.67)]),
+    ((213622, "mp3"), [(6.93, 7.12), (7.27, 7.63), (7.81, 8.02)]),
+    ((213622, "mp3"), [(8.21, 8.62), (8.84, 9.18), (9.21, 9.46)]),
+    ((207356, "mp3"), [(14.07, 14.18), (14.23, 14.35)]),
+    ((207356, "mp3"), [(14.38, 14.67), (14.84, 15.10)]),
+    ((207356, "mp3"), [(15.61, 15.71), (15.77, 15.88), (15.91, 16.20)]),
+    ((207356, "mp3"), [(16.66, 16.81)]),
+    ((1673243, "mp3"), [(0.27, 0.51), (0.57, 0.81)]),
+    ((1673243, "mp3"), [(3.52, 3.79)]),
+    ((1839424, "mp3"), [(3.87, 4.10), (4.40, 4.65)]),
+    ((1839424, "mp3"), [(10.71, 11.00)]),
+]
+
+
+def honk(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]]) -> list[dict]:
+    """The syllables of a goose call with their courses: pitch and loudness every 10 ms, and every 20 ms how strong each of
+    22 overtones is and how rough the voice is. The fundamental is weak, so the pitch comes from overtones 3 to 22."""
+    early = max(0.0, spans[0][0] - 2)
+    size, pad = 512, 4096
+    sound = audio(folder, source, (early, spans[-1][1] + 2))
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::HOP]
+    power = np.abs(np.fft.rfft(frames * np.hanning(size), pad)) ** 2 / size**2
+    power = np.maximum(power - np.percentile(power, 20, axis=0), 1e-14)
+    width = RATE / pad
+    grid = np.geomspace(190, 340, 160)
+    at = lambda f: power[:, np.round(f / width).astype(int)]
+    score = np.sum([np.log(at(grid * k) + 1e-10) / k**0.3 for k in range(3, 23)], axis=0)
+    jump = 12 * np.abs(np.subtract.outer(np.arange(160), np.arange(160)) / 160)
+    best, back = score[0], []
+    for row in score[1:]:
+        options = best[:, None] - 4 * jump
+        back.append(options.argmax(0))
+        best = options.max(0) + row
+    path = [int(best.argmax())]
+    for step in reversed(back):
+        path.append(int(step[path[-1]]))
+    pitch = median_filter(grid[np.array(path[::-1])], 3)
+    hz = np.arange(power.shape[1]) * width
+    amp = np.stack([np.where(np.abs(hz - k * pitch[:, None]) <= 0.3 * pitch[:, None], power, 0).sum(1) for k in range(1, 23)], 1)
+    rows = np.arange(len(pitch))
+    peak, between = (np.mean([power[rows, np.round(pitch * (k + d) / width).astype(int)] for k in range(3, 13)], axis=0) for d in (0, 0.5))
+    rough = np.clip(between / (peak + 1e-14), 0, 1)
+    loud = 10 * np.log10(np.convolve(amp.sum(1), np.ones(3) / 3, "same") + 1e-13)
+    found = []
+    for start, end in spans:
+        first, last = (round((t - early) * RATE / HOP) for t in (start, end))
+        on = first + np.flatnonzero(loud[first:last] > loud[first:last].max() - 20)
+        a, b = int(on[0]), int(on[-1]) + 1
+        chunks = [slice(i, min(b, i + 4)) for i in range(a, b, 4)]
+        parts = np.stack([amp[c].mean(0) for c in chunks])
+        found.append({
+            "at": a * HOP / RATE, "seconds": round((b - a) * HOP / RATE, 3), "loud": float(loud[a:b].max()),
+            "pitch": [round(float(v)) for v in pitch[a:b:2]],
+            "level": [round(float(v)) for v in np.maximum(-30, loud[a:b:2] - loud[a:b].max())],
+            "frames": [[round(float(v)) for v in row] for row in 10 * np.log10(parts / parts.max() + 10**-4.5)],
+            "rough": [round(float(rough[c].mean()), 2) for c in chunks],
+        })
+    begin, top = found[0]["at"], max(c["loud"] for c in found)
+    return [c | {"at": round(c["at"] - begin, 3), "loud": round(c["loud"] - top)} for c in found]
 
 
 # Tremolos of loons, each an unbroken tone that quivers: recording and its start and end in seconds. CC BY.
@@ -747,11 +858,16 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("sparrows", "jackdaws", "tremolo", "whale", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("sparrows", "jackdaws", "goose", "tremolo", "whale", "seal")}
     if not only or "tremolo" in only:
         table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
         for row, c in zip(TREMOLOS, table["tremolo"]):
             print(f"tremolo {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['rate']} /s  {c['depth']} st  {c['dip']} dB  {c['pitch']}  {c['level']}  over {c['overtones']}")
+    if not only or "goose" in only:
+        table["goose"] = [honk(folder, *row) for row in GOOSE]
+        for (source, _), found in zip(GOOSE, table["goose"]):
+            for c in found:
+                print(f"goose {source[0]} +{c['at']:.2f} {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  rough {c['rough']}  {c['loud']} dB")
     if not only or "seal" in only:
         table["seal"] = [heard(folder, *row, 6) for row in MOANS]
         for row, c in zip(MOANS, table["seal"]):
@@ -766,7 +882,7 @@ if __name__ == "__main__":
     for kind, (low, high, size, overtones, rows) in PICKED.items():
         if only and kind not in only:
             continue
-        phrases = [phrased(folder, source, spans, low, high, size, overtones) for source, spans in rows]
+        phrases = [phrased(folder, source, spans, low, high, size, overtones, DEPTHS.get(kind, 18)) for source, spans in rows]
         table[kind] = phrases if kind in PHRASED else [note for notes in phrases for note in notes]
         if kind == "dove":
             for coo in (note for notes in phrases for note in notes):

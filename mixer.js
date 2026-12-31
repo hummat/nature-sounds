@@ -99,6 +99,7 @@ const HOMES = {
   seals: ["coast", 8],
   bellied: ["pond", 22], snipe: ["pond", 20, 4], stork: ["pond", 12, 6],
   dove: ["city", 8, 5], blackcap: ["forest", 7, 5], sparrows: ["city", 9, 5], jackdaws: ["city", 18, 10],
+  bittern: ["pond", 5, 5], eagleowl: ["mountain", 20, 2], hoopoe: ["pond", 9, 5], geese: ["pond", 17, 10],
 };
 /**
  * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
@@ -127,6 +128,7 @@ const daily = (before, day, dusk, after) => (h) => above(h, SUNRISE - before / 6
  * and `wind`: what silences it.
  * When blackbird, song thrush, great tit, chaffinch and robin start before sunrise and stop after sunset follows the
  * mean times measured by Da Silva et al. (2015); those of the other birds are set by hand.
+ * Season and time of day of bittern, eagle owl, hoopoe and greylag goose are set by hand.
  * Season and time of day of cuckoo, wood pigeon and curlew follow Kayser (1999), of the tawny owl Hansen (1952), of the
  * woodpecker's drumming the Lithuanian counts (Naturalit 2021), of the cranes Budka and Kokociński (2021), of the loon
  * Mennill (2014).
@@ -183,6 +185,16 @@ const HABITS = {
   blackcap: { level: 0.4, often: 0.6, months: [[4, 7]], place: { forest: 1, pond: 0.8, mountain: 0.4, coast: 0.3, city: 0.5 }, hours: daily(40, 0.7, 0.5, 0), rain: 0.5 },
   sparrows: { level: 0.3, often: 0.5, months: [[1, 12]], place: { coast: 0.5, pond: 0.3, mountain: 0.2, city: 1 }, hours: daily(0, 0.7, 0.9, -10), rain: 0.6 },
   jackdaws: { level: 0.35, often: 0.45, months: [[1, 12]], place: { coast: 0.4, pond: 0.3, mountain: 0.3, forest: 0.15, city: 0.9 }, hours: daily(20, 0.6, 1, 20), rain: 0.7, wind: [0.6, 0.95] },
+  bittern: { // booms in spring, most around dawn, dusk and at night, now and then by day
+    level: 0.45, often: 0.35, months: [[3, 6]], place: { pond: 1, coast: 0.2 }, rain: 0.5, wind: [0.4, 0.75],
+    hours: (h) => Math.max(0.3, around(h, SUNRISE, 2), around(h, SUNSET + 0.5, 2), 1 - above(h, 3, 4)),
+  },
+  eagleowl: { // dusk, night and dawn, above all in autumn and late winter
+    level: 0.45, often: 0.35, months: [[10, 3]], place: { mountain: 1, forest: 0.7 }, rain: 0.25,
+    hours: (h) => 1 - above(h, 5.5, 7) * (1 - above(h, 17, 18.5)),
+  },
+  hoopoe: { level: 0.4, often: 0.4, months: [[4, 7]], place: { pond: 0.6, coast: 0.5, mountain: 0.3, forest: 0.3 }, hours: daily(-10, 0.6, 0.5, -30), rain: 0.3, warm: [0.4, 0.6] },
+  geese: { level: 0.4, often: 0.35, months: [[2, 5], [8, 11]], place: { pond: 1, coast: 0.9, forest: 0.2, mountain: 0.1 }, hours: daily(30, 0.7, 1, 30), rain: 0.6, wind: [0.6, 0.95] },
 };
 /** 1 while the time of year `season` is within the months, with a short way in and out. */
 const inSeason = (months, season) => Math.max(...months.map(([first, last]) => {
