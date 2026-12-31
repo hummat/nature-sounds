@@ -23,6 +23,7 @@ SLOTS = threading.Semaphore(4)  # at most this many requests to Freesound at onc
 # Wind and traffic fill many bird recordings below the bird. It is cut off under this pitch in Hz, before scoring and
 # before anyone listens.
 LOWEST = {
+    "sheep": 80,
     "greattit": 1800, "chaffinch": 1400, "thrush": 1000, "chiffchaff": 1800, "oriole": 600, "swift": 2000,
     "crane": 300, "curlew": 700, "nightjar": 700, "nightingale": 900, "robin": 1800, "wren": 1800, "skylark": 1600,
 }

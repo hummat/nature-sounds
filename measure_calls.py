@@ -163,24 +163,10 @@ BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int | str, s
 }
 
 
-# Roars of red deer and moans of grey seals, each picked by eye from the spectrogram: (recording, from, to in seconds,
-# lowest and highest pitch). A Freesound recording is "user/number", an iNaturalist sound ("number", "type"). All CC0 or CC BY.
+# Moans of grey seals, each picked by eye from the spectrogram: (recording, from, to in seconds, lowest and highest pitch).
+# A Freesound recording is "user/number", an iNaturalist sound ("number", "type"). All CC0 or CC BY. Red deer are learned
+# from recordings by measure_traces.py.
 Source = str | tuple[int, str]
-ROARS: list[tuple[Source, float, float, int, int]] = [
-    ("naturenotesuk/757773", 90.9, 92.55, 130, 260),
-    ("naturenotesuk/757773", 93.15, 94.8, 130, 260),
-    ("naturenotesuk/757773", 134.6, 136.4, 130, 260),
-    ("naturenotesuk/757773", 136.9, 138.35, 130, 260),
-    ("Robert.Crosley/776204", 9.7, 11.85, 140, 300),
-    ("Robert.Crosley/776204", 12.55, 13.8, 140, 300),
-    ("Robert.Crosley/776204", 16.65, 20.0, 140, 300),
-    ("Robert.Crosley/776204", 20.75, 21.75, 140, 300),
-    ("Robert.Crosley/776204", 24.45, 27.2, 140, 300),
-    ((548017, "mp3"), 52.2, 53.75, 120, 260),
-    ((548017, "mp3"), 55.2, 58.65, 120, 260),
-    ("Sadiquecat/826421", 26.2, 28.0, 90, 220),
-    ("Sadiquecat/826421", 34.25, 36.0, 90, 220),
-]
 MOANS: list[tuple[Source, float, float, int, int]] = [
     ("naturenotesuk/740052", 0.3, 3.2, 300, 800),
     ("naturenotesuk/740052", 7.4, 8.65, 300, 800),
@@ -297,6 +283,70 @@ def tremolo(folder: pathlib.Path, source: Source, start: float, end: float) -> d
         "rate": round(float(rates[wanted][spectrum[wanted].argmax()]), 1),
         "depth": round(float(np.sqrt(2) * quiver.std()), 2),
         "dip": round(float(np.sqrt(2) * dips.std()), 1),
+    }
+
+
+# Bleats of sheep, picked by eye from the spectrogram: recording, from and to in seconds, lowest and highest pitch, and
+# whether it is a lamb's or other high voice. All CC0 or CC BY.
+BLEATS: list[tuple[Source, float, float, int, int, bool]] = [
+    ("Yuval/210511", 1.33, 2.36, 140, 300, False),
+    ("Yuval/210511", 6.0, 7.05, 140, 300, False),
+    ("Yuval/210511", 12.95, 13.8, 140, 300, False),
+    ("Yuval/210511", 21.57, 22.7, 140, 300, False),
+    ("irsf/529602", 2.38, 3.8, 120, 250, False),
+    ("irsf/529602", 11.4, 12.57, 120, 250, False),
+    ("irsf/529602", 16.8, 18.32, 120, 250, False),
+    ("dobroide/65741", 1.48, 2.7, 100, 220, False),
+    ("dobroide/65741", 6.14, 7.18, 100, 220, False),
+    ("dobroide/65741", 31.55, 32.8, 100, 220, False),
+    ((2157587, "m4a"), 1.48, 2.23, 150, 300, False),
+    ("HerbertBoland/75190", 0.73, 2.36, 120, 260, False),
+    ("reinsamba/119161", 20.93, 22.16, 140, 320, True),
+    ("michaelperfect/710297", 0.05, 1.4, 250, 500, True),
+    ("swiftoid/182509", 1.15, 2.6, 280, 520, True),
+    ("satoristudios3/692899", 2.37, 3.48, 250, 500, True),
+    ((756345, "m4a"), 19.12, 20.46, 200, 400, True),
+]
+# the loudness of the spectrum is kept at these pitches, every 100 Hz
+ENVELOPE = np.arange(1, 71) * 100
+
+
+def bleat(folder: pathlib.Path, source: Source, start: float, end: float, low: int, high: int, young: bool) -> dict:
+    """A bleat as its course, smoothed over one quaver, the quaver apart (swings a second, semitones and dB up and down)
+    and the shape of its spectrum, which belongs to throat and mouth and not to the pitch."""
+    early = max(0.0, start - 2)
+    sound = audio(folder, source, (early, end + 2))
+    pitch, tone = trace(sound, low, high, 5, 1024)
+    loud = loudness(tone)
+    first, last = (round((t - early) * RATE / HOP) for t in (start, end))
+    on = first + np.flatnonzero(loud[first:last] > loud[first:last].max() - 18)
+    heard = slice(on[0], on[-1] + 1)
+    semitones, level = 12 * np.log2(pitch[heard]), loud[heard]
+    n, swing = len(semitones), round(0.09 * RATE / HOP)
+    # over one swing, less towards the ends so that the start and the drop stay
+    course, volume = (np.array([v[i - w : i + w + 1].mean() for i, w in enumerate(np.minimum(swing, np.minimum(np.arange(n), np.arange(n)[::-1])))]) for v in (semitones, level))
+    middle = slice(swing, n - swing)
+    quiver, dips = (semitones - course)[middle], (level - volume)[middle]
+    rates = np.fft.rfftfreq(4096, HOP / RATE)
+    wanted = (rates > 6) & (rates < 30)
+    rate = rates[wanted][np.abs(np.fft.rfft(quiver * np.hanning(len(quiver)), 4096))[wanted].argmax()]
+    # every overtone up to 7 kHz, then read off at fixed pitches
+    f0 = float(np.median(pitch[heard]))
+    count = int(ENVELOPE[-1] / f0)
+    _, partials = trace(sound, low, high, count, 1024)
+    parts = 10 * np.log10(partials[heard].sum(0) / partials[heard].sum(0).max() + 1e-6)
+    envelope = np.interp(ENVELOPE, f0 * np.arange(1, count + 1), parts)
+    points = round(n * HOP / RATE * 40)
+    x = np.linspace(0, n - 1, points)
+    return {
+        "seconds": round((n - 1) * HOP / RATE, 3),
+        "pitch": steady([round(float(v)) for v in 2 ** (np.interp(x, np.arange(n), course) / 12)]),
+        "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, np.arange(n), volume) - volume.max())],
+        "overtones": [round(float(v)) for v in envelope],
+        "rate": round(float(rate), 1),
+        "depth": round(float(np.sqrt(2) * quiver.std()), 2),
+        "dip": round(float(np.sqrt(2) * dips.std()), 1),
+        "young": young,
     }
 
 
@@ -492,11 +542,11 @@ def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number
     return {"seconds": round(max(n["at"] + n["seconds"] for n in found) - first, 3), "sections": parts}
 
 
-def audio(folder: pathlib.Path, source: Source, part: tuple[float, float]) -> np.ndarray:
+def audio(folder: pathlib.Path, source: Source, part: tuple[float, float], rate: int = RATE) -> np.ndarray:
     """The sound of a recording between the two moments of `part`, in seconds."""
     path = download(folder, source, "mp3") if isinstance(source, str) else download(folder, *source)
     cut = ["-ss", str(part[0]), "-t", str(part[1] - part[0])]
-    raw = subprocess.run(["ffmpeg", "-v", "error", *cut, "-i", str(path), "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True, check=True)
+    raw = subprocess.run(["ffmpeg", "-v", "error", *cut, "-i", str(path), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"], capture_output=True, check=True)
     return np.frombuffer(raw.stdout, np.float32)
 
 
@@ -584,20 +634,19 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("tremolo", "whale", "roar", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("tremolo", "whale", "seal", "bleat")}
     if not only or "tremolo" in only:
         table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
         for row, c in zip(TREMOLOS, table["tremolo"]):
             print(f"tremolo {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['rate']} /s  {c['depth']} st  {c['dip']} dB  {c['pitch']}  {c['level']}  over {c['overtones']}")
-    # of a roar only pitch and loudness are kept: its overtones are worked out from the throat that rings (see Roar)
-    for kind, rows, overtones in (("roar", ROARS, 8), ("seal", MOANS, 6)):
-        if only and kind not in only:
-            continue
-        table[kind] = [heard(folder, *row, overtones) for row in rows]
-        for row, c in zip(rows, table[kind]):
-            print(f"{kind} {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}")
-        if kind == "roar":
-            table[kind] = [{"seconds": c["seconds"], "pitch": steady(c["pitch"]), "level": c["level"]} for c in table[kind]]
+    if not only or "bleat" in only:
+        table["bleat"] = [bleat(folder, *row) for row in BLEATS]
+        for row, c in zip(BLEATS, table["bleat"]):
+            print(f"bleat {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['rate']} /s  {c['depth']} st  {c['dip']} dB  {c['pitch']}  {c['level']}  over {c['overtones']}")
+    if not only or "seal" in only:
+        table["seal"] = [heard(folder, *row, 6) for row in MOANS]
+        for row, c in zip(MOANS, table["seal"]):
+            print(f"seal {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}")
     for kind, (setup, rows) in BIRDS.items():
         if only and kind not in only:
             continue

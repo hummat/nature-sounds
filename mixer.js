@@ -81,9 +81,9 @@ function weather(last) {
     hour: last ? last.hour + uniform(2, 4) : chance(0.6) ? uniform(18, 30) : uniform(5, 18), // most animals call between dusk and dawn
     sea: last ? 0.5 * (last.wind + wind) : clamp(wind + near(-0.2, 0.2), 0, 1), // waves build up and calm down later than the wind
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
-    crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
+    crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), sheep: visits(0.45), bees: visits(0.45),
     whales: 0, // nobody hears them above the water
-    seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
+    deer: visits(0.7), seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
     brook: visits(0.45), campfire: visits(0.3),
     cave: visits(last?.cave ? 0.4 : 0.03), // a cave now and then; one may stay in it for a while
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
@@ -98,19 +98,21 @@ const PLACES = ["coast", "forest", "mountain", "pond"], SHELTERS = ["open", "ten
 const HOMES = {
   blackbirds: ["forest", 6, 5], cuckoo: ["forest", 8, 5], pigeon: ["forest", 9, 5], woodpecker: ["forest", 8, 4], loon: ["pond", 21, 5],
   owl: ["forest", 24, 3], crickets: ["pond", 23], frogs: ["pond", 22], wolves: ["mountain", 25],
-  raven: ["mountain", 10, 2], gulls: ["coast", 10, 6], toads: ["pond", 23], cowbells: ["mountain", 14], bees: ["pond", 14], whales: ["coast", 12],
+  raven: ["mountain", 10, 2], gulls: ["coast", 10, 6], toads: ["pond", 23], cowbells: ["mountain", 14], sheep: ["mountain", 11], bees: ["pond", 14], whales: ["coast", 12],
   greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], oriole: ["pond", 7, 6],
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
-  seals: ["coast", 8],
+  deer: ["forest", 19], seals: ["coast", 8],
 };
 /**
  * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
- * call. Water frogs call from April to early July (Schneider 1996), the other seasons are set by hand.
+ * call. Water frogs call from April to early July (Schneider 1996), red deer roar while they rut (Frey et al. 2012), the
+ * other seasons are set by hand.
  */
 const SEASONS = {
   crickets: { months: [[5, 9]], month: 6 }, frogs: { months: [[4, 7]], month: 5 }, toads: { months: [[3, 8]], month: 5 },
-  bees: { months: [[3, 10]], month: 6 }, cowbells: { months: [[6, 9]], month: 7 },
+  bees: { months: [[3, 10]], month: 6 }, cowbells: { months: [[6, 9]], month: 7 }, deer: { months: [[9, 10]], month: 10 },
+  sheep: { months: [[4, 10]], month: 6 }, // out on the pasture from spring to autumn
 };
 
 const SUNRISE = 6, SUNSET = 20;
@@ -234,8 +236,12 @@ function scene(w) {
     wolves: 0.5 * w.wolves * night * calm * dry(0.4) * (mountain + 0.6 * forest),
     toads: 0.35 * w.toads * due.toads * night * above(warm, 0.25, 0.55) * calm * dry(0.5) * (pond + 0.4 * forest),
     cowbells: 0.35 * w.cowbells * due.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
+    // grazing in the meadows of mountains and lakesides by day
+    sheep: 0.35 * w.sheep * due.sheep * Math.max(day, 0.6 * dusk) * above(warm, 0.15, 0.35) * calm * dry(0.5) * (mountain + 0.7 * pond),
     bees: 0.25 * w.bees * due.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
     whales: 0.5 * w.whales * coast,
+    // stags roar from dusk to early morning, and much less by day
+    deer: 0.45 * w.deer * due.deer * (1 - 0.85 * above(hour, 7.5, 9.5) * (1 - above(hour, 16.5, 18.5))) * calm * dry(0.6) * (forest + 0.8 * mountain),
     seals: 0.4 * w.seals * (0.75 + 0.25 * inSeason([[9, 2]], w.season)) * (1 - above(wind, 0.5, 0.9)) * (1 - 0.9 * storming * close) * dry(0.8) * coast,
   };
   // the wind only takes the lead when it is strong or nothing else is there
