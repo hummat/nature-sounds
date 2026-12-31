@@ -586,33 +586,70 @@ function babble(rate, [small, large]) {
 }
 
 /**
- * A crackle of burning wood: a pocket of gas splits the wood, a dry snap between the pitches `low` and `high` Hz (drawn anew
- * from these ranges, so no two sound the same) that starts at once and dies away within about `burst` seconds. The piece
- * around it may ring for a moment at `modes` pitches from `from` to `to` Hz (`body` as loud as the snap), each for about
- * `ring` swings: wood swallows high tones sooner than low ones, and what rings on up there is metal.
+ * A new crackle of burning wood from the measured ones of one kind (measure_fire.py): short tones that die away, five
+ * numbers each, sorted by colour. Every tone of one of them is drawn part of the way to the tone of a neighbour that is
+ * closest in pitch and time, and the whole comes out a bit higher or lower (`pitch`) and longer or shorter (`stretch`).
+ * Each tone varies a little on its own, so that no two crackles are alike. Above 9 kHz it is turned down, softer than
+ * recorded, set by hand. The peak of the result is 1.
  */
-function crackle(rate, { low, high, burst, modes = 0, from, to, ring, body }) {
-  return () => {
-    const long = burst * logUniform([0.4, 2.5]);
-    const snap = unit(splat(rate, logUniform(low), logUniform(high), long, 0.00002 + 0.03 * long * Math.random()));
-    if (!modes) return snap;
-    const out = new Float32Array(Math.max(snap.length, Math.min(N + HOP, Math.ceil(((6 * ring) / from) * rate))));
-    out.set(snap);
-    for (let m = 0; m < modes; m++) {
-      const pitch = logUniform([from, to]), die = pitch / (ring * uniform(0.6, 1.4)), loud = (body * uniform(0.5, 1) * 2) / Math.sqrt((rate / die) * modes);
-      for (let i = 0; i < out.length; i++) {
-        const t = i / rate, end = Math.min(1, (5 * (out.length - i)) / out.length);
-        out[i] += loud * sine(pitch * t) * Math.min(1, t / 0.001) * Math.exp(-die * t) * end;
-      }
+function splinter(rate, events, pitch = 1, stretch = 1) {
+  const i = Math.floor(Math.random() * events.length);
+  const a = events[i], b = events[clamp(i + (Math.random() < 0.5 ? -1 : 1) * (1 + Math.floor(3 * Math.random())), 0, events.length - 1)];
+  const part = 0.5 * Math.random(), higher = pitch * Math.exp(0.1 * gauss()), longer = stretch * Math.exp(0.15 * gauss());
+  const perSample = rate / 44100; // the tones are measured at this rate
+  const out = new Float32Array(N);
+  let end = 0;
+  for (let k = 0; k < a.length; k += 5) {
+    let start = a[k], f = a[k + 1], tau = Math.abs(a[k + 2]), loud = a[k + 3];
+    let near = 2, like = -1;
+    for (let m = 0; m < b.length; m += 5) {
+      const d = (Math.log(f / b[m + 1]) / 0.3) ** 2 + ((start - b[m]) / 130) ** 2;
+      if (d < near) { near = d; like = m; }
     }
-    return unit(out);
-  };
+    if (like >= 0) {
+      start += part * (b[like] - start);
+      f *= (b[like + 1] / f) ** part;
+      tau *= (Math.abs(b[like + 2]) / tau) ** part;
+      loud *= (b[like + 3] / loud) ** part;
+    }
+    f *= higher * Math.exp(0.03 * gauss());
+    const long = Math.max(1, tau * longer * perSample);
+    // what follows the onset comes sooner or later, the onset itself stays as sharp as it is
+    const from = Math.round((start > 50 ? 50 + (start - 50) * longer * Math.exp(0.08 * gauss()) : start) * perSample);
+    const length = Math.min(Math.ceil(5 * long), N - from);
+    if (length <= 0 || f > 0.45 * rate) continue;
+    const step = (2 * Math.PI * f) / rate, die = Math.exp(-1 / long), cos = die * Math.cos(step), sin = die * Math.sin(step);
+    const slow = Math.exp(-1 / (a[k + 2] < 0 ? 0.4 * long : 1.3 * perSample));
+    const phase = (a[k + 4] * Math.PI) / 32 + 0.3 * gauss();
+    const size = (loud * Math.exp(0.2 * gauss())) / Math.sqrt(1 + (f / 9000) ** 4);
+    let x = size * Math.cos(phase), y = size * Math.sin(phase), late = Math.sqrt(slow);
+    for (let n = 0; n < length; n++) {
+      out[from + n] += x * (1 - late);
+      const next = x * cos - y * sin;
+      y = x * sin + y * cos;
+      x = next;
+      late *= slow;
+    }
+    end = Math.max(end, from + length);
+  }
+  let peak = 0;
+  for (let n = 0; n < end; n++) peak = Math.max(peak, Math.abs(out[n]));
+  const grain = out.subarray(0, end);
+  for (let n = 0; n < end; n++) grain[n] /= peak;
+  return grain;
 }
+
+/** How often each kind of crackle comes: as sorted from recordings, but with fewer of the bright ticks and more of the low knocks, set by hand. */
+const CRACKLES = { tick: 0.2, click: 0.23, knock: 0.12, snap: 0.21, crunch: 0.19, spit: 0.05 };
+
+/** How loud crackles are, in dB from all but the loudest hundredth: [share of them that is quieter, level] as in the recordings. */
+const LOUDNESS = [[0, -34], [0.05, -28], [0.25, -24], [0.5, -19.5], [0.75, -13.5], [0.9, -6], [0.95, -2], [0.99, 0.5], [1, 3]];
 
 /** Radius classes of the bubbles in a stream, in metres. The smallest ones, above 3 kHz, blur into the splashing. */
 const BUBBLES = [[0.0012, 0.0018], [0.0018, 0.0027], [0.0027, 0.004], [0.004, 0.0058], [0.0058, 0.0085]];
 const SPLASH = 0.01; // how loud the splashing between the bubbles is
-const MURMUR = 2.4e-6; // the power of the flame's roar, set by hand: between the snaps not above what was found too loud
+const MURMUR = 9e-7; // the power of the flame's flutter, set by hand: any louder and it is heard as wind
+const CRACK = 0.45; // the peak of a crackle that only a hundredth are louder than, at full level, set by hand
 /** Where the water of the brook gurgles: pan and metres away. */
 const BROOK = [[-0.75, 9], [-0.3, 4.5], [0.2, 4], [0.7, 7]];
 const HEARTH = [0.3, 2.5, 0.3]; // the campfire: pan, metres away, height
@@ -2414,8 +2451,9 @@ const band = (q, low, high) => (q * high) / ((q + low) * (q + high));
 const between = (x, low, high, steep) => 1 / ((1 + Math.exp(2 * steep * (low - x))) * (1 + Math.exp(2 * steep * (x - high))));
 
 class Engine {
-  constructor({ calls, head, thunder, stag, creak, ...model }, sampleRate) {
+  constructor({ calls, head, thunder, stag, creak, fire, ...model }, sampleRate) {
     this.measured = calls; // animal calls
+    this.crackles = fire; // single crackles of burning wood, by kind
     this.stag = stag; // what roars are like
     this.creakCourses = creak; // the course of how fast and how loud creaks go
     this.calls = []; // {layer, x, y, z, seconds, loud} of every call and breaking wave since the caller last emptied it
@@ -2630,85 +2668,115 @@ class Engine {
   }
 
   setupFire() {
-    const bank = (grain, count) => new Bank(crackle(this.rate, grain), count);
     this.kinds.fire = {
       tint: [], tone: new Float64Array(BANDS), place: spot(...HEARTH),
-      flicker: [new Smooth(0.5, this.dt), new Smooth(0.14, this.dt), new Smooth(9, this.dt)],
-      tick: bank({ low: [800, 3000], high: [6000, 13000], burst: 0.0015 }, 80),
-      snap: bank({ low: [150, 1200], high: [3000, 12000], burst: 0.0025 }, 80),
-      knock: bank({ low: [400, 1500], high: [4000, 9000], burst: 0.0006, modes: 3, from: 350, to: 1600, ring: 2.5, body: 1 }, 60),
-      pop: bank({ low: [100, 300], high: [2000, 5000], burst: 0.003, modes: 3, from: 180, to: 700, ring: 2.5, body: 1.2 }, 12),
-      thud: bank({ low: [60, 90], high: [400, 700], burst: 0.012, modes: 3, from: 80, to: 260, ring: 1.8, body: 1.5 }, 6),
-      activity: new Smooth(5, this.dt), queue: [], wait: uniform(0.2, 1), popWait: uniform(3, 15), settle: uniform(30, 90), flare: 0,
+      flicker: [new Smooth(2.5, this.dt), new Smooth(0.2, this.dt)],
+      activity: new Smooth(8, this.dt), queue: [], wait: uniform(0.2, 1), popWait: uniform(8, 25), settle: uniform(30, 90), flare: 0,
+      shape: undefined, shaped: 0,
     };
   }
 
   /**
-   * A campfire 2.5 m away. What one hears is the wood: separate dry snaps, most of them faint and a few far louder, now and
-   * then a pocket of gas that pops with a woody body and, rarely, a log that settles. There are 5 to 6 snaps a second with
-   * the slider in the middle and 2 to 10 over its range, as in recordings (median 6, 2 to 13). The flame only murmurs far
-   * below them: any louder and it sounds like wind. Above about 100 Hz the murmur falls as f ** -3; recordings show that, and turbulent
-   * flames f ** -2.2 to f ** -3.4 (Chadwick and James 2011, after Clavin and Siggia 1991). Its puffs come at about
-   * 1.5 / sqrt(diameter in m) Hz (Cetegen and Ahmed 1993), too weak to stand out.
+   * A campfire 2.5 m away. What one hears is the wood: separate crackles, most of them quiet and a few far louder, alone and
+   * in bunches, now and then a dull pop and, rarely, a log that settles. There are about 4 a second with the slider in the
+   * middle, more or less from one stretch to the next, as in recordings (1 to 8 a second). Under them the draught only
+   * flutters below about 100 Hz, swelling and nearly gone again: a steady murmur sounds like wind. The pops, the settling
+   * log and what follows it are set by hand: no recording has them clearly enough to measure.
    */
   fire(kind) {
     const level = this.volume.campfire, dt = this.dt, { place } = kind;
-    const [beat, flutter, drift] = kind.flicker.map((s) => s.next());
+    const [swell, flutter] = kind.flicker.map((s) => s.next());
     this.tapInto("campfire");
     kind.flare *= Math.exp(-dt / 2);
-    // the flicker moves the roar by only a few dB: more would sound like gusts of wind
-    const blaze = Math.exp(0.14 * beat + 0.1 * flutter + 0.08 * drift + kind.flare);
+    const draught = clamp(0.65 + 0.4 * swell + 0.25 * flutter + kind.flare, 0.1, 2);
     const from = this.seen(place), { x, y, z } = place;
     const low = Math.log(45), top = Math.log(110);
-    this.paint((x) => between(x, low, top, 1.5), MURMUR * level ** 2 * blaze * blaze, from);
+    this.paint((x) => between(x, low, top, 1.5), MURMUR * (level * draught) ** 2, from);
     const more = clamp(2 * this.params.campfire, 0.4, 2); // a bigger fire snaps more often
-    const lively = more * Math.exp(0.15 * kind.activity.next()), hearth = { pan: from.pan, width: 0.08, az: Math.atan2(x, y), el: Math.atan2(z - HEAD, Math.hypot(x, y)) };
-    const later = (at, bank, amp) => kind.queue.push({ at, bank, amp });
-    /** Crackle loudness is heavy tailed: most are faint, a few stand out, up to 28 dB over the faintest. */
-    const strength = () => 0.06 * Math.min(32, (1 - Math.random()) ** -1);
+    const lively = more * Math.exp(0.45 * kind.activity.next()), hearth = { pan: from.pan, width: 0.08, az: Math.atan2(x, y), el: Math.atan2(z - HEAD, Math.hypot(x, y)) };
+    const later = (at, name, db, pitch, stretch) => kind.queue.push({ at, name, db, pitch, stretch });
+    const strength = () => {
+      const u = Math.random(), k = LOUDNESS.findIndex(([share]) => share > u), [below, quiet] = LOUDNESS[k - 1], [above, loud] = LOUDNESS[k];
+      return quiet + ((u - below) / (above - below)) * (loud - quiet);
+    };
     const any = () => {
-      const which = Math.random();
-      return which < 0.55 ? kind.tick : which < 0.8 ? kind.snap : kind.knock;
+      let which = Math.random();
+      for (const name in CRACKLES) if ((which -= CRACKLES[name]) < 0) return name;
+      return "click";
+    };
+    const one = (at) => {
+      const db = strength();
+      later(at, any(), db);
+      // a hard crack crunches: splinters give way right behind it
+      if (db > -8) for (let n = Math.floor(-Math.log(1 - Math.random()) * 0.8); n > 0; n--) later(at - Math.log(1 - Math.random()) * 0.02, "click", db - uniform(12, 22));
     };
     if ((kind.wait -= dt * lively) <= 0) {
       // a bunch: a split runs on through a piece of wood, one snap after the other
-      kind.wait = -Math.log(1 - Math.random()) / 0.3;
-      const many = 1 + Math.floor(-Math.log(1 - Math.random())), loud = strength();
+      kind.wait = -Math.log(1 - Math.random()) / 0.4;
       let at = 0;
-      for (let n = 0; n < many; n++) {
-        later(at, any(), Math.min(1.7, loud * Math.exp(0.8 * clamp(gauss(), -2, 1.5))));
+      for (let n = 1 + Math.floor(-Math.log(1 - Math.random()) * 2); n > 0; n--) {
+        one(at);
         at += -Math.log(1 - Math.random()) * 0.06;
       }
-      // a hard crack crunches: splinters give way right behind it
-      if (loud > 0.8) for (let n = 4; n > 0; n--) later(-Math.log(1 - Math.random()) * 0.02, kind.tick, loud * uniform(0.05, 0.3));
     }
-    // small ones on their own, all the time
-    for (let n = Math.floor(4.5 * lively * dt + Math.random()); n > 0; n--) later(Math.random() * dt, kind.tick, 0.8 * strength());
+    // the ones on their own
+    if (Math.random() < 1.4 * lively * dt) one(Math.random() * dt);
     if ((kind.popWait -= dt) <= 0) {
-      kind.popWait = logUniform([8, 40]);
-      const amp = 1.4 * uniform(0.6, 1);
-      later(0, kind.pop, amp);
-      if (Math.random() < 0.4) later(uniform(0.08, 0.3), kind.pop, 0.4 * amp);
+      // a pocket of gas bursts deep in a log
+      kind.popWait = logUniform([12, 50]);
+      later(0, "knock", uniform(-2, 1), uniform(0.55, 0.8), uniform(1.2, 1.6));
+      for (let n = Math.floor(4 * Math.random()); n > 0; n--) later(uniform(0.05, 0.4), any(), uniform(-24, -10));
       this.calls.push({ layer: "campfire", x, y, z, seconds: 0.4, loud: this.params.campfire * from.gain });
     }
     if ((kind.settle -= dt) <= 0) {
-      // a log gives way: it drops in a few dull knocks, the embers stir and the flame leaps up
+      // a log gives way: it drops with a few dull knocks, the embers crunch and the draught leaps up
       kind.settle = logUniform([60, 240]);
       let at = 0;
       for (let n = 0; n < 3; n++) {
-        later(at, kind.thud, 1.5 * 0.6 ** n * uniform(0.8, 1.2));
+        later(at, "knock", -3 - 5 * n + uniform(-2, 2), uniform(0.4, 0.55), uniform(1.6, 2.2));
         at += uniform(0.08, 0.25);
       }
-      for (let n = 0; n < 25; n++) later(0.1 + -Math.log(1 - Math.random()) * 0.5, any(), 0.7 * strength());
+      for (let n = 0; n < 24; n++) later(0.05 - Math.log(1 - Math.random()) * 0.45, Math.random() < 0.6 ? "crunch" : any(), strength() - 4);
       kind.flare = 0.7;
       this.calls.push({ layer: "campfire", x, y, z, seconds: 1.5, loud: this.params.campfire * from.gain });
     }
-    // every one that is due in this block, each as a single grain somewhere in it
+    // every one that is due in this block, made now and heard once
     kind.queue = kind.queue.filter((c) => {
       if ((c.at -= dt) > 0) return true;
-      this.scatter(c.bank, 1.0001 / dt, (level * c.amp) / (0.85 * Math.sqrt(HOP)), hearth, 0);
+      const grain = splinter(this.rate, this.crackles[c.name], c.pitch, c.stretch);
+      this.once(kind, grain, level * CRACK * 10 ** (Math.min(3, c.db) / 20), hearth);
       return false;
     });
+  }
+
+  /** Play `grain` of the `kind` once, `amp` times as loud, somewhere in this block and `from` around `pan` or `az`. */
+  once(kind, grain, amp, from) {
+    const [left, right] = this.tail, start = Math.floor(Math.random() * HOP), jitter = uniform(-from.width, from.width), { tap } = this;
+    if (this.headphones) {
+      const { rest } = this; // drops that wait to be filtered keep their turn
+      const [l, r] = this.through(grain, turnAt(Math.round((from.az + jitter) / (Math.PI / 6)) * (Math.PI / 6), from.el));
+      this.rest = rest;
+      for (let i = 0; i < l.length; i++) {
+        left[start + i] += amp * l[i];
+        right[start + i] += amp * r[i];
+      }
+    } else {
+      const angle = ((clamp((from.pan + jitter) * this.params.width, -1, 1) + 1) * Math.PI) / 4;
+      const l = Math.SQRT2 * amp * Math.cos(angle), r = Math.SQRT2 * amp * Math.sin(angle);
+      for (let i = 0; i < grain.length; i++) {
+        left[start + i] += grain[i] * l;
+        right[start + i] += grain[i] * r;
+      }
+    }
+    if (!tap) return;
+    if (kind.shaped < 8) { // the pitches of crackles, from the average of a few
+      const shape = this.shape(grain);
+      kind.shape = kind.shape?.map((v, p) => v + (shape[p] - v) / (kind.shaped + 1)) ?? shape;
+      kind.shaped++;
+    }
+    let energy = 0;
+    for (let i = 0; i < grain.length; i++) energy += grain[i] * grain[i];
+    for (let p = 0; p < POINTS; p++) tap[p] += ((amp * amp * energy) / HOP) * kind.shape[p];
   }
 
   /** Add running state: the tone colour wanders around the average by the typical `spread`. */
