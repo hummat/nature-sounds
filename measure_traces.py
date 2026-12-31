@@ -10,7 +10,7 @@ Each strike and each roar is first traced: how much power each band of pitches h
 and how much of it is noise, the way a vocoder takes a voice apart. Of the strikes what goes into the model are typical
 values, how widely they spread and how they change together, and the engine draws every strike from those. Of the roars the
 traced courses go into the model, and the engine blends every roar it makes from two of them. Of creaking wood it is
-the course of how fast it jumps and how loud it is, blended the same way.
+the course of how fast it jumps and how loud it is; the engine takes the rate from one and mixes the loudness of two.
 Recordings are under CC0 or CC BY.
 """
 
@@ -431,7 +431,61 @@ CREAKS: list[tuple[str, float, float]] = [
 CREAK_RATE, CREAK_STEP = 44100, 882  # 20 ms steps
 
 
-def creak(folder: pathlib.Path, source: str, at: float, seconds: float) -> dict:
+GROAN = 60  # more jumps a second than this have a pitch
+
+
+def semitones(a: float, b: float) -> float:
+    return float(12 * np.log2(b / a))
+
+
+def slip(rate: np.ndarray) -> tuple[int, int | None] | None:
+    """
+    The first slip of the tracing in the course of a groan, which no recording shows: a jump of more than 4 semitones
+    that comes back within 0.16 s (returns where it starts and ends) or that lands near half or double (where it starts,
+    and None). Changes between clicks and groan are no slips.
+    """
+    for i in range(1, len(rate)):
+        before = rate[i - 1]
+        if before <= GROAN or abs(semitones(before, rate[i])) <= 4:
+            continue
+        for k in range(i + 1, min(i + 9, len(rate))):
+            if rate[k] > GROAN and abs(semitones(before, rate[k])) <= 4 and abs(semitones(rate[k - 1], rate[k])) > 4:
+                return i, k
+        if len(rate) > i + 2 and min(rate[i : i + 3]) > GROAN and abs(abs(semitones(before, rate[i])) - 12) < 2.5:
+            return i, None
+    # a V: down and up again within 0.16 s on either side, even where no single step is that large
+    for j in range(1, len(rate) - 1):
+        left, right = max(0, j - 8) + int(np.argmax(rate[max(0, j - 8) : j])), j + 1 + int(np.argmax(rate[j + 1 : j + 9]))
+        lower = min(rate[left], rate[right])
+        if lower > GROAN and semitones(lower, rate[j]) < -6:
+            return left + 1, right
+    return None
+
+
+def unslipped(rate: np.ndarray) -> np.ndarray | None:
+    """`rate` with its slips put back into line, or None if that does not settle them."""
+    rate = rate.copy()
+    for _ in range(10):
+        found = slip(rate)
+        if not found:
+            return rate
+        i, k = found
+        if k:
+            rate[i:k] = np.geomspace(rate[i - 1], rate[k], k - i + 2)[1:-1]
+            continue
+        # the shorter of the two stretches beside the leap is the slipped one
+        leaps = [j for j in range(1, len(rate)) if abs(semitones(rate[j - 1], rate[j])) > 4]
+        start = max((j for j in leaps if j < i), default=0)
+        end = min((j for j in leaps if j > i), default=len(rate))
+        times = 2.0 if rate[i - 1] > rate[i] else 0.5
+        if end - i <= i - start:
+            rate[i:end] *= times
+        else:
+            rate[start:i] /= times
+    return None
+
+
+def creak(folder: pathlib.Path, source: str, at: float, seconds: float) -> dict | None:
     """
     The course of one creak: how many jumps of the sliding wood there are a second, and how loud it is, in steps of 20 ms.
     A groan has a pitch, which is the rate; single clicks are counted one by one.
@@ -469,7 +523,17 @@ def creak(folder: pathlib.Path, source: str, at: float, seconds: float) -> dict:
     rate, level = rate[first:last], level[first:last]
     known = np.flatnonzero(rate)
     rate = np.exp(np.interp(np.arange(len(rate)), known, np.log(rate[known])))
-    rate = np.exp(median_filter(np.log(np.clip(rate, 5, 800)), 5, mode="nearest"))
+    rate = unslipped(np.exp(median_filter(np.log(np.clip(rate, 5, 800)), 5, mode="nearest")))
+    if rate is None:
+        return None
+    # the engine lowers fast rates and moves each creak up or down by up to a fifth, which can turn another leap into one
+    # of about an octave: drop those too
+    heard = np.where(rate > GROAN, GROAN * (rate / GROAN) ** 0.65, rate)
+    for moved in (heard * np.exp(higher) for higher in np.linspace(-0.2, 0.2, 21)):
+        # a leap of more than an octave too: drawn longer, one of its two halves sounds like a leap of an octave
+        leap = (np.minimum(moved[1:], moved[:-1]) > GROAN) & (np.abs(12 * np.log2(moved[1:] / moved[:-1])) > 9.5)
+        if leap.any() or slip(moved):
+            return None
     loud = np.maximum(20 * np.log10(level / level.max() + 1e-9), -30)
     return {"rate": np.round(rate).astype(int).tolist(), "level": np.round(loud).astype(int).tolist()}
 
@@ -489,7 +553,7 @@ if __name__ == "__main__":
     model = json.loads(goal.read_text())
     model["thunder"] = rounded(thunder(folder))
     model["stag"] = stag(folder)
-    model["creak"] = [creak(folder, *row) for row in CREAKS]
+    model["creak"] = [course for row in CREAKS if (course := creak(folder, *row))]
     model["calls"].pop("roar", None)
     print({name: f"{len(json.dumps(model[name], separators=(',', ':'))) / 1000:.1f} KB" for name in ("thunder", "stag", "creak")})
     goal.write_text(json.dumps(model, separators=(",", ":")))

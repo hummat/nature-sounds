@@ -20,7 +20,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds and sheet metal rings for a moment. On water, bigger drops pull bubbles under, and those ring too.
 
-**Creaking trees** are two trunks or boughs that sway at their own pace and rub on each other. The wood sticks, then gives way in small sharp jumps: a few of them are heard as single clicks, many as a rattle or a groan with all its overtones, and one creak goes from one to the other. How fast the jumps come and how loud they are follows a blend of two creaks traced in recordings. A gust brings one to three creaks, then the wood is quiet for a while, and in calm air it says nothing. The high squeaks of the recordings are lowered.
+**Creaking trees** are two trunks or boughs that sway at their own pace and rub on each other. The wood sticks, then gives way in small sharp jumps: a few of them are heard as single clicks, many as a rattle or a groan with all its overtones, and one creak goes from one to the other. How fast the jumps come follows a creak traced in a recording, and how loud they are a mix of two. A gust brings one to three creaks, then the wood is quiet for a while, and in calm air it says nothing. The high squeaks of the recordings are lowered.
 
 **The brook** gurgles because water traps air behind the stones. The bubbles ring, and bigger ones ring lower. Several places along the stream each gurgle in their own way.
 

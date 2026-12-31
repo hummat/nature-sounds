@@ -2031,25 +2031,18 @@ function creaker(place) {
  */
 class Creak {
   constructor(courses, modes, loud) {
-    const course = any(courses), typical = (c) => c.rate.reduce((sum, r) => sum + Math.log(r), 0) / c.rate.length, own = typical(course);
-    const alike = (c) => Math.abs(Math.log(c.rate.length / course.rate.length)) + Math.abs(typical(c) - own);
-    // the most alike of a few others
-    let partner = course, least = Infinity;
-    for (let k = 0; k < 8; k++) {
-      const other = any(courses), apart = alike(other);
-      if (other !== course && apart < least) [partner, least] = [other, apart];
-    }
-    const weight = uniform(0.2, 0.8), n = Math.max(8, Math.round(((1 - weight) * course.rate.length + weight * partner.rate.length) * uniform(0.85, 1.15)));
-    const mixed = (key, map) => {
-      const a = resample(course[key].map(map), n), b = resample(partner[key].map(map), n);
-      return a.map((v, i) => (1 - weight) * v + weight * b[i]);
-    };
-    const higher = uniform(-0.2, 0.2), tune = uniform(0.94, 1.06);
+    // The rate is that of one traced creak, a little higher or lower and slower: mixing two rates would make jumps that no
+    // wood makes. The loudness goes some of the way to that of another.
+    const course = any(courses), other = any(courses), weight = uniform(0.2, 0.8);
+    // never shorter than traced, or a slow bend would turn into a sudden one
+    const n = Math.max(8, Math.round(course.rate.length * uniform(1, 1.25)));
+    const own = resample(course.level, n), theirs = resample(other.level, n);
+    const higher = uniform(-0.2, 0.2), tune = uniform(0.94, 1.06), played = (r) => Math.log(r > 60 ? 60 * (r / 60) ** 0.65 : r) + higher;
     Object.assign(this, {
       wait: 0, seconds: 0.02 * n, loud, age: 0, phase: 0, next: Math.random(), carry: 0, low: 0, top: 0, in1: 0, in2: 0, out1: 0, out2: 0,
       // ln of the jumps a second, the fast ones lowered, and the loudness as an amplitude
-      rate: mixed("rate", (r) => Math.log(r > 60 ? 60 * (r / 60) ** 0.65 : r) + higher),
-      level: mixed("level", (db) => db).map((db) => 10 ** (db / 20)),
+      rate: resample(course.rate.map(played), n),
+      level: own.map((db, i) => 10 ** (((1 - weight) * db + weight * theirs[i]) / 20)),
       modes: modes.map(([hz, share, fade]) => ({ hz: hz * tune, share, fade, y1: 0, y2: 0, x1: 0, x2: 0 })),
     });
   }
@@ -4269,8 +4262,8 @@ class Engine {
 
   /**
    * One creak: the contact of `tree` slides for a while, and `speed` is how fast the two move apart. How long it takes, how
-   * fast the jumps come and how loud they are follows a blend of two traced creaks, from single clicks through a rattle
-   * into a groan and back.
+   * fast the jumps come and how loud they are follows traced creaks, from single clicks through a rattle into a groan and
+   * back.
    */
   stroke(kind, tree, speed) {
     const effort = clamp(speed / 0.5, 0.5, 1.6), from = this.seen(tree);
