@@ -1538,7 +1538,7 @@ const PAST = [[-8, -3], [-3, 1], [2, 3], [8, 5]];
 const AUDIBLE = 0.003, MASTER = 0.17;
 /** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down. */
 const CEILING = 0.7 / MASTER;
-const rounded = (v) => (Math.abs(v) < CEILING / 2 ? v : v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4)));
+const rounded = (v) => v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4)); // for every sample: starting only at a certain level makes a step, which crackles
 /** Sound profiles hold the power of a layer at this many pitches, evenly spaced by ear between 35 and 12000 Hz. */
 const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
 
