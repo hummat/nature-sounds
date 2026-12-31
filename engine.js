@@ -8,7 +8,8 @@
 // `way` tells what arrives from there. Two channels are made from it for loudspeakers (only loudness differs) or, with
 // `params.ears`, for headphones: a measured head filters every direction (see `Ears`). `params.place` is where the listener
 // is: 0 in front of everything, 1 in the middle with only the water ahead, 2 with everything around, the water too (see `at`).
-// `params.background` makes the sounds in `STEADY` louder or softer than the others, in dB.
+// `params.background` makes what goes on without a pause louder or softer than the rest, in dB: the sounds in `STEADY` and the
+// roar of the surf further off.
 const N = 2048, HOP = 512, HALF = N / 2, BANDS = 32, LEVELS = 10, COMPS = 6, MODS = 12;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const uniform = (lo, hi) => lo + (hi - lo) * Math.random();
@@ -1243,7 +1244,7 @@ const BALANCE = {
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
 /** What goes on without a pause, and so covers everything else. */
-const STEADY = ["original", "open", "mountain", "forest", "distant"];
+const STEADY = ["original", "open", "mountain", "forest", "distant", "brook"];
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
  * recordings. The first three are small and clatter.
@@ -2307,7 +2308,7 @@ class Engine {
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
       ears: 0, // 0: loudspeakers, where `width` sets how far apart the channels are; 1: headphones
       place: 0, // 0: everything is ahead, 1: around the listener, but the water ahead, 2: everything around
-      background: 0, // dB on top for the layers in `STEADY`; it changes how loud they are, but neither the creaking trees nor `weather`
+      background: 0, // dB on top for the layers in `STEADY` and the far surf; it changes how loud they are, but neither the creaking trees nor `weather`
       lightning: 0, strikes: 2, distance: 4, power: 0.5, bangs: 0, // strikes per minute, distance in km; lightning is only seen, never heard
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
@@ -4220,8 +4221,9 @@ class Engine {
     // with the sea all around, the noise of the far surf comes from everywhere and the waves break on every side
     const around = this.stance[2];
     const out = { ...toward(0.3 * far.sway.next()), around };
-    this.add(kind, bed, bed, gainDb + far.gain, far.tilt, out, far.flutter.next(this.basis), 0, true, this.air(SEA));
-    this.alongShore(kind, tide, gainDb);
+    const roar = gainDb + 20 * Math.log10(this.backdrop); // unlike the waves close by, the surf further off never pauses
+    this.add(kind, bed, bed, roar + far.gain, far.tilt, out, far.flutter.next(this.basis), 0, true, this.air(SEA));
+    this.alongShore(kind, tide, roar);
     const group = kind.groups.next();
     kind.beat = kind.period.next();
     kind.wait -= dt / this.params.spacing; // counted in waves, so a new spacing applies at once

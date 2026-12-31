@@ -42,7 +42,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 - Pick a preset, like "Evening lake" or "Summer storm". A click on the landscape starts and stops the sound.
 - Press "Random mix" for something new. The button next to it opens the rules, and closes them again: which sounds may be combined, whether the mix changes on its own, and what it may change.
-- Below the presets are the settings for everything at once. "Background noise" sets how loud steady wind and distant rain are compared with everything else. Pull it to the left for single sounds with quiet between them, or to the right to cover noise around you. Presets and random mixes leave it alone.
+- Below the presets are the settings for everything at once. "Background noise" sets how loud everything without a pause is compared with the rest: wind, distant rain, a brook and the surf further off. Pull it to the left for single sounds with quiet between them, or to the right to cover noise around you. Presets and random mixes leave it alone.
 - The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers".
 - Choose where sounds come from: "The front", "Around you" or "Everywhere". With loudspeakers, this only moves sounds left and right. Headphones start with "Around you" and loudspeakers with "The front", and your own choice is remembered for each of them.
 - Further down, every kind of sound has a line that says what is playing. Open it for the sliders, or switch the whole group off with the button on the right. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.

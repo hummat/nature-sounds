@@ -25,7 +25,7 @@ const SECTIONS = {
 };
 const LAYERS = Object.keys(PROFILES), shownValue = {}, live = {}; // live: the small profile above the slider of each sound
 const LISTENER = { volume: "loudness", background: "steady" }; // these belong to the listener, so no mix or preset touches them
-const STEADY = ["original", "open", "mountain", "forest", "distant"]; // what `background` changes, as in the engine
+const STEADY = ["original", "open", "mountain", "forest", "distant", "brook"]; // what `background` changes, as in the engine
 const controls = $("controls");
 for (const [group, [title, rows]] of Object.entries(SECTIONS)) {
   const made = rows.map(([name, label, value = 0, min = 0, max = 1, step = 0.01, text]) =>
@@ -134,7 +134,10 @@ const waiting = ["birds", "animals"].flatMap((group) => {
   list.className = "names";
   list.role = "group";
   list.ariaLabel = `More ${title.toLowerCase()}`;
-  $(`group-${group}`).querySelector(".rows").append(list);
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = "Tap a name to add it.";
+  $(`group-${group}`).querySelector(".rows").append(hint, list);
   return rows.filter(([name]) => LAYERS.includes(name)).map(([name, label]) => {
     const slider = $(name), row = slider.closest(".row"), tick = ticks.find((t) => t.value === name);
     const add = document.createElement("button"), drop = document.createElement("button");
