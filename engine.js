@@ -1350,14 +1350,14 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "bittern", "eagleowl", "hoopoe", "geese", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
-  deer: 1.5, seals: 3.8,
+  deer: 1.5, seals: 3.8, bittern: 7, eagleowl: 4, hoopoe: 0, geese: 0,
   brook: 2.8, campfire: 13.5, creak: 10,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
@@ -1461,6 +1461,11 @@ const BIRDS = {
   swift: { sing: "screamingParty", places: [[0, 18, 12]], bout: [[30, 100], [20, 90]], pause: [3, 18], shift: -4 },
   crane: { sing: "flock", places: [[0, 200, 130]], bout: [[200, 500], [60, 200]] },
   nightjar: { sing: "churr", places: [[-0.45, 90, 5], [0.65, 170, 8]], bout: [[60, 200], [20, 90]] },
+  // heard over kilometres: far off in the reeds, and on a cliff with the female farther off
+  bittern: { sing: "booming", places: [[0.35, 400, 0.5]], bout: [[60, 200], [30, 120]] },
+  eagleowl: { sing: "hooting", places: [[-0.4, 350, 30], [0.6, 550, 25]], bout: [[100, 300], [60, 240]] },
+  hoopoe: { sing: "hooping", places: [[0.45, 40, 8], [-0.7, 130, 12]], bout: [[40, 150], [25, 100]], answer: 0.3 },
+  geese: { sing: "skein", places: [[0, 90, 70]], bout: [[200, 500], [60, 200]] },
 };
 /** Points of a note's curves that are compared. */
 const COMPARED = 8;
@@ -1723,6 +1728,52 @@ class Call {
     }
     return true;
   }
+}
+
+/**
+ * A call with many strong overtones at a fraction of the cost of `Call`: one period of the voice, with all of them, is
+ * worked out beforehand (`table`, see `wave`) and read at the pitch of the curve. Pitch and loudness follow `call` as
+ * there; the colour of the voice stays the same through the call, and there is no breath beside it.
+ */
+class Honk extends Call {
+  constructor(options) {
+    super(options);
+    this.table = options.table;
+  }
+  play(block, rate) {
+    let i = 0;
+    if (this.wait > 0) {
+      i = Math.min(block.length, Math.ceil(this.wait * rate));
+      this.wait -= i / rate;
+    }
+    if (i === block.length) return true;
+    this.breath ??= new Breath(rate, this.rough[1]);
+    const { pitch, level, last, table, growl } = this, breath = this.breath.next(), rough = this.rough[0];
+    while (i < block.length) {
+      const u = this.age / rate / this.length;
+      if (u >= 1) return false;
+      const at = u * last, k = Math.min(last - 1, Math.floor(at)), x = at - k;
+      const step = (2 ** (pitch[k] + (pitch[k + 1] - pitch[k]) * x) * table.length) / rate;
+      this.beat += (growl[1] * uniform(0.4, 1.6) * 16) / rate;
+      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, this.rise * u, this.fall * (1 - u)));
+      const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16, mask = table.length - 1;
+      let { now, phase } = this;
+      this.age += until - i;
+      for (; i < until; i++) {
+        now += slope;
+        block[i] += now * table[(phase += step) & mask] * (1 + rough * breath[i]);
+      }
+      this.now = now;
+      this.phase = phase % table.length;
+    }
+    return true;
+  }
+}
+
+/** One period of a voice with the overtones `db`, the first one first, each `tilt` dB per overtone softer, for `Honk`. */
+function wave(db, tilt) {
+  const levels = db.map((v, n) => 10 ** ((v + tilt * n) / 20));
+  return Float32Array.from({ length: 1024 }, (_, i) => overtones(levels, i / 1024));
 }
 
 /** A call of a bird on the wing, which flies straight past: `at(seconds into the call)` is where it is then. */
@@ -3258,6 +3309,147 @@ class Engine {
     state.busy = end;
     if (first) tell(first, end);
     state.wait = logUniform([0.15, 1.2]);
+  }
+
+  /**
+   * A bittern booms in series: a few short pumps of air, ever louder and closer together, then booms about 2.3 s apart,
+   * each after a breath in, which is higher and far fainter. Booms and breaths follow measured ones. Real booms have next
+   * to no overtones (50 dB or more below the tone in the cleanest recordings), which small loudspeakers can't play, so
+   * faint ones are added by hand.
+   */
+  booming(name, state, { call, tell }) {
+    const bird = state.birds[0], units = this.measured.bittern;
+    const booms = units.map((u) => u.at(-1)), breaths = units.filter((u) => u.length > 1 && u[0].seconds > 0.2).map((u) => u[0]);
+    const sing = (wait, pool, hz, loud, more) => {
+      const note = any(pool), made = mixNote(note, kinship(note, pool));
+      const sung = this.chirp(call, name, bird, { ...made, loud: 0, overtones: [0, -23, -30, -40] }, {
+        wait: 0.002 + wait, shift: (hz * bird.pitch * uniform(0.99, 1.01)) / middlePitch(made), bright: 0, rough: [0.04, 60], growl: [uniform(0.05, 0.15), 5], wet: 0.2, ...more,
+      });
+      sung.note.loud *= loud;
+      return sung;
+    };
+    // the breath in, with air to be heard in it
+    const breathe = (wait, loud, stretch) => sing(wait, breaths, 178, loud, { stretch, air: [0.08, 150, 340] });
+    let at = 0;
+    for (let n = count([2, 4]), k = 0; k < n; k++) {
+      breathe(at, 0.07 + 0.11 * (k / n) * uniform(0.8, 1.2), uniform(0.6, 0.8));
+      at += 0.75 - 0.3 * (k / n) + uniform(-0.05, 0.05);
+    }
+    const beat = uniform(2.15, 2.45), series = count([3, 5]);
+    let first, end = at;
+    for (let k = 0; k < series; k++) {
+      const start = at + k * beat * uniform(0.985, 1.015) + 0.45;
+      breathe(start - uniform(0.36, 0.46), 0.12 * uniform(0.7, 1.2), uniform(0.9, 1.15));
+      // the first boom of a series is the weakest
+      const boom = sing(start, booms, 154, (k ? uniform(0.85, 1) : 0.65) * 1.3, { stretch: uniform(1.05, 1.3) });
+      tell(boom, 0.6);
+      first ??= boom;
+      end = start + 0.7;
+    }
+    state.busy = end;
+    state.wait = logUniform([18, 60]);
+  }
+
+  /**
+   * An eagle owl calls "oo-hu" every few seconds. Now and then the female, higher and less even, answers for a while.
+   * Each hoot is made new from measured ones.
+   */
+  hooting(name, state, { call, tell }) {
+    const [male, female] = state.birds;
+    if (Math.random() < 0.15) state.duet = !state.duet;
+    const hoot = (bird, wait, pool, hz, loud) => {
+      const note = any(pool), made = mixNote(note, kinship(note, pool)), shift = (hz * bird.pitch * uniform(0.99, 1.01)) / middlePitch(made);
+      const sung = this.chirp(call, name, bird, made, { wait: 0.002 + wait, shift, stretch: uniform(0.92, 1.1), bright: -1, rough: [0.1, 90], air: [0.025, 150, 2 * hz], growl: [uniform(0.02, 0.08), 6], wet: 0.18 });
+      sung.note.loud *= loud;
+      tell(sung, sung.note.length);
+      return wait + sung.note.length;
+    };
+    let end = hoot(male, 0, this.measured.eagleowl, 360, uniform(0.85, 1.05));
+    if (state.duet ? Math.random() < 0.8 : Math.random() < 0.04) end = hoot(female, end + uniform(1, 3.5), this.measured.eagleowlher, 485, 0.75);
+    state.busy = end;
+    state.wait = logUniform([5.5, 10]);
+  }
+
+  /**
+   * A hoopoe's "hoop-hoop-hoop": mostly three soft, hollow notes about a fifth of a second apart, then a second or two of
+   * silence. Each bird has its own pitch, pace and number. Most of each note is its tone; the faint overtones and the breath
+   * are what the cleaner recordings show (3rd about 40 dB below).
+   */
+  hooping(name, state, { call, tell }) {
+    const def = BIRDS[name], bird = state.birds[state.turn], pool = this.phrases(name, true).map((p) => p.sections[0].notes[0]);
+    bird.hz ??= uniform(540, 600);
+    bird.beat ??= uniform(0.195, 0.225);
+    bird.hoops ??= any([2, 3, 3, 3, 3, 3, 4]);
+    const hoops = Math.max(2, bird.hoops + (Math.random() < 0.2 ? any([-1, 1]) : 0));
+    let at = 0, first, end = 0;
+    for (let k = 0; k < hoops; k++, at += bird.beat * uniform(0.96, 1.04)) {
+      const note = any(pool), made = mixNote(note, kinship(note, pool));
+      const sung = this.chirp(call, name, bird, { ...made, loud: 0, overtones: [0, -45, -38] }, {
+        wait: 0.002 + at, shift: (bird.hz * bird.pitch * uniform(0.995, 1.005)) / middlePitch(made), stretch: uniform(0.95, 1.15), bright: 0, rough: [0.1, 150], air: [0.06, 90, bird.hz], wet: 0.15,
+      });
+      sung.note.loud *= k ? uniform(0.85, 1) : uniform(0.6, 0.8);
+      first ??= sung;
+      end = at + sung.note.length;
+    }
+    state.busy = end;
+    tell(first, end);
+    if (Math.random() < def.answer) {
+      state.turn = (state.turn + 1) % state.birds.length;
+      state.wait = uniform(0.5, 1.5);
+    } else state.wait = Math.random() < 0.08 ? uniform(4, 12) : logUniform([1.1, 2.3]);
+  }
+
+  /**
+   * A skein of greylag geese passes over, coming, overhead and gone: six to ten birds in a lopsided V, each with its
+   * own pitch, colour of voice, way of calling and pace, so that they sound like a flock and not like one goose many
+   * times. Their calls of one to three syllables are made new from measured ones.
+   */
+  skein(name, state, { call, tell }) {
+    const calls = this.measured.goose, syllables = (this.gooseSyllables ??= calls.flat());
+    const [[, far, z]] = BIRDS[name].places;
+    if (!state.flight) {
+      const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(180, 320), speed = way * uniform(13, 18), size = count([6, 10]);
+      const members = Array.from({ length: size }, (_, n) => {
+        const rank = Math.ceil(n / 2), side = n % 2 ? 1 : -1;
+        return {
+          dx: -way * rank * uniform(3.5, 7), dy: side * rank * uniform(2, 4.5), dz: uniform(-3, 3),
+          voice: uniform(0.86, 1.14), timbre: Array.from({ length: 18 }, () => uniform(-3, 3)), tables: new Map(), long: uniform(0.85, 1.15), loud: uniform(0.45, 1),
+          own: [any(calls), any(calls), any(calls)], every: uniform(3.5, 8), next: uniform(0, 6),
+        };
+      });
+      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members };
+      state.birds = [{ x, y: far * uniform(0.5, 1.6), z: z * uniform(0.7, 1.3), behind: way > 0 }];
+    }
+    const { flight } = state, [flock] = state.birds, window = 0.5;
+    for (const goose of flight.members) {
+      while (goose.next < flight.t + window) {
+        const at = Math.max(0, goose.next - flight.t), phrase = any(goose.own);
+        const place = { x: flock.x + flight.speed * at + goose.dx, y: flock.y + goose.dy, z: flock.z + goose.dz, behind: flock.behind };
+        // coming it sounds higher, going lower
+        const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
+        const shift = goose.voice * uniform(0.97, 1.03) * (SPEED / (SPEED - closing)), loud = goose.loud * uniform(0.6, 1);
+        let first;
+        for (const syllable of phrase) {
+          const made = mixNote(syllable, kinship(syllable, syllables));
+          let table = goose.tables.get(syllable);
+          // The two lowest overtones are no stronger than in the clean calls (wind adds to them in others), and those above
+          // 3.5 kHz a little softer than measured, set by hand.
+          if (!table) goose.tables.set(syllable, (table = wave(syllable.overtones.map((db, k) => Math.min(db, k < 2 ? -24 : 0) + goose.timbre[k] - (k > 13 ? 4 : 0)), -0.4)));
+          const sung = this.chirp(call, name, place, made, {
+            wait: 0.002 + at + syllable.at * goose.long * uniform(0.95, 1.05), shift, stretch: goose.long * uniform(0.92, 1.1),
+            // no echo: up in the open sky there is nothing to throw the calls back, and it saves time
+            rough: [0.1, 300], growl: [uniform(0.05, 0.2), uniform(30, 55)], wet: 0, table,
+          }, Honk);
+          sung.note.loud *= loud;
+          first ??= sung;
+        }
+        tell(first, phrase.at(-1).at + phrase.at(-1).seconds);
+        // now and then one calls again at once
+        goose.next = Math.max(goose.next, flight.t) + (Math.random() < 0.25 ? uniform(0.4, 0.7) : goose.every * uniform(0.6, 1.8));
+      }
+    }
+    state.busy = window - this.dt / 2;
+    state.wait = 0;
   }
 
   /**
