@@ -2,7 +2,7 @@
 
 **[Listen here](https://hummat.github.io/nature-sounds/)**: endless wind, waves, rain, thunder and animals, generated live in your browser.
 
-![Three phone screens: a lake at night and a forest by day, where every hill is one of the sounds playing, and the settings for random mixes](phone.webp)
+![Three phone screens: a lake at night and a forest by day, where every hill is one of the sounds playing, and a thunderstorm above the settings, with one line for each kind of sound that says what is playing](phone.webp)
 
 ## Why?
 
