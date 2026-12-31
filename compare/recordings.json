@@ -371,5 +371,15 @@
  {"id": 790754, "user": "JWS24", "sound": "campfire", "parts": [[1, 13], [14, 26]], "labels": {}, "note": "Open log fire.", "licence": "CC0"},
  {"id": 721816, "user": "ghosting11", "sound": "campfire", "parts": [[19, 31], [31, 43], [47, 59]], "labels": {}, "note": "Campfire in the desert at night, after the coyotes; a faint road far off.", "licence": "CC0"},
  {"id": 714776, "user": "KVV_Audio", "sound": "campfire", "parts": [[1, 13], [20, 32], [36, 48]], "labels": {}, "note": "Backyard campfire in winter.", "licence": "CC0"},
- {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"}
+ {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"},
+{"id": 210511, "user": "Yuval", "sound": "sheep", "parts": [[1.3,2.4],[6,7.1],[12.9,13.85],[21.55,22.75]], "labels": {}, "note": "A ewe bleating, clean.", "licence": "CC0"},
+{"id": 529602, "user": "irsf", "sound": "sheep", "parts": [[2.35,3.85],[11.35,12.65],[16.75,18.35]], "labels": {}, "note": "A ewe, deep bleats.", "licence": "CC BY"},
+{"id": 65741, "user": "dobroide", "sound": "sheep", "parts": [[1.45,2.75],[6.1,7.2],[31.5,32.85]], "labels": {}, "note": "A sheep with a strong quaver in its bleat, Spain.", "licence": "CC BY"},
+{"id": 75190, "user": "HerbertBoland", "sound": "sheep", "parts": [[0.7,2.4]], "labels": {}, "note": "A sheep, deep.", "licence": "CC BY"},
+{"id": 119161, "user": "reinsamba", "sound": "sheep", "parts": [[20.9,22.2]], "labels": {}, "note": "A sheep, strong quaver.", "licence": "CC BY"},
+{"id": 710297, "user": "michaelperfect", "sound": "sheep", "parts": [[0,1.4]], "labels": {}, "note": "A Norwegian sheep calling its lamb.", "licence": "CC0"},
+{"id": 182509, "user": "swiftoid", "sound": "sheep", "parts": [[1.1,2.65]], "labels": {}, "note": "A lamb and its mother.", "licence": "CC0"},
+{"id": 692899, "user": "satoristudios3", "sound": "sheep", "parts": [[0.15,1.05],[2.35,3.5]], "labels": {}, "note": "Shetland sheep, high bleats.", "licence": "CC0"},
+{"id": 2157587, "user": "kupferglucke", "sound": "sheep", "parts": [[1.45,2.25]], "labels": {}, "note": "A sheep.", "url": "https://static.inaturalist.org/sounds/2157587.m4a", "page": "https://www.inaturalist.org/observations/399915832", "licence": "CC BY"},
+{"id": 756345, "user": "ahaislip", "sound": "sheep", "parts": [[6.55,7.75],[19.1,20.5]], "labels": {}, "note": "Sheep bleating.", "url": "https://static.inaturalist.org/sounds/756345.m4a", "page": "https://www.inaturalist.org/observations/170349678", "licence": "CC0"}
 ]

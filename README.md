@@ -81,7 +81,7 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | `sw.js` | offline use |
 | `manifest.webmanifest`, `icon.svg`, `icon-*.png` | name and icon of the installed app; the PNGs are drawn from `icon.svg` without its round corners |
 | `analyse.py` | recreates wind and waves in `model.json` from a folder of recordings named `<freesound id>.mp3` |
-| `measure_calls.py` | downloads recordings of birds, toads, whales, deer and seals and updates the measured calls in `model.json` |
+| `measure_calls.py` | downloads recordings of birds, toads, whales, deer, seals and sheep and updates the measured calls in `model.json` |
 | `measure_animals.py` | downloads recordings of most other animals and prints pitch, length and rhythm of their calls |
 | `measure_rain.py` | does the same for single drops on leaves, tents, roofs and metal |
 | `compare/` | compares every sound with real recordings, see [below](#comparing-with-real-recordings) |
@@ -155,6 +155,7 @@ The physics behind the sounds:
 - **Curlew:** season and time of day after Kayser (1999)
 - **Nightjar:** two churring phrases at about 27 and 40 pulses a second, the shorter one softer, after Hunter (1980, The Condor 82)
 - **Red deer:** the resonances of the throat, which gets longer while the stag roars, after [Fitch and Reby (2001)](https://doi.org/10.1098/rspb.2001.1704)
+- **Sheep:** bleats traced from recordings and mixed anew, their quaver drawn anew; each ewe and lamb keeps its own pitch and spectrum, by which they know each other ([Searby and Jouventin 2003](https://doi.org/10.1098/rspb.2003.2442)); low closed-mouth answers of ewes after the [thesis of Barluet de Beauchesne (2023)](https://theses.hal.science/tel-04540626); pitches checked against Naekawa (2008, Japanese Journal of Sheep Science 45)
 - **Field cricket:** chirps and pulses after [Scheuber and others (2004)](https://doi.org/10.1098/rspb.2004.2907) and [Hirtenlehner and Römer (2014)](https://doi.org/10.1007/s00359-014-0881-7)
 - **Water frogs:** the long mating call after Schneider (1996, Decheniana)
 - **Midwife toad:** pitch and length of the call after the thesis of Bosch (2000, Universidad Complutense)
@@ -173,7 +174,7 @@ The physics behind the sounds:
 - **Skylark:** a song flight of several minutes without a break after [Briefer and others (2008)](https://doi.org/10.1242/jeb.013359)
 - **Thunder:** shock waves after [Few (1969)](https://doi.org/10.1029/jc074i028p06926) and [Jones, Goyer and Plooster (1968)](https://doi.org/10.1029/JB073i010p03121)
 
-There are 369 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
+There are 379 recordings, from [Freesound](https://freesound.org) and, for some animals, [iNaturalist](https://www.inaturalist.org):
 
 <details>
 <summary>List of recordings</summary>
@@ -204,6 +205,7 @@ There are 369 recordings, from [Freesound](https://freesound.org) and, for some 
 - **Wolves:** [500646](https://freesound.org/people/betchkal/sounds/500646/) by betchkal, [762242](https://freesound.org/people/Sacha.Julien/sounds/762242/) by Sacha.Julien, [253087](https://freesound.org/people/YleArkisto/sounds/253087/) by YleArkisto, [143568](https://freesound.org/people/ondrosik/sounds/143568/) by ondrosik, [158780](https://freesound.org/people/Paresh/sounds/158780/) by Paresh
 - **Red deer:** [757773](https://freesound.org/people/naturenotesuk/sounds/757773/) by naturenotesuk, [776204](https://freesound.org/people/Robert.Crosley/sounds/776204/) by Robert.Crosley, [104609](https://freesound.org/people/dobroide/sounds/104609/) and [104656](https://freesound.org/people/dobroide/sounds/104656/) by dobroide, [826421](https://freesound.org/people/Sadiquecat/sounds/826421/) by Sadiquecat
 - **Grey seals:** [740052](https://freesound.org/people/naturenotesuk/sounds/740052/) by naturenotesuk, [862151](https://freesound.org/people/Sandy-Ogilvie/sounds/862151/) by Sandy-Ogilvie, [495933](https://freesound.org/people/schaarsen/sounds/495933/) by schaarsen
+- **Sheep:** [210511](https://freesound.org/people/Yuval/sounds/210511/) by Yuval, [529602](https://freesound.org/people/irsf/sounds/529602/) by irsf, [65741](https://freesound.org/people/dobroide/sounds/65741/) by dobroide, [75190](https://freesound.org/people/HerbertBoland/sounds/75190/) by HerbertBoland, [119161](https://freesound.org/people/reinsamba/sounds/119161/) by reinsamba, [710297](https://freesound.org/people/michaelperfect/sounds/710297/) by michaelperfect, [182509](https://freesound.org/people/swiftoid/sounds/182509/) by swiftoid, [692899](https://freesound.org/people/satoristudios3/sounds/692899/) by satoristudios3
 - **Brook:** [620566](https://freesound.org/people/nlux/sounds/620566/) by nlux, [488324](https://freesound.org/people/Irolan/sounds/488324/) by Irolan, [559955](https://freesound.org/people/Cinetony/sounds/559955/) by Cinetony, [833140](https://freesound.org/people/gregwht/sounds/833140/) by gregwht, [826598](https://freesound.org/people/pepasystem/sounds/826598/) by pepasystem, [697496](https://freesound.org/people/Geoff-Bremner-Audio/sounds/697496/) by Geoff-Bremner-Audio, [184191](https://freesound.org/people/thorvandahl/sounds/184191/) by thorvandahl, [833315](https://freesound.org/people/George_Papargyris/sounds/833315/) by George_Papargyris
 - **Campfire:** [681366](https://freesound.org/people/SKrafft/sounds/681366/) by SKrafft, [695769](https://freesound.org/people/RyanKingArt/sounds/695769/) by RyanKingArt, [40699](https://freesound.org/people/Spandau/sounds/40699/) by Spandau, [790754](https://freesound.org/people/JWS24/sounds/790754/) by JWS24, [721816](https://freesound.org/people/ghosting11/sounds/721816/) by ghosting11, [714776](https://freesound.org/people/KVV_Audio/sounds/714776/) by KVV_Audio, [548142](https://freesound.org/people/europa143/sounds/548142/) by europa143
 
@@ -225,6 +227,7 @@ From iNaturalist:
 - **Skylark:** [267729](https://www.inaturalist.org/observations/85585278) by thomas_ellmauer, [965296](https://www.inaturalist.org/observations/206925099) by ahabo, [1496154](https://www.inaturalist.org/observations/285593832) by sadyfox, [1516339](https://www.inaturalist.org/observations/288437146) by jeremybarker, [1029987](https://www.inaturalist.org/observations/214843364) by palakpari, [2034416](https://www.inaturalist.org/observations/373871065) by ade2023
 - **Red deer:** [548017](https://www.inaturalist.org/observations/138361274) by andrew_skotnicki, [1645759](https://www.inaturalist.org/observations/316061376) by jo-s, [1202696](https://www.inaturalist.org/observations/242145891) by ddutrey
 - **Grey seals:** [1285833](https://www.inaturalist.org/observations/258494470) and [1285834](https://www.inaturalist.org/observations/258494470) by valentinmoser, [2151576](https://www.inaturalist.org/observations/398513890) by scaup, [2112017](https://www.inaturalist.org/observations/376463207) by gussoni, [521081](https://www.inaturalist.org/observations/130967361) by gurucumi
+- **Sheep:** [2157587](https://www.inaturalist.org/observations/399915832) by kupferglucke, [756345](https://www.inaturalist.org/observations/170349678) by ahaislip
 - **Crickets:** [513540](https://www.inaturalist.org/observations/129294386) by kupferglucke, [1963172](https://www.inaturalist.org/observations/363115396) by spiphany, [1973526](https://www.inaturalist.org/observations/364429460) by lennarthud, [1453614](https://www.inaturalist.org/observations/280081609) by spint, [701227](https://www.inaturalist.org/observations/162169900) by chico1, [1451984](https://www.inaturalist.org/observations/279888359) by hanachyt, [1434021](https://www.inaturalist.org/observations/277650214) by antoine_m
 - **Frogs:** [704755](https://www.inaturalist.org/observations/162641959) by michieldg, [2059882](https://www.inaturalist.org/observations/378825770) by julien_fgx, [724102](https://www.inaturalist.org/observations/165352099) by dmitrydunin369, [1021867](https://www.inaturalist.org/observations/213969904) by brian_howitz
 - **Midwife toads:** [436845](https://www.inaturalist.org/observations/116864076) by lennarthud, [616956](https://www.inaturalist.org/observations/151420395) by botaflo, [164362](https://www.inaturalist.org/observations/69618539) by birdingjulia, [1144130](https://www.inaturalist.org/observations/231883465) by bmapp02
