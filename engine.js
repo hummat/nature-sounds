@@ -8,6 +8,7 @@
 // `way` tells what arrives from there. Two channels are made from it for loudspeakers (only loudness differs) or, with
 // `params.ears`, for headphones: a measured head filters every direction (see `Ears`). `params.place` is where the listener
 // is: 0 in front of everything, 1 in the middle with only the water ahead, 2 with everything around, the water too (see `at`).
+// `params.background` makes the sounds in `STEADY` louder or softer than the others, in dB.
 const N = 2048, HOP = 512, HALF = N / 2, BANDS = 32, LEVELS = 10, COMPS = 6, MODS = 12;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const uniform = (lo, hi) => lo + (hi - lo) * Math.random();
@@ -1241,6 +1242,8 @@ const BALANCE = {
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
+/** What goes on without a pause, and so covers everything else. */
+const STEADY = ["original", "open", "mountain", "forest", "distant"];
 /**
  * Cow bells of different size, the main pitch first: [Hz, dB, seconds until faded to 1/e, waves around the rim], after the
  * recordings. The first three are small and clatter.
@@ -2304,6 +2307,7 @@ class Engine {
       strength: 0.25, swing: 1.4, pace: 1, spacing: 6.5, hoot: -6, brightness: -0.25, width: 1, // hoot: owl pitch in semitones from the real one
       ears: 0, // 0: loudspeakers, where `width` sets how far apart the channels are; 1: headphones
       place: 0, // 0: everything is ahead, 1: around the listener, but the water ahead, 2: everything around
+      background: 0, // dB on top for the layers in `STEADY`; it changes how loud they are, but neither the creaking trees nor `weather`
       lightning: 0, strikes: 2, distance: 4, power: 0.5, bangs: 0, // strikes per minute, distance in km; lightning is only seen, never heard
       lively: Object.fromEntries(LAYERS.animals.map((animal) => [animal, 1])), // calls per time, compared to normal
     };
@@ -3791,8 +3795,11 @@ class Engine {
     }
   }
 
-  /** The gain that makes `layer` about as loud as the others at the same level. */
-  balance(layer) { return 10 ** (((BALANCE[layer] ?? 0) + ((this.headphones && WORN[layer]) || 0)) / 20); }
+  /** The gain that makes `layer` about as loud as the others at the same level, times what `params.background` adds. */
+  balance(layer) { return 10 ** (((BALANCE[layer] ?? 0) + ((this.headphones && WORN[layer]) || 0)) / 20) * (STEADY.includes(layer) ? this.backdrop : 1); }
+
+  /** Is `layer` turned up enough to be heard? A softer background doesn't count, so that the wind goes on blowing for the picture. */
+  audible(layer) { return this.volume[layer] > AUDIBLE * (STEADY.includes(layer) ? this.backdrop : 1); }
 
   level(raw) {
     const { strength, swing } = this.params;
@@ -4150,20 +4157,20 @@ class Engine {
   }
 
   wind(kind, dt) {
-    const { original, open, mountain, forest, creak } = this.volume;
+    const { original, open, mountain, forest, creak } = this.volume, { backdrop } = this, quiet = AUDIBLE * backdrop; // see `audible`
     kind.at = (kind.at + 1) % kind.past.length;
     kind.past[kind.at] = kind.tide.next(dt);
     kind.gustPast[kind.at] = kind.gust.next(10 / meanWind(this.level(kind.past[kind.at])), dt);
     const direction = clamp(kind.direction.next(), -1.5, 1.5);
     this.tapInto("mountain");
-    if (mountain > AUDIBLE) this.mountainWind(kind, 0.00046 * mountain ** 2, direction, dt);
+    if (mountain > quiet) this.mountainWind(kind, 0.00046 * mountain ** 2, direction, dt);
     this.tapInto("forest");
-    if (forest > AUDIBLE) this.forestWind(kind, 0.00038 * forest ** 2, direction, dt);
+    if (forest > quiet) this.forestWind(kind, 0.00038 * forest ** 2, direction, dt);
     // mountains and forest carry a little open wind of their own
     const air = 0.002 * open ** 2 + 0.0001 * (mountain ** 2 + forest ** 2);
-    this.tapInto(open > AUDIBLE ? "open" : mountain > forest ? "mountain" : "forest");
-    if (air > 0.0001 * AUDIBLE ** 2) this.openWind(kind, air, 0.002 * open ** 2, direction, dt);
-    if (original > AUDIBLE) this.originalWind(kind, original, direction, dt);
+    this.tapInto(open > quiet ? "open" : mountain > forest ? "mountain" : "forest");
+    if (air > 0.0001 * quiet ** 2) this.openWind(kind, air, 0.002 * open ** 2, direction, dt);
+    if (original > quiet) this.originalWind(kind, original, direction, dt);
     if (creak <= AUDIBLE) kind.greet = undefined;
     else {
       kind.greet ??= uniform(2, 5);
@@ -4176,7 +4183,7 @@ class Engine {
     // The wind speed at the lake for the picture, in m/s, from the average over the places that are heard. The lake lies in the
     // shelter of the trees: up to 4 m/s nothing reaches the water, a storm reaches it whole. Wind too quiet to hear leaves it alone.
     let speed = 0, heard = 0;
-    for (const [places, volume] of [[kind.trees, forest], [kind.creaks, creak], [kind.gaps, mountain], [kind.open, open], [kind.sources, original]]) {
+    for (const [places, volume] of [[kind.trees, forest / backdrop], [kind.creaks, creak], [kind.gaps, mountain / backdrop], [kind.open, open / backdrop], [kind.sources, original / backdrop]]) {
       if (volume <= AUDIBLE) continue;
       for (const s of places) {
         const share = volume ** 2 / places.length;
@@ -4413,7 +4420,7 @@ class Engine {
     const bed = ({ low, high, share }, gain, layer) => beside(layer, (x) => between(x, low, high, 1.5), share * gain ** 2, 0.2);
     const { distant, drops, heavy, plinks, leaves } = this.volume;
     this.tapInto("distant");
-    if (distant > AUDIBLE) {
+    if (this.audible("distant")) {
       // All sizes, far away: mostly one even noise, up to about the pitch of the middle drop's contact time, dulled by the air
       const middle = power.reduce((sum, p, c) => sum + p * DROPS[c].contact, 0) / total, top = Math.log(1.3 / middle);
       beside("distant", (x) => between(x, Math.log(150), top, 1.5), 0.002 * (distant * loud) ** 2, 0.12, this.air(FALLS.distant[0]));
@@ -4637,6 +4644,9 @@ class Engine {
     this.before = this.worn;
     this.worn = clamp(this.worn + (this.headphones ? 0.25 : -0.25), 0, 1);
     const dt = this.dt * this.params.pace;
+    const goal = 10 ** (this.params.background / 20), last = (this.backdrop ??= goal);
+    this.backdrop += (goal - last) * Math.min(1, this.dt / 0.4);
+    for (const layer of STEADY) this.volume[layer] *= this.backdrop / last;
     for (const [name, layers] of Object.entries(LAYERS)) {
       const kind = this.kinds[name];
       for (const layer of layers) this.volume[layer] += (this.params[layer] * this.balance(layer) - this.volume[layer]) * Math.min(1, this.dt / 0.4);
@@ -4646,7 +4656,7 @@ class Engine {
         for (let b = 0; b < BANDS; b++) kind.tone[b] += amount * this.basis[b][c];
       });
       if (name === "storm" && this.volume.thunder <= AUDIBLE) kind.heard = false;
-      if (layers.some((layer) => this.volume[layer] > AUDIBLE) || (name === "storm" && (this.params.lightning > 0 || kind.strikes.length))) this[name](kind, name === "waves" ? this.dt : dt);
+      if (layers.some((layer) => this.audible(layer)) || (name === "storm" && (this.params.lightning > 0 || kind.strikes.length))) this[name](kind, name === "waves" ? this.dt : dt);
     }
     this.pause = !this.pause; // the windows overlap by half, so every other block brings new noise, with the power of both
     if (this.pause) this.hiss();
@@ -4680,7 +4690,7 @@ class Engine {
   places() {
     const out = [], { wind, waves, rain, storm, animals } = this.kinds;
     const put = (layer, ...spots) => {
-      if (!(this.volume[layer] > AUDIBLE)) return; // campfire and deer have no volume
+      if (!this.audible(layer)) return; // campfire and deer have no volume
       for (const spot of spots) {
         const { x, y, z } = this.at(spot);
         out.push({ layer, x, y, z });

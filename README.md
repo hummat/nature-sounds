@@ -41,11 +41,12 @@ Everything you hear is calculated on your device from random numbers and a bit o
 ## Usage
 
 - Pick a preset, like "Evening lake" or "Summer storm". A click on the landscape starts and stops the sound.
-- Press "Random mix" for something new. The button next to it leads to the rules, and back up again: which sounds may be combined, whether the mix changes on its own, and what it may change.
-- Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
-- Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again. The button next to a heading switches off the whole group.
-- The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers" at the top of the sliders.
-- Right below, choose where sounds come from: "The front", "Around you" or "Everywhere". With loudspeakers, this only moves sounds left and right.
+- Press "Random mix" for something new. The button next to it opens the rules, and closes them again: which sounds may be combined, whether the mix changes on its own, and what it may change.
+- Below the presets are the settings for everything at once. "Background noise" sets how loud steady wind and distant rain are compared with everything else. Pull it to the left for single sounds with quiet between them, or to the right to cover noise around you. Presets and random mixes leave it alone.
+- The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers".
+- Choose where sounds come from: "The front", "Around you" or "Everywhere". With loudspeakers, this only moves sounds left and right. Headphones start with "Around you" and loudspeakers with "The front", and your own choice is remembered for each of them.
+- Further down, every kind of sound has a line that says what is playing. Open it for the sliders, or switch the whole group off with the button on the right. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
+- Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again.
 - "Behind the sound" shows a map with you in the middle and every sound around you, and the last 20 seconds taken apart by pitch. Thunder spreads across the map at the speed of sound.
 - Save up to an hour as an audio file.
 - Day and night follow your device. The button in the corner overrules it.

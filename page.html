@@ -37,7 +37,7 @@
     <button id="play" type="button" class="main"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4.5v15l12.5-7.5Z"/><path class="halt" d="M6.5 6.5h11v11h-11Z"/></svg><span>Play</span></button>
     <div class="split">
       <button id="random" type="button">Random mix</button>
-      <button id="rules" type="button" aria-label="Settings for random mixes" title="Settings for random mixes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
+      <button id="rules" type="button" aria-label="Settings for random mixes" title="Settings for random mixes" aria-expanded="false" aria-controls="mixes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
     </div>
     <label class="timer"><span>Fade out</span>
       <select id="timer">
@@ -48,46 +48,59 @@
     <p id="status" role="status">Stopped</p>
   </div>
   <div class="desk">
-    <form id="mix" aria-labelledby="mixing">
-      <h2 id="mixing">Random mix</h2>
-      <fieldset>
-        <legend>Which sounds?</legend>
-        <div class="choice">
-          <label><input type="radio" name="style" value="realistic" checked><span>Realistic</span></label><label><input type="radio" name="style" value="any"><span>Anything</span></label>
-        </div>
-        <p>Realistic mixes fit one place, time of day and weather.</p>
-      </fieldset>
-      <fieldset>
-        <legend>When?</legend>
-        <div class="choice">
-          <label><input type="radio" name="auto" value="off" checked><span>On click</span></label><label><input type="radio" name="auto" value="mixes"><span>Now and again</span></label><label><input type="radio" name="auto" value="drift"><span>Continuously</span></label>
-        </div>
-        <p id="manual">Press "Random mix" for a new one.</p>
-        <div class="row" id="often" hidden><label for="every">New mix every</label><output id="pause" for="every"></output><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"></div>
-      </fieldset>
-      <fieldset>
-        <legend>What may change?</legend>
-        <div class="chips" id="groups"></div>
-        <p>A slider you move yourself is locked and stays as it is. <button id="all" type="button" class="link" hidden></button></p>
-      </fieldset>
-    </form>
     <form id="controls">
-      <fieldset id="listening">
-        <legend>You listen with</legend>
-        <div class="choice">
-          <label><input type="radio" name="ears" value="1" checked><span>Headphones</span></label><label><input type="radio" name="ears" value="0"><span>Loudspeakers</span></label>
+      <section id="group-overall" aria-labelledby="overall">
+        <h2 id="overall">Overall</h2>
+        <div class="basics">
+          <div id="loudness"></div>
+          <div id="steady"><p id="covers">Left: mostly single sounds, with quiet between them. Right: more steady wind and distant rain, to cover noise around you.</p></div>
+          <fieldset id="listening">
+            <legend>You listen with</legend>
+            <div class="choice">
+              <label><input type="radio" name="ears" value="1" checked><span>Headphones</span></label><label><input type="radio" name="ears" value="0"><span>Loudspeakers</span></label>
+            </div>
+            <p>With headphones, every sound comes from its own direction.</p>
+          </fieldset>
+          <fieldset id="standing">
+            <legend>Sounds come from</legend>
+            <div class="choice">
+              <label><input type="radio" name="place" value="0"><span>The front</span></label><label><input type="radio" name="place" value="1" checked><span>Around you</span></label><label><input type="radio" name="place" value="2"><span>Everywhere</span></label>
+            </div>
+            <p id="around"></p>
+          </fieldset>
         </div>
-        <p>With headphones, every sound comes from its own direction.</p>
-      </fieldset>
-      <fieldset id="standing">
-        <legend>Sounds come from</legend>
-        <div class="choice">
-          <label><input type="radio" name="place" value="0" checked><span>The front</span></label><label><input type="radio" name="place" value="1"><span>Around you</span></label><label><input type="radio" name="place" value="2"><span>Everywhere</span></label>
-        </div>
-        <p id="around">Everything is spread out ahead of you.</p>
-      </fieldset>
+        <details>
+          <summary><h3>More</h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Strength and pace</span></summary>
+          <div class="rows" id="rest"></div>
+        </details>
+      </section>
     </form>
-    <details id="behind">
+    <details id="mixes" class="panel">
+      <summary><h2 id="mixing">Random mix</h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Which sounds, when, and what may change</span></summary>
+      <form id="mix" aria-labelledby="mixing">
+        <fieldset>
+          <legend>Which sounds?</legend>
+          <div class="choice">
+            <label><input type="radio" name="style" value="realistic" checked><span>Realistic</span></label><label><input type="radio" name="style" value="any"><span>Anything</span></label>
+          </div>
+          <p>Realistic mixes fit one place, time of day and weather.</p>
+        </fieldset>
+        <fieldset>
+          <legend>When?</legend>
+          <div class="choice">
+            <label><input type="radio" name="auto" value="off" checked><span>On click</span></label><label><input type="radio" name="auto" value="mixes"><span>Now and again</span></label><label><input type="radio" name="auto" value="drift"><span>Continuously</span></label>
+          </div>
+          <p id="manual">Press "Random mix" for a new one.</p>
+          <div class="row" id="often" hidden><label for="every">New mix every</label><output id="pause" for="every"></output><input type="range" id="every" min="0" max="1" step="0.01" value="0.56"></div>
+        </fieldset>
+        <fieldset>
+          <legend>What may change?</legend>
+          <div class="chips" id="groups"></div>
+          <p>A slider you move yourself is locked and stays as it is. <button id="all" type="button" class="link" hidden></button></p>
+        </fieldset>
+      </form>
+    </details>
+    <details id="behind" class="panel">
       <summary><h2>Behind the sound</h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span>Where every sound comes from, and what it is made of</span></summary>
       <div class="pictures">
         <section aria-labelledby="where">

@@ -322,7 +322,10 @@ class View {
 
   /** Levels from the sliders decide which ridges exist; without sound they show their typical shape. */
   levels(values) {
-    for (const layer of this.layers) layer.level = values[layer.name];
+    for (const layer of this.layers) {
+      layer.level = values[layer.name];
+      layer.gain = layer.steady ? 10 ** (values.background / 10) : 1; // only how high a ridge is; which ones stand and the weather don't depend on it
+    }
     const all = (group) => this.layers.filter((l) => l.group === group).map((l) => l.level);
     // about the average of what the engine will report as `weather`
     this.still = { wind: 16 * values.strength * Math.min(1, 5 * Math.max(...all("wind"))), rain: 65 * (0.05 + 0.95 * values.strength) * Math.hypot(...all("rain")) ** 1.5 };
@@ -333,7 +336,7 @@ class View {
     this.power.fill(0);
     for (const layer of this.layers) {
       for (let p = 0; p < POINTS; p++) {
-        const power = layer.typical[p] * layer.level ** 2;
+        const power = layer.typical[p] * layer.level ** 2 * layer.gain;
         layer.goal[p] = height(power);
         this.power[p] += power;
       }
