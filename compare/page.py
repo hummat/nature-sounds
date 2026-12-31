@@ -6,7 +6,6 @@ import base64
 import hashlib
 import json
 import mimetypes
-import random
 import re
 import shutil
 import struct
@@ -28,7 +27,6 @@ MADE = CACHE / "page"
 VOTES = HERE / "votes.jsonl"
 LOUDNESS = -23.0  # LUFS, lower only where a peak would clip
 FADE = int(0.02 * RATE)
-LONGEST = 10  # seconds, quick round clips are cut to this unless a question asks for more
 FFT, ROWS, RANGE = 2048, 128, 60.0  # spectrogram: window, image height, dB shown
 LOW, HIGH = 40.0, 12000.0  # Hz, the same two numbers place the labels in page.html
 COLOURS = ((0, 0x081018), (0.35, 0x16404A), (0.6, 0x3D8A86), (0.8, 0xB9C79A), (1, 0xFDF0CC))
@@ -148,41 +146,58 @@ def compared(entries: list[dict]) -> tuple[list[dict], list[Path]]:
     return shown, files
 
 
+def mean_score(examples: list[dict], name: str) -> float | None:
+    scores = [example[name].get("score") for example in examples if example[name]]
+    return None if not scores or None in scores else float(np.mean(scores))
+
+
 def asked(questions: list[dict]) -> tuple[list[dict], list[Path], dict[str, dict]]:
     """The quick round as the page gets it, its files, and what only the votes file may know.
 
-    "a" of a question is the old version and "b" the new one. The page gets them in random order. Without "b", "a" is the
-    new version and gets a rating.
+    Each example of a question has "old", "new" and "real". The page gets old and new as "a" and "b", in an order that
+    looks random and is the same for all examples. Without "old", "a" is the new version and gets a rating.
     """
-    heard = [(q["id"], item["clip"][:round((q.get("seconds") or LONGEST) * RATE)]) for q in questions
-             for item in (q["a"], q["b"], q["real"]) if item and "clip" in item]
+    heard = [(q["id"], item["clip"]) for q in questions for example in q["examples"]
+             for item in example.values() if item and "clip" in item]
     clips = levelled([clip for _, clip in heard], [key for key, _ in heard])
     with ThreadPoolExecutor(4) as pool:
         made = iter(list(zip(clips, pool.map(encode, clips))))
     shown, files, truth = [], [], {}
     for question in questions:
-        items = []
-        for item in (question["a"], question["b"], question["real"]):
-            if item is None:
-                items.append(None)
-            elif "clip" in item:
-                clip, path = next(made)
+        served = []
+        for example in question["examples"]:
+            items = {}
+            for name, item in example.items():
+                if item is None:
+                    items[name] = None
+                    continue
+                if "clip" in item:
+                    clip, path = next(made)
+                    items[name] = {"file": path.name, "seconds": round(len(clip) / RATE, 3)}
+                else:
+                    source = Path(item["image"])
+                    path = keep(source.read_bytes(), source.suffix.lower())
+                    items[name] = {"file": path.name}
                 files.append(path)
-                items.append({"file": path.name, "seconds": round(len(clip) / RATE, 3)})
-            else:
-                source = Path(item["image"])
-                path = keep(source.read_bytes(), source.suffix.lower())
-                files.append(path)
-                items.append({"file": path.name})
-        a, b, real = items
-        single = b is None
-        truth[question["id"]] = {"title": question["title"], "new": a["file"] if single else b["file"],
-                                 "score_old": None if single else question["a"].get("score"),
-                                 "score_new": question["a" if single else "b"].get("score")}
-        if not single:
-            a, b = random.sample((a, b), 2)
+            served.append(items)
+        single = served[0]["old"] is None
+        # from what is heard, so that a restart or a reload keeps A and B, and notes stay understandable
+        seed = question["id"] + "".join(items["new"]["file"] for items in served)
+        names = ("old", "new") if hashlib.sha1(seed.encode()).digest()[0] & 1 else ("new", "old")
+        order = None if single else dict(zip("ab", names))
+        examples = question["examples"]
+        truth[question["id"]] = {
+            "order": order,
+            "line": {
+                "title": question["title"], "sound": question["sound"],
+                "score_old": mean_score(examples, "old"), "score_new": mean_score(examples, "new"),
+                "examples": [{name: item["made"] for name, item in example.items() if item} for example in examples],
+            },
+        }
+        a, b = ("new", None) if single else names
         shown.append({"id": question["id"], "title": question["title"], "ask": question["ask"],
-                      "image": "clip" not in question["a"], "a": a, "b": b, "real": real})
+                      "image": "image" in examples[0]["new"],
+                      "examples": [{"a": items[a], "b": items[b] if b else None, "real": items["real"]} for items in served]})
     return shown, files, truth
 
 
@@ -235,7 +250,8 @@ def progress(truth: dict[str, dict]) -> dict:
     summary = None
     if len(chosen) == len(truth):
         count = Counter(chosen.values())
-        names = {"new": "new was better", "old": "old was better", "same": "no difference", "good": "good", "okay": "okay", "bad": "not yet"}
+        names = {"new": "new was closer", "old": "old was closer", "same": "no difference", "neither": "neither", "good": "good",
+                 "okay": "okay", "bad": "not yet", "cant": "could not hear"}
         summary = ", ".join(f"{name} {count[key]}" for key, name in names.items() if count[key])
     return {"answered": list(chosen), "summary": summary}
 
@@ -278,12 +294,13 @@ def serve(entries: list[dict], questions: list[dict] = (), port: int = 8790, hos
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             answer = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            key, picked = answer["id"], answer["picked"]  # picked: the preferred file, None, or the rating of a single one
-            known = truth[key]
-            line = {"time": datetime.now(UTC).isoformat(timespec="seconds"), "id": key,
-                    "title": known["title"],
-                    "chosen": picked if picked in ("good", "okay", "bad") else "same" if picked is None else "new" if picked == known["new"] else "old",
-                    "note": answer["note"], "score_old": known["score_old"], "score_new": known["score_new"]}
+            known = truth[answer["id"]]
+            order = known["order"] or {}
+            # "chosen" says what is closer to the real one (or how believable a single sound is), "keep" what is nicer
+            line = {"time": datetime.now(UTC).isoformat(timespec="seconds"), "id": answer["id"],
+                    "chosen": order.get(answer["chosen"], answer["chosen"]),
+                    "keep": order.get(answer["keep"], answer["keep"]),
+                    "note": answer["note"], "order": known["order"], **known["line"]}
             with VOTES.open("a") as out:
                 out.write(json.dumps(line) + "\n")
             self.reply(json.dumps(progress(truth)).encode(), "application/json")

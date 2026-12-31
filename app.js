@@ -21,28 +21,47 @@ const SECTIONS = {
     ["robin", "Robin"], ["skylark", "Skylark"], ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"], ["wren", "Wren"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"], ["seals", "Grey seals"]]],
-  overall: ["Overall", [["volume", "Volume", 0.7], ["strength", "Wind and water strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
+  overall: ["Overall", [["volume", "Volume", 0.7], ["background", "Background noise", 0.5], ["strength", "Wind and water strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],
 };
 const LAYERS = Object.keys(PROFILES), shownValue = {}, live = {}; // live: the small profile above the slider of each sound
+const LISTENER = { volume: "loudness", background: "steady" }; // these belong to the listener, so no mix or preset touches them
+const STEADY = ["original", "open", "mountain", "forest", "distant", "brook"]; // what `background` changes, as in the engine
 const controls = $("controls");
 for (const [group, [title, rows]] of Object.entries(SECTIONS)) {
-  const section = document.createElement("section");
-  section.id = `group-${group}`;
-  section.style.setProperty("--hue", `var(--${group})`);
-  section.innerHTML = `<h2>${title}${group === "overall" ? "" : `<button type="button" class="link" aria-pressed="true" aria-label="${title} on or off">On</button>`}</h2>` + rows.map(([name, label, value = 0, min = 0, max = 1, step = 0.01, text]) =>
-    `<div class="row"><label for="${name}">${label}</label><output for="${name}">${text ? " " : ""}</output>${name === "volume" ? "" : `<label class="pick" title="Open: random mixes may change it. Closed: it stays as it is."><input type="checkbox" value="${name}" aria-label="Random mixes may change ${label}" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 11h13v9.5h-13z"/><path class="open" d="M8.5 11V7a3.5 3.5 0 0 1 6.8-1.2"/><path class="shut" d="M8.5 11V7a3.5 3.5 0 0 1 7 0v4"/></svg></label>`}
-    <div class="track${LAYERS.includes(name) ? "" : " plain"}">${LAYERS.includes(name) ? "<canvas></canvas>" : ""}<input type="range" id="${name}" name="${name}" min="${min}" max="${max}" step="${step}" value="${value}"></div></div>`).join("");
-  controls.append(section);
+  const made = rows.map(([name, label, value = 0, min = 0, max = 1, step = 0.01, text]) =>
+    `<div class="row"><label for="${name}">${label}</label><output for="${name}">${text ? " " : ""}</output>${name in LISTENER ? "" : `<label class="pick" title="Open: random mixes may change it. Closed: it stays as it is."><input type="checkbox" value="${name}" aria-label="Random mixes may change ${label}" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 11h13v9.5h-13z"/><path class="open" d="M8.5 11V7a3.5 3.5 0 0 1 6.8-1.2"/><path class="shut" d="M8.5 11V7a3.5 3.5 0 0 1 7 0v4"/></svg></label>`}
+    <div class="track${LAYERS.includes(name) ? "" : " plain"}">${LAYERS.includes(name) ? "<canvas></canvas>" : ""}<input type="range" id="${name}" name="${name}" min="${min}" max="${max}" step="${step}" value="${value}"></div></div>`);
+  if (group === "overall") rows.forEach(([name], n) => $(LISTENER[name] ?? "rest").insertAdjacentHTML(name in LISTENER ? "afterbegin" : "beforeend", made[n]));
+  else {
+    const section = document.createElement("section");
+    section.id = `group-${group}`;
+    section.style.setProperty("--hue", `var(--${group})`);
+    section.innerHTML = `<button type="button" class="link power" aria-pressed="true" aria-label="${title} on or off">On</button>
+      <details><summary><h2>${title}</h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span></span></summary><div class="rows">${made.join("")}</div></details>`;
+    controls.append(section);
+  }
   for (const [name, , , , , , text] of rows) if (text) shownValue[name] = text;
 }
+$("background").setAttribute("aria-describedby", "covers");
 const ticks = [...controls.querySelectorAll("input[type=checkbox]")], sliders = [...document.querySelectorAll("input[type=range]")];
 for (const name of LAYERS) live[name] = $(name).previousElementSibling;
 const groupOf = (name) => $(name).closest("section").id.slice(6);
 const mixing = $("mix").elements; // the settings of random mixes
+const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* blocked: it just isn't remembered */ } };
 const { ears } = controls.elements; // loudspeakers or headphones: belongs to the device, so no mix or preset touches it
-try { ears.value = localStorage.getItem("ears") ?? "1"; } catch { /* blocked: it just isn't remembered */ }
+ears.value = recall("ears") ?? "1";
 const standing = controls.elements.place; // where the listener is: belongs to the listener like the headphones
-try { standing.value = localStorage.getItem("place") ?? "0"; } catch { /* blocked: it just isn't remembered */ }
+// the direction for each device: loudspeakers stand in front, headphones can do more. A single `place` for both is from older versions.
+if (recall("place") !== null) {
+  if (recall(`place-${ears.value}`) === null) remember(`place-${ears.value}`, recall("place"));
+  localStorage.removeItem("place");
+}
+const directions = { 0: recall("place-0") ?? "0", 1: recall("place-1") ?? "1" };
+standing.value = directions[ears.value];
+$("background").value = recall("background") ?? 0.5;
+/** What the slider for the background noise means in dB: 0 in the middle, -20 on the left, 8 on the right. */
+const background = (at) => -20 + 52 * at - 24 * at * at;
 const AROUND = ["Everything is spread out ahead of you.", "Woods, animals and weather are around you. Waves stay ahead, as on a beach.", "Everything is around you, even the waves."];
 const chips = Object.entries(SECTIONS).map(([group, [title]]) => {
   const chip = document.createElement("button"), section = $(`group-${group}`), own = ticks.filter((tick) => section.contains(tick));
@@ -74,6 +93,7 @@ function showRules() {
 /** Move a slider without a hand on it. */
 function set(name, value) {
   $(name).value = value;
+  if (touches.has($(name))) touches.get($(name)).value = value;
   paint($(name));
 }
 function paint(slider) {
@@ -114,7 +134,10 @@ const waiting = ["birds", "animals"].flatMap((group) => {
   list.className = "names";
   list.role = "group";
   list.ariaLabel = `More ${title.toLowerCase()}`;
-  $(`group-${group}`).append(list);
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = "Tap a name to add it.";
+  $(`group-${group}`).querySelector(".rows").append(hint, list);
   return rows.filter(([name]) => LAYERS.includes(name)).map(([name, label]) => {
     const slider = $(name), row = slider.closest(".row"), tick = ticks.find((t) => t.value === name);
     const add = document.createElement("button"), drop = document.createElement("button");
@@ -154,20 +177,42 @@ function tidy() {
   $("hoot").closest(".row").hidden = $("owl").closest(".row").hidden;
 }
 
+/** Is this a sound with a level, and not a setting of one? */
+const level = (name) => LAYERS.includes(name) || name === "lightning";
+const heads = Object.entries(SECTIONS).filter(([group]) => group !== "overall").map(([group, [, rows]]) => {
+  const section = $(`group-${group}`);
+  return { section, line: section.querySelector("summary span"), sounds: rows.filter(([name]) => level(name)).map(([name, label]) => [$(name), label]), said: "" };
+});
+/** Name what plays in each category next to its heading, as many as fit there. */
+function announce() {
+  for (const head of heads) {
+    const { section, line, sounds } = head, playing = section.classList.contains("off") ? [] : sounds.filter(([slider]) => slider.value > 0).map(([, label]) => label), all = playing.join(", ");
+    if (all === head.said) continue;
+    head.said = all;
+    line.textContent = all;
+    for (let n = playing.length - 1; n > 0 && line.scrollWidth > line.clientWidth; n--) line.textContent = `${playing.slice(0, n).join(", ")} +${playing.length - n}`;
+  }
+}
+/** After the width of the headings has changed. */
+function reannounce() {
+  for (const head of heads) head.said = undefined;
+  announce();
+}
+
 /** Is the category of this setting switched off? */
 const off = (name) => $(name).closest("section").classList.contains("off");
 function turn(section, on) {
   section.classList.toggle("off", !on);
-  const button = section.querySelector("h2 button");
+  const button = section.querySelector(".power");
   button.textContent = on ? "On" : "Off";
   button.ariaPressed = on;
 }
 /** What the mixer needs to know, see Mixer.update. */
 function settings() {
-  const level = (name) => LAYERS.includes(name) || name === "lightning";
   const values = Object.fromEntries(ticks.map(({ value: name }) => [name, off(name) && level(name) ? 0 : Number($(name).value)]));
   values.ears = Number(ears.value);
   values.place = Number(standing.value);
+  values.background = background($("background").value);
   return { values, free: ticks.filter((t) => t.checked && !off(t.value)).map((t) => t.value), auto: mixing.auto.value, style: mixing.style.value, every: 30 * 60 ** $("every").value };
 }
 function apply(more) {
@@ -283,11 +328,12 @@ const mark = (chosen) => { own = !chosen; for (const { button } of presets) butt
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 const labels = Object.fromEntries(Object.values(SECTIONS).flatMap(([, rows]) => rows.map(([name, label]) => [name, label])));
-const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" }[name] ?? labels[name], color: [0, 0, 0] })), PROFILES);
+const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal" }[name] ?? labels[name], color: [0, 0, 0], steady: STEADY.includes(name) })), PROFILES);
 
 const behind = new Behind({ box: $("behind"), map: $("map"), spectrum: $("spectrum"), spotted: $("spotted"), layers: view.layers });
 function look(values) {
   tidy();
+  announce();
   view.levels(values);
   view.strength = 0.3 + values.strength;
   if (!playing) small();
@@ -313,10 +359,12 @@ function ridge(canvas, heights, fill, line) {
   if (fill) { g.globalAlpha = fill[1]; g.fillStyle = fill[0]; g.fill(); }
   g.globalAlpha = 1;
 }
-/** The little profile above every slider: pale outline what the sound is like, filled what is heard now. */
+/** The little profile above every slider: pale outline what the sound is like, filled what is heard now. Only for what is open and in view. */
 function small() {
   const area = { top: $("bar").getBoundingClientRect().bottom, bottom: innerHeight };
+  const open = new Set(heads.filter(({ section }) => section.querySelector("details").open).map(({ section }) => section.id));
   for (const layer of view.layers) {
+    if (!open.has(`group-${layer.group}`)) continue;
     const canvas = live[layer.name], box = canvas.getBoundingClientRect(), color = colors[layer.group];
     if (box.bottom < area.top || box.top > area.bottom) continue;
     canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
@@ -388,7 +436,7 @@ function watch() {
   if (seen) { last = 0; requestAnimationFrame(frame); }
 }
 document.addEventListener("visibilitychange", watch);
-addEventListener("resize", () => { pictures(); small(); behind.still(); });
+addEventListener("resize", () => { pictures(); reannounce(); small(); behind.still(); });
 addEventListener("scroll", () => { if (!playing) small(); }, { passive: true });
 
 // ---- controls ----
@@ -397,17 +445,71 @@ $("play").addEventListener("click", toggle);
 // so does the landscape, unless the click hits a link or button on it or only ends the selection of some text
 for (const place of [$("scene"), document.querySelector(".hero")]) place.addEventListener("click", ({ target }) => { if (!target.closest("a, button") && getSelection().isCollapsed) toggle(); });
 $("random").addEventListener("click", () => { mark(); return playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 }); });
-for (const button of controls.querySelectorAll("h2 button")) button.addEventListener("click", () => { const section = button.closest("section"); turn(section, section.classList.contains("off")); apply(); });
+for (const { section } of heads) {
+  section.querySelector(".power").addEventListener("click", () => { turn(section, section.classList.contains("off")); apply(); });
+  section.querySelector("details").addEventListener("toggle", small);
+}
 $("all").addEventListener("click", () => { for (const tick of ticks) tick.checked = true; apply(); });
-// down to the settings, and back up from there
+// opens the settings and goes down to them, and from there closes them and goes back up
 $("rules").addEventListener("click", () => {
-  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", { top } = $("mix").getBoundingClientRect();
-  if (top < 0.65 * innerHeight && Math.abs(top - $("bar").getBoundingClientRect().bottom) < 40) scrollTo({ top: 0, behavior });
-  else $("mix").scrollIntoView({ behavior });
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", box = $("mixes");
+  const there = box.open && box.getBoundingClientRect().top < 0.8 * innerHeight;
+  box.open = !there;
+  if (there) scrollTo({ top: 0, behavior });
+  else box.scrollIntoView({ behavior });
 });
+$("mixes").addEventListener("toggle", () => { $("rules").ariaExpanded = $("mixes").open; });
 $("mix").addEventListener("input", () => { path = undefined; if (mixing.auto.value !== "off") mark(); apply(); });
 $("mix").addEventListener("submit", (e) => e.preventDefault());
 $("timer").addEventListener("change", setTimer);
+
+// A touch on a slider may be the start of scrolling. So nothing moves until it goes sideways or ends as a tap.
+const touches = new Map(); // for each touched slider, how everything was before
+const sideways = ({ x, y }, e) => Math.abs(e.clientX - x) > 8 && Math.abs(e.clientX - x) > Math.abs(e.clientY - y);
+for (const slider of sliders) {
+  const tick = ticks.find((t) => t.value === slider.id), section = slider.closest("section");
+  slider.addEventListener("pointerdown", (e) => {
+    touches.delete(slider);
+    if (e.pointerType === "mouse") return;
+    touches.set(slider, { x: e.clientX, y: e.clientY, value: slider.value, open: tick?.checked, silent: section?.classList.contains("off"), chosen: presets.find(({ button }) => button.ariaPressed === "true")?.button, own, path });
+  });
+  slider.addEventListener("pointermove", (e) => {
+    const touch = touches.get(slider);
+    if (touch && !touch.over && sideways(touch, e)) touch.moving = true;
+  });
+  slider.addEventListener("pointerup", (e) => {
+    const touch = touches.get(slider);
+    if (touch && !touch.moving && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) > 12) return void (touch.over = true); // neither a tap nor sideways
+    touches.delete(slider);
+    if (!touch || touch.moving || touch.wanted === undefined) return;
+    slider.value = touch.wanted;
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  // the page scrolls after all; the browser may still try to move the slider until the finger is gone
+  slider.addEventListener("pointercancel", () => {
+    const touch = touches.get(slider);
+    if (!touch) return;
+    touch.over = true;
+    if (!touch.moving) return;
+    touch.moving = false;
+    slider.value = touch.value;
+    if (tick) tick.checked = touch.open;
+    if (touch.silent) turn(section, false);
+    if (slider.id === "background") remember("background", slider.value);
+    mark(touch.chosen);
+    ({ own, path } = touch);
+    paint(slider);
+    apply();
+  });
+  for (const end of ["touchend", "touchcancel"]) slider.addEventListener(end, () => setTimeout(() => { if (touches.get(slider)?.over) touches.delete(slider); }), { passive: true });
+}
+addEventListener("input", (e) => {
+  const touch = touches.get(e.target);
+  if (!touch || touch.moving) return;
+  touch.wanted = e.target.value;
+  e.target.value = touch.value;
+  e.stopImmediatePropagation();
+}, true);
 for (const slider of sliders) { paint(slider); slider.addEventListener("input", () => paint(slider)); }
 controls.addEventListener("input", ({ target }) => {
   const tick = ticks.find((t) => t.value === target.name);
@@ -417,8 +519,15 @@ controls.addEventListener("input", ({ target }) => {
   apply();
 });
 controls.addEventListener("submit", (e) => e.preventDefault());
-$("listening").addEventListener("change", () => { try { localStorage.setItem("ears", ears.value); } catch { /* blocked: it just isn't remembered */ } });
-$("standing").addEventListener("change", () => { try { localStorage.setItem("place", standing.value); } catch { /* blocked: it just isn't remembered */ } });
+$("listening").addEventListener("input", () => {
+  remember("ears", ears.value);
+  standing.value = directions[ears.value];
+});
+$("standing").addEventListener("input", () => {
+  directions[ears.value] = standing.value;
+  remember(`place-${ears.value}`, standing.value);
+});
+$("background").addEventListener("input", () => remember("background", $("background").value));
 
 const STORE = "nature-recording"; // the last recording survives a reload on the web version
 let worker;
@@ -481,4 +590,4 @@ view.night = document.documentElement.dataset.theme === "day" ? 0 : 1;
 apply();
 choose(document.documentElement.dataset.theme);
 watch();
-document.fonts.ready.then(() => { pictures(); behind.still(); });
+document.fonts.ready.then(() => { pictures(); reannounce(); behind.still(); });

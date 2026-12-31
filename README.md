@@ -2,7 +2,7 @@
 
 **[Listen here](https://hummat.github.io/nature-sounds/)**: endless wind, waves, rain, thunder and animals, generated live in your browser.
 
-![Three phone screens: a lake at night and a forest by day, where every hill is one of the sounds playing, and the settings for random mixes](phone.webp)
+![Three phone screens: a lake at night and a forest by day, where every hill is one of the sounds playing, and a thunderstorm above the settings, with one line for each kind of sound that says what is playing](phone.webp)
 
 ## Why?
 
@@ -41,11 +41,12 @@ Everything you hear is calculated on your device from random numbers and a bit o
 ## Usage
 
 - Pick a preset, like "Evening lake" or "Summer storm". A click on the landscape starts and stops the sound.
-- Press "Random mix" for something new. The button next to it leads to the rules, and back up again: which sounds may be combined, whether the mix changes on its own, and what it may change.
-- Scroll further down for the sliders. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
-- Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again. The button next to a heading switches off the whole group.
-- The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers" at the top of the sliders.
-- Right below, choose where sounds come from: "The front", "Around you" or "Everywhere". With loudspeakers, this only moves sounds left and right.
+- Press "Random mix" for something new. The button next to it opens the rules, and closes them again: which sounds may be combined, whether the mix changes on its own, and what it may change.
+- Below the presets are the settings for everything at once. "Background noise" sets how loud everything without a pause is compared with the rest: wind, distant rain, a brook and the surf further off. Pull it to the left for single sounds with quiet between them, or to the right to cover noise around you. Presets and random mixes leave it alone.
+- The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers".
+- Choose where sounds come from: "The front", "Around you" or "Everywhere". With loudspeakers, this only moves sounds left and right. Headphones start with "Around you" and loudspeakers with "The front", and your own choice is remembered for each of them.
+- Further down, every kind of sound has a line that says what is playing. Open it for the sliders, or switch the whole group off with the button on the right. A slider you move yourself is locked, so random mixes leave it alone until you unlock it.
+- Birds and animals that are silent are just names. Tap one to add it, and the cross next to its slider takes it out again.
 - "Behind the sound" shows a map with you in the middle and every sound around you, and the last 20 seconds taken apart by pitch. Thunder spreads across the map at the speed of sound.
 - Save up to an hour as an audio file.
 - Day and night follow your device. The button in the corner overrules it.
@@ -102,7 +103,7 @@ uv run compare/compare.py page thunder     # listen to recordings and the app si
 - What `score` and `prove` work out is kept in `~/.cache/nature-sounds`, so the next run is much faster. It is worked out again when the recordings, the engine, the settings or the measures change. Delete the folder to free the space.
 - `look <sound>` saves one picture with the spectrograms of the app and up to four recordings. It shows faults that the score misses.
 - `fit <sound>` looks for the settings that come closest to each recording.
-- `round <list.json>` asks which of two versions sounds better and saves the answers. It works on a phone too, with `--host 0.0.0.0`.
+- `round <list.json>` asks which of two versions is closer to the real one and which is nicer to keep on, over up to three examples each, and saves the answers. A clip that is mostly silence stops it. It works on a phone too, with `--host 0.0.0.0`.
 - `prove` tests the score itself: it recognises about three quarters of the recordings and rejects nearly all the noise that only has the same frequencies. The sounds marked UNSURE need more recordings or better measures, so trust your ears there.
 
 To add a recording, put its Freesound number, or its address and page for other sites, and its clean parts into `compare/recordings.json`. Rumble below a bird's voice is cut from its recordings (`LOWEST` in `compare/sounds.py`).
