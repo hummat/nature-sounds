@@ -21,5 +21,6 @@ const PRESETS = {
   "Alpine meadow": { original: 0.45, mountain: 0.25, cowbells: 0.35, bees: 0.25, raven: 0.2, strength: 0.15 },
   "Whale song": { swell: 0.4, whales: 0.55, strength: 0.15, spacing: 10, brightness: -0.4 },
   "Seal bank": { swell: 0.35, seals: 0.5, strength: 0.18, spacing: 8, brightness: -0.35 },
+  "Dripping cave": { cave: 0.75 },
   "Wolf country": { mountain: 0.55, forest: 0.45, wolves: 0.45, owl: 0.4, strength: 0.22 },
 };

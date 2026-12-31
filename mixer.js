@@ -12,8 +12,11 @@ const above = (x, lo, hi) => smoothstep(clamp((x - lo) / (hi - lo), 0, 1));
 /** 1 at the hour `time`, fading over `width` hours on both sides, around the clock. */
 const around = (hour, time, width) => Math.exp(-(((((hour - time + 36) % 24) - 12) / width) ** 2));
 
-/** Any sounds together: one leads, others may join more quietly. Only harsh and extreme settings are avoided. */
-function anyMix(free) {
+/**
+ * Any sounds together: one leads, others may join more quietly. Only harsh and extreme settings are avoided. Now and then
+ * it is a cave instead, which goes with nothing else, so not if the user holds something audible (`outside`).
+ */
+function anyMix(free, outside) {
   const mix = Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0]));
   const favour = { original: 2, open: 1, mountain: 0.8, forest: 1, drops: 3, distant: 1, plinks: 0.3, heavy: 0.3, leaves: 2, tent: 2, roof: 2, metal: 1 };
   const groups = {};
@@ -38,7 +41,12 @@ function anyMix(free) {
   if (free.has("brook") && chance(0.12)) mix.brook = near(0.3, 0.6);
   if (free.has("campfire") && chance(0.12) && !LAYERS.rain.some((layer) => mix[layer])) mix.campfire = near(0.3, 0.6);
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
-  const lightning = mix.thunder && near(0.4, 1);
+  let lightning = mix.thunder && near(0.4, 1);
+  if (free.has("cave") && !outside && chance(0.04)) {
+    for (const layer of Object.keys(mix)) mix[layer] = 0;
+    mix.cave = near(0.5, 0.85);
+    lightning = 0;
+  }
   return { ...mix, lightning, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
 }
 
@@ -77,6 +85,7 @@ function weather(last) {
     whales: 0, // nobody hears them above the water
     seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
     brook: visits(0.45), campfire: visits(0.3),
+    cave: visits(last?.cave ? 0.4 : 0.03), // a cave now and then; one may stay in it for a while
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -215,6 +224,9 @@ function scene(w) {
   const calm = (1 - above(wind, 0.35, 0.8)) * (1 - 0.9 * storming * close), dry = (limit) => 1 - above(rain, 0.4 * limit, limit);
   const surf = coast * (0.4 + 0.45 * sea), pours = Math.sqrt(rain);
   const due = Object.fromEntries(Object.entries(SEASONS).map(([name, { months }]) => [name, inSeason(months, w.season)]));
+  if (w.cave) { // under the ground: neither weather nor animals reach there
+    return { ...Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0])), cave: 0.7, lightning: 0, width: w.width, brightness: -0.25 + w.tone };
+  }
   const animals = {
     ...Object.fromEntries(Object.entries(HABITS).map(([name, { level }]) => [name, level * w[name] * song(name, w)])),
     crickets: 0.32 * w.crickets * due.crickets * night * above(warm, 0.3, 0.6) * calm * (1 - above(wet, 0.05, 0.4)) * (pond + 0.5 * forest + 0.4 * coast),
@@ -302,9 +314,13 @@ class Mixer {
   }
   /** Weather if realistic, otherwise a mix. Settings the user holds are part of the weather. */
   point(last) {
-    if (!this.scenic) return anyMix(this.free);
-    const w = weather(last), { values, free } = this;
-    const held = (name) => (free.has(name) ? 0 : values[name] ?? 0), heard = (group) => LAYERS[group].some((layer) => free.has(layer) || held(layer) > 0);
+    const { values, free } = this;
+    const held = (name) => (free.has(name) ? 0 : values[name] ?? 0);
+    const outside = Object.values(LAYERS).flat().some((layer) => layer !== "cave" && held(layer) > 0);
+    if (!this.scenic) return anyMix(free, outside);
+    const w = weather(last), heard = (group) => LAYERS[group].some((layer) => free.has(layer) || held(layer) > 0);
+    if (held("cave") > 0) w.cave = 1;
+    else if (!free.has("cave") || outside) w.cave = 0;
     if (!free.has("strength")) w.wind = clamp((held("strength") - 0.08) / 0.42, 0, 1);
     if (!free.has("distance")) w.distance = values.distance ?? w.distance;
     if (held("thunder") > 0) w.storm = Math.max(w.storm, held("thunder"));

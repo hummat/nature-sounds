@@ -371,5 +371,13 @@
  {"id": 790754, "user": "JWS24", "sound": "campfire", "parts": [[1, 13], [14, 26]], "labels": {}, "note": "Open log fire.", "licence": "CC0"},
  {"id": 721816, "user": "ghosting11", "sound": "campfire", "parts": [[19, 31], [31, 43], [47, 59]], "labels": {}, "note": "Campfire in the desert at night, after the coyotes; a faint road far off.", "licence": "CC0"},
  {"id": 714776, "user": "KVV_Audio", "sound": "campfire", "parts": [[1, 13], [20, 32], [36, 48]], "labels": {}, "note": "Backyard campfire in winter.", "licence": "CC0"},
- {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"}
+ {"id": 548142, "user": "europa143", "sound": "campfire", "parts": [[1, 13], [13, 25]], "labels": {}, "note": "Campfire in a garden on a late summer night.", "licence": "CC0"},
+ {"id": 816060, "user": "iainmccurdy", "sound": "cave", "parts": [[0.5, 12.5], [13, 25], [26, 38], [40, 52]], "labels": {}, "note": "Drips in a flooded Italian fort on Mont Chaberton, French Alps, close.", "licence": "CC BY"},
+ {"id": 816061, "user": "iainmccurdy", "sound": "cave", "parts": [[1, 13], [17, 29], [33, 45], [48, 60]], "labels": {}, "note": "The same place from farther off.", "licence": "CC BY"},
+ {"id": 609161, "user": "nomadas", "sound": "cave", "parts": [[3, 15], [16, 28], [29, 41]], "labels": {}, "note": "A huge chamber of the Ojo Guareña karst, Burgos, many drips.", "licence": "CC0"},
+ {"id": 116730, "user": "Benboncan", "sound": "cave", "parts": [[10, 22], [60, 72], [130, 142], [240, 252]], "labels": {}, "note": "Drips onto standing water in a partly flooded mine.", "licence": "CC BY"},
+ {"id": 343742, "user": "rucisko", "sound": "cave", "parts": [[2, 14], [20, 32], [40, 52], [60, 72]], "labels": {}, "note": "Arnarker lava cave, Iceland, ice stalactites forming.", "licence": "CC0"},
+ {"id": 396314, "user": "dobroide", "sound": "cave", "parts": [[5, 17], [35, 47], [70, 82], [100, 112]], "labels": {}, "note": "A low lava tube, Gruta do Natal, Azores, many drips and little echo.", "licence": "CC BY"},
+ {"id": 402929, "user": "Selector", "sound": "cave", "parts": [[2, 14], [40, 52], [90, 102], [140, 152]], "labels": {}, "note": "A small cave near Staritsa, Russia; limited and a little denoised.", "licence": "CC0"},
+ {"id": 614186, "user": "TheRomathael", "sound": "cave", "parts": [[5, 17], [30, 42], [55, 67], [80, 92]], "labels": {}, "note": "An 18th century gold mine in Mariana, Brazil.", "licence": "CC BY-NC"}
 ]
