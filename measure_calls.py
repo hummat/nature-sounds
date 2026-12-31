@@ -74,7 +74,7 @@ BIRD_RATE, BIRD_HOP, BIRD_POINTS = 32000, 48, 10
 WHOLE, DENSE = {"curlew", "oriole"}, 80
 # These keep every note as it was sung, since a trill of one measured syllable would sound like a machine. Their phrases
 # are cut at short silences into motifs, which the page can put together anew.
-EVERY, SILENCE = {"blackbirds", "nightingale", "robin", "wren", "skylark"}, 0.08
+EVERY, SILENCE = {"blackbirds", "nightingale", "robin", "wren", "skylark", "blackcap"}, 0.08
 BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int | str, str, float, float]]]] = {
     # one teaching "tea-cher" each
     "greattit": ((2500, 8000, 256, 1, 0.03), [
@@ -160,6 +160,11 @@ BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int | str, s
         (1516339, "wav", 10.0, 12.41), (1516339, "wav", 12.41, 14.5), (1516339, "wav", 14.5, 16.79), (1516339, "wav", 18.88, 20.96),
         (1516339, "wav", 22.86, 24.82), (1516339, "wav", 27.08, 29.15), (1516339, "wav", 32.91, 35.2), (1516339, "wav", 36.98, 39.43),
     ]),
+    # one whole song each, from the quiet chatter it starts with to the last fluted note
+    "blackcap": ((1600, 8500, 256, 1, 0.012), [
+        (625669, "m4a", 0.65, 3.2), (625669, "m4a", 9.6, 13.45), (207410, "mp3", 2.35, 6.8), (207410, "mp3", 11.9, 16.1),
+        (731899, "wav", 1.8, 6.1), (1886157, "m4a", 2.4, 6.45), (190795, "wav", 0.65, 3.15), (204564, "wav", 0.1, 2.55),
+    ]),
 }
 
 
@@ -221,8 +226,72 @@ PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float,
         ((1221243, "wav"), [(29.31, 29.49), (29.83, 30.07)]),
         ("Sparrer/59517", [(1.06, 1.38), (1.64, 2.03)]),
     ]),
+    # the three coos of collared doves, of four birds
+    "dove": (380, 750, 1024, 3, [
+        ((212177, "m4a"), [(1.19, 1.46), (1.55, 1.93), (2.17, 2.36)]),
+        ((212177, "m4a"), [(2.66, 2.93), (2.99, 3.42), (3.64, 3.80)]),
+        ((212177, "m4a"), [(4.12, 4.42), (4.46, 4.86), (5.09, 5.30)]),
+        ((212177, "m4a"), [(12.72, 13.00), (13.05, 13.45), (13.66, 13.85)]),
+        ((1824244, "m4a"), [(1.90, 2.09), (2.12, 2.72), (2.94, 3.12)]),
+        ((1824244, "m4a"), [(6.28, 6.46), (6.52, 7.12), (7.32, 7.50)]),
+        ((1824244, "m4a"), [(15.00, 15.16), (15.21, 15.80), (16.03, 16.21)]),
+        ((1369964, "wav"), [(17.03, 17.22), (17.30, 17.75), (18.07, 18.30)]),
+        ((1369964, "wav"), [(20.33, 20.56), (20.64, 21.10), (21.33, 21.52)]),
+        ((2008387, "wav"), [(5.10, 5.37), (5.40, 5.92), (6.14, 6.45)]),
+    ]),
 }
-PHRASED = {"pigeon", "longcall", "kewick"}
+PHRASED = {"pigeon", "longcall", "kewick", "dove"}
+
+# Harsh calls, each picked by eye from the spectrogram: (lowest and highest pitch of the line that is followed, window in
+# samples, how many harmonics help to find it), which harmonic of the voice that line may be, over how many points (3 ms
+# apart) the pitch is smoothed, and the calls as (iNaturalist sound, file type, from, to). The line of a house sparrow's chirp is a high harmonic of a low, rough voice.
+# All under CC0 or CC BY.
+HARSH_DENSE, HARSH_SHARE = 330, 0.04
+HARSH: dict[str, tuple[tuple[int, int, int, int], tuple[int, ...], int, list[tuple[int, str, list[tuple[float, float]]]]]] = {
+    "sparrows": ((1900, 6500, 256, 1), (4, 5, 6, 7), 1, [
+        (713165, "m4a", [(0.24, 0.45), (0.50, 0.73), (1.14, 1.34), (1.36, 1.57), (1.92, 2.14), (2.70, 2.91), (2.94, 3.13),
+                         (3.59, 3.80), (3.82, 4.02), (5.03, 5.22), (5.50, 5.71), (5.73, 5.94), (5.99, 6.19)]),
+        (185002, "wav", [(0.0, 0.21), (0.95, 1.18), (1.86, 2.08), (2.70, 2.93), (3.28, 3.50)]),
+        (1785923, "wav", [(1.26, 1.50), (2.00, 2.21), (3.40, 3.62), (5.09, 5.26), (5.27, 5.46), (5.48, 5.72)]),
+        (2177139, "wav", [(0.81, 1.02), (2.31, 2.50), (2.53, 2.73), (3.75, 3.97), (4.83, 5.03)]),
+    ]),
+    "jackdaws": ((800, 1900, 512, 3), (1,), 7, [
+        (1724925, "wav", [(1.31, 1.50), (3.76, 3.94), (4.86, 5.04), (6.50, 6.66), (6.81, 7.02), (7.09, 7.24),
+                          (7.74, 7.90), (8.60, 8.76), (8.90, 9.06), (9.11, 9.27), (10.75, 10.92), (14.45, 14.62),
+                          (16.30, 16.48), (17.64, 17.82), (12.47, 12.63), (12.74, 12.92), (6.10, 6.26)]),
+        (1724923, "wav", [(1.47, 1.68), (2.86, 3.02), (3.11, 3.28)]),
+        (1734330, "wav", [(21.31, 21.44), (21.47, 21.65)]),
+        (1723531, "wav", [(1.43, 1.62), (1.70, 1.88), (3.32, 3.49), (3.60, 3.78), (5.26, 5.43), (4.66, 4.82), (4.95, 5.10)]),
+        (590891, "mp3", [(7.57, 7.74), (8.98, 9.14), (12.66, 12.84)]),
+        (1771167, "wav", [(1.64, 1.83)]),
+        (1908808, "wav", [(5.57, 5.67), (5.66, 5.77), (7.04, 7.22)]),
+    ]),
+}
+
+
+def harsh(folder: pathlib.Path, setup: tuple[int, int, int, int], under: tuple[int, ...], smooth: int, number: int, ending: str, start: float, end: float) -> dict:
+    """The one call between `start` and `end`, with a point every 3 ms, so that the fast quivers of a rough voice stay."""
+    early = max(0.0, start - 3)
+    command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, number, ending))]
+    raw = subprocess.run([*command, "-ac", "1", "-ar", str(BIRD_RATE), "-f", "f32le", "-"], capture_output=True, check=True)
+    sound = np.frombuffer(raw.stdout, np.float32)
+    found = notes(sound, round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE), *setup, 0.03, dense=HARSH_DENSE, share=HARSH_SHARE, under=under)
+    if not found:
+        raise ValueError(f"no call in {number} between {start} and {end} s")
+    call = max(found, key=lambda note: note["loud"] + 20 * note["seconds"])
+    pitch, level = np.array(call["pitch"], float), call["level"]
+    a, b = 0, len(pitch)
+    if smooth > 1:
+        # a smooth voice: where its pitch leaps, another bird or an echo has taken over
+        leaps = np.flatnonzero(np.abs(np.diff(np.log2(pitch))) > 0.16) + 1
+        peak = int(np.argmax(level))
+        a, b = max([0, *leaps[leaps <= peak]]), min([len(pitch), *leaps[leaps > peak]])
+    wide = np.pad(pitch[a:b], smooth // 2, "edge")
+    return {
+        "seconds": round(float(call["seconds"] * (b - a) / len(pitch)), 3),
+        "pitch": [round(float(v)) for v in np.convolve(wide, np.ones(smooth) / smooth, "valid")],
+        "level": level[a:b], "overtones": call["overtones"],
+    }
 
 
 def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]], low: int, high: int, size: int, overtones: int) -> list[dict]:
@@ -347,10 +416,13 @@ def pulses(loud: np.ndarray, pitch: np.ndarray, a: int, b: int) -> list[list[int
     return [*out, [start, b]]
 
 
-def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, harmonics: int, shortest: float, whole: bool = False, every: bool = False) -> list[dict]:
+def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, harmonics: int, shortest: float, whole: bool = False, every: bool = False,
+          dense: float = 0, share: float = 0, under: tuple[int, ...] = (1,)) -> list[dict]:
     """The notes between the samples `start` and `end`: runs down to 22 dB under the loudest, each with its curves.
     The sound around them shows what is always there. With `whole`, fainter ones and finer curves (see WHOLE), with
-    `every` (see EVERY), the pulses of trills one by one."""
+    `every` (see EVERY), the pulses of trills one by one.
+    `dense` points a second instead, `share` of all the sound that the followed line must hold at least, and `under`
+    which harmonic of the voice that line may be: the pitch and overtones are then those of the voice."""
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::BIRD_HOP]
     power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 4 * size)) ** 2 / size**2
     power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[start // BIRD_HOP : end // BIRD_HOP]
@@ -390,7 +462,7 @@ def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: in
     tone = around(0, len(pitch), 1)
     loud = 10 * np.log10(np.convolve(tone, np.ones(3) / 3, "same") + 1e-13)
     peak = np.percentile(loud, 99)
-    on = (loud > peak - (30 if whole else 22)) & (tone > (0.1 if every else 0.2) * power[:, int(300 / width) :].sum(1))
+    on = (loud > peak - (30 if whole else 22)) & (tone > (share or (0.1 if every else 0.2)) * power[:, int(300 / width) :].sum(1))
     edges = np.flatnonzero(np.diff(np.r_[0, on.astype(np.int8), 0]))
     step = BIRD_HOP / BIRD_RATE
     runs: list[list[int]] = []
@@ -406,15 +478,25 @@ def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: in
         if (b - a) * step < shortest or loud[a:b].max() < peak - (26 if whole else 20 if every else 15):  # clicks and echoes
             continue
         points = max(BIRD_POINTS, round((b - a) * step * DENSE)) if whole else max(6, round((b - a) * step * DENSE)) if every else BIRD_POINTS
+        if dense:
+            points = round((b - a) * step * dense)
         x, rows = np.linspace(a, b - 1, points), np.arange(a, b)
-        parts = [np.sum(around(a, b, k)) if pitch[a:b].mean() * k < BIRD_RATE / 2 else 0 for k in range(1, 9)]
+
+        floor_hz = 1500 if len(under) > 1 else 0  # under a rough voice lies only the noise of the place down there
+
+        def harmonic_powers(n: int, a: int = a, b: int = b, floor_hz: int = floor_hz) -> list:
+            return [np.sum(around(a, b, k / n)) if floor_hz < pitch[a:b].mean() * k / n < BIRD_RATE / 2 else 0 for k in range(1, max(8, n + 3) + 1)]
+
+        # the voice under the line: the one whose harmonics hold the most, per harmonic
+        n = max(under, key=lambda n: sum(harmonic_powers(n)[1:]) / max(8, n + 3) ** 0.5) if len(under) > 1 else under[0]
+        parts = harmonic_powers(n)
         over = [round(float(10 * np.log10(p / max(parts) + 1e-6))) for p in parts]
         while over[-1] < -35:  # too faint to hear, and each costs the page time
             over.pop()
         found.append({
             "at": round(float(a * step), 3),
             "seconds": round(float((b - a) * step), 3),
-            "pitch": [round(float(v)) for v in np.interp(x, rows, pitch[a:b])],
+            "pitch": [round(float(v)) for v in np.interp(x, rows, pitch[a:b]) / n],
             "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, rows, loud[a:b]) - loud[a:b].max())],
             "overtones": over[:4] if whole else over,
             "loud": round(float(loud[a:b].max() - peak)),
@@ -570,7 +652,7 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("tremolo", "whale", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in HARSH or kind in ("tremolo", "whale", "seal")}
     if not only or "tremolo" in only:
         table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
         for row, c in zip(TREMOLOS, table["tremolo"]):
@@ -595,6 +677,16 @@ if __name__ == "__main__":
         for (source, _), found in zip(rows, phrases):
             for c in found:
                 print(f"  {source} +{c['at']:.2f} {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}  {c['loud']} dB")
+    for kind, (setup, under, smooth, recordings) in HARSH.items():
+        if only and kind not in only:
+            continue
+        table[kind] = []
+        for number, ending, spans in recordings:
+            for start, end in spans:
+                c = harsh(folder, setup, under, smooth, number, ending, start, end)
+                if c["seconds"] >= 0.035:  # what is left of a shorter one is no call
+                    table[kind].append(c)
+                print(f"{kind} {number} {start:6.2f} s {c['seconds']:.3f} s  {sorted(c['pitch'])[len(c['pitch']) // 2]} Hz  over {c['overtones']}")
     for kind, (source, low, high, shortest, longest, count, overtones, part, depth) in SOURCES.items():
         if only and kind not in only:
             continue

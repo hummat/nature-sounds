@@ -16,8 +16,8 @@ const SECTIONS = {
   ]],
   fire: ["Fire", [["campfire", "Campfire"]]],
   birds: ["Birds", [ // by name
-    ["blackbirds", "Blackbirds"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["crane", "Cranes"], ["cuckoo", "Cuckoo"], ["curlew", "Curlew"],
-    ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["gulls", "Gulls"], ["loon", "Loon"], ["nightingale", "Nightingale"], ["nightjar", "Nightjar"], ["raven", "Raven"],
+    ["blackbirds", "Blackbirds"], ["blackcap", "Blackcap"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["dove", "Collared doves"], ["crane", "Cranes"], ["cuckoo", "Cuckoo"], ["curlew", "Curlew"],
+    ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["gulls", "Gulls"], ["sparrows", "House sparrows"], ["jackdaws", "Jackdaws"], ["loon", "Loon"], ["nightingale", "Nightingale"], ["nightjar", "Nightjar"], ["raven", "Raven"],
     ["robin", "Robin"], ["skylark", "Skylark"], ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"], ["wren", "Wren"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"], ["seals", "Grey seals"]]],

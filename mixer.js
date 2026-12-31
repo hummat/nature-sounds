@@ -96,6 +96,7 @@ const HOMES = {
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
   seals: ["coast", 8],
+  dove: ["coast", 8, 5], blackcap: ["forest", 7, 5], sparrows: ["coast", 9, 5], jackdaws: ["coast", 18, 10],
 };
 /**
  * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
@@ -166,6 +167,11 @@ const HABITS = {
     hours: (h) => Math.max(above(h, SUNSET - 1, SUNSET + 1), 1 - above(h, SUNRISE - 2, SUNRISE - 1.3)),
   },
   owl: { level: 0.5, often: 0.55, months: [[1, 12]], lull: [[6, 7]], place: { forest: 1, pond: 0.3 }, hours: (h) => 1 - above(h, 5, 7) * (1 - above(h, 19, 21)), rain: 0.25 },
+  // birds of towns and villages; their places, hours and months are set by hand
+  dove: { level: 0.4, often: 0.5, months: [[3, 10]], place: { coast: 0.4, pond: 0.25, forest: 0.1 }, hours: daily(20, 0.8, 0.7, 0), rain: 0.6 },
+  blackcap: { level: 0.4, often: 0.6, months: [[4, 7]], place: { forest: 1, pond: 0.8, mountain: 0.4, coast: 0.3 }, hours: daily(40, 0.7, 0.5, 0), rain: 0.5 },
+  sparrows: { level: 0.3, often: 0.5, months: [[1, 12]], place: { coast: 0.5, pond: 0.3, mountain: 0.2 }, hours: daily(0, 0.7, 0.9, -10), rain: 0.6 },
+  jackdaws: { level: 0.35, often: 0.45, months: [[1, 12]], place: { coast: 0.4, pond: 0.3, mountain: 0.3, forest: 0.15 }, hours: daily(20, 0.6, 1, 20), rain: 0.7, wind: [0.6, 0.95] },
 };
 /** 1 while the time of year `season` is within the months, with a short way in and out. */
 const inSeason = (months, season) => Math.max(...months.map(([first, last]) => {
