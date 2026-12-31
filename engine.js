@@ -681,6 +681,8 @@ const GRAIN = {
 const NOISY = (b) => clamp((THUNDER_PITCHES[b] - 800) / 500, 0, 1);
 /** 0 within 1 km of a strike, 1 from 3 km on: how far the edges of claps are rounded by the air and its eddies on the way. */
 const rounding = (km) => smoothstep(clamp((km - 1) / 2, 0, 1));
+/** The corner of the low-pass that takes the highs off strikes from 3 km on, in Hz. */
+const AIR = 900;
 /** A jump up and, this many seconds later at the middle of many, the jump back down (ln of the spread after it). */
 const WIDTH = [0.0023, 0.7];
 /**
@@ -1145,6 +1147,16 @@ class Strike {
     const amps = Array.from({ length: THUNDER.count }, (_, b) => Float32Array.from(steps, (s) => Math.sqrt(s.power[b])));
     for (const { step, hard } of hits) for (const amp of amps) amp[step] *= Math.sqrt(1 - 0.6 * hard * (1 - rounding(distance)));
     const seconds = steps.at(-1).to, count = Math.ceil(seconds * rate);
+    // far off, the air has taken the highs, also the thin skirts of the low bands: a low-pass of 6th order whose
+    // corner comes down from above hearing to AIR Hz by 3 km
+    const muffled = rounding(distance);
+    if (muffled) {
+      const w = (2 * Math.PI * Math.min(0.45 * rate, 20000 * (AIR / 20000) ** muffled)) / rate;
+      this.air = [0.518, 0.707, 1.932].map((q) => {
+        const alpha = Math.sin(w) / (2 * q), a0 = 1 + alpha;
+        return { b: (1 - Math.cos(w)) / 2 / a0, a1: (-2 * Math.cos(w)) / a0, a2: (1 - alpha) / a0, states: new Float64Array(2 * 4) };
+      });
+    }
     Object.assign(this, { rate, filters, steps, hits, bursts, seconds, distance, gains, lags, times, amps, fronts: [], wait: delay, at: 0, made: 0, peak: 4.7 });
     this.sound = [new Float32Array(count), new Float32Array(count)];
     this.work = this.build();
@@ -1270,6 +1282,22 @@ class Strike {
     for (const { ear, at: start, loud, data } of this.fronts) {
       const out = sound[ear];
       for (let i = Math.max(at, start); i < Math.min(to, start + data.length); i++) out[i] += loud * data[i - start];
+    }
+    if (this.air) this.muffle(at, to);
+  }
+  /** Takes the highs off the samples `from` to `to` of a far strike, three second-order low-passes one after the other. */
+  muffle(from, to) {
+    for (let ear = 0; ear < 2; ear++) {
+      const out = this.sound[ear];
+      for (const { b, a1, a2, states } of this.air) {
+        let x1 = states[4 * ear], x2 = states[4 * ear + 1], y1 = states[4 * ear + 2], y2 = states[4 * ear + 3];
+        for (let i = from; i < to; i++) {
+          const x = out[i], y = b * (x + 2 * x1 + x2) - a1 * y1 - a2 * y2;
+          x2 = x1; x1 = x; y2 = y1; y1 = y;
+          out[i] = y;
+        }
+        states[4 * ear] = x1; states[4 * ear + 1] = x2; states[4 * ear + 2] = y1; states[4 * ear + 3] = y2;
+      }
     }
   }
   /**
@@ -1536,9 +1564,10 @@ const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the
 /** Where the brook runs past in the middle of it: x and y in metres of its places, from one side to the other. */
 const PAST = [[-8, -3], [-3, 1], [2, 3], [8, 5]];
 const AUDIBLE = 0.003, MASTER = 0.17;
-/** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down. */
+/** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down,
+ *  smoothly from zero on: starting at half made a small step there, which crackled. */
 const CEILING = 0.7 / MASTER;
-const rounded = (v) => (Math.abs(v) < CEILING / 2 ? v : v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4)));
+const rounded = (v) => v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4));
 /** Sound profiles hold the power of a layer at this many pitches, evenly spaced by ear between 35 and 12000 Hz. */
 const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
 
