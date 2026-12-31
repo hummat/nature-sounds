@@ -40,7 +40,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute. Wind roughens the lake: it's a mirror when it's calm, and gusts darken it in patches. Rain draws rings on it, more and bigger ones the harder it falls.
 
-**Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place, a time of day and the weather, and then follows a few rules: strong wind makes the waves break, most birds sing where, when and in which season they do in Central Europe, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
+**Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place (coast, forest, mountains, a pond or a city street), a time of day and the weather, and then follows a few rules: strong wind makes the waves break, most birds sing where, when and in which season they do in Central Europe, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
 
 ## Usage
 

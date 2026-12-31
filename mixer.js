@@ -58,13 +58,13 @@ function weather(last) {
     storm = near(0.3, 1);
     if (!last) { coming = chance(0.5); distance = uniform(-0.5, 3.8); }
   }
-  const place = last && chance(0.65) ? PLACES.find((name) => last[name] === 1) : pick({ coast: 3, forest: 3, mountain: 2, pond: 2.5 });
+  const place = last && chance(0.65) ? PLACES.find((name) => last[name] === 1) : pick({ coast: 3, forest: 3, mountain: 2, pond: 2.5, city: 2 });
   const breeze = near(0, 1) ** 1.4; // more often calm than not
   const wind = Math.max(last ? 0.4 * last.wind + 0.6 * breeze : breeze, gusts({ storm, distance }));
   const raining = chance(!last ? 0.35 : last.rain ? 0.55 : 0.25);
   const rain = Math.max(raining ? clamp(near(0.05, 0.75) + 0.4 * (wind - 0.4), 0.08, 1) : 0, downpour({ storm, distance })); // storms bring the heavy rain
-  // out in the open, or listening from below something
-  const shelter = last && last[place] === 1 ? SHELTERS.find((name) => last[name] === 1) : pick({ open: 3, tent: 2, roof: 2, metal: 1 });
+  // out in the open, or listening from below something; nobody camps in the city, there it is an open window or the attic
+  const shelter = last && last[place] === 1 ? SHELTERS.find((name) => last[name] === 1) : pick(place === "city" ? { open: 4, roof: 1, metal: 1 } : { open: 3, tent: 2, roof: 2, metal: 1 });
   // the time of year, 0 at New Year, mostly spring and summer; it only counts up, and decides which birds are around
   const season = last ? last.season + uniform(0.004, 0.012) : chance(0.8) ? uniform(2.5, 7.5) / 12 : Math.random();
   const visits = (p) => (chance(p) ? 1 : 0);
@@ -79,7 +79,7 @@ function weather(last) {
     whales: 0, // nobody hears them above the water
     bellied: visits(0.45),
     seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
-    brook: visits(0.45), campfire: visits(0.3), creak: visits(0.5), // not every wood has two trees that rub
+    car: visits(0.6), brook: visits(0.45), campfire: visits(0.3), creak: visits(0.5), // not every wood has two trees that rub
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
 }
@@ -87,7 +87,7 @@ const FAR = 4.4; // about 21 km, the limit of hearing
 /** Wind and rain that a thunderstorm brings along; the gusts arrive before the rain. */
 const gusts = ({ storm, distance }) => 0.8 * storm * (1 - above(distance, 1.2, 3.2));
 const downpour = ({ storm, distance }) => (0.4 + 0.55 * storm) * above(storm, 0, 0.3) * (1 - above(distance, 0.8, 2.6));
-const PLACES = ["coast", "forest", "mountain", "pond"], SHELTERS = ["open", "tent", "roof", "metal"];
+const PLACES = ["coast", "forest", "mountain", "pond", "city"], SHELTERS = ["open", "tent", "roof", "metal"];
 /** Where and at what hour each animal is sure to call, and for birds in which month. */
 const HOMES = {
   blackbirds: ["forest", 6, 5], cuckoo: ["forest", 8, 5], pigeon: ["forest", 9, 5], woodpecker: ["forest", 8, 4], loon: ["pond", 21, 5],
@@ -223,7 +223,7 @@ function flock(w, last, free, held, must) {
 
 /** What one would hear in weather `w`; `lively` is how often each animal calls compared to normal. */
 function scene(w) {
-  const { coast, forest, mountain, pond, open, wind, sea, rain, wet, warm } = w, hour = ((w.hour % 24) + 24) % 24;
+  const { coast, forest, mountain, pond, city, open, wind, sea, rain, wet, warm } = w, hour = ((w.hour % 24) + 24) % 24;
   const day = above(hour, 5, 7) * (1 - above(hour, 19, 21)), night = 1 - day, dusk = around(hour, 20, 1.8);
   const storming = above(w.storm, 0, 0.3), close = 1 - above(w.distance, 0.5, 3.5);
   const calm = (1 - above(wind, 0.35, 0.8)) * (1 - 0.9 * storming * close), dry = (limit) => 1 - above(rain, 0.4 * limit, limit);
@@ -252,16 +252,16 @@ function scene(w) {
     ...animals,
     brook: 0.45 * w.brook * (forest + mountain) * (0.8 + 0.3 * wet),
     campfire: 0.5 * w.campfire * evening * calm * dry(0.05) * (1 - above(wet, 0.3, 0.6)) * (pond + forest + mountain),
-    original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
-    mountain: 0.9 * blow * mountain, forest: blow * forest,
+    original: blow * (pond + 0.35 * coast + 0.5 * city), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
+    mountain: 0.9 * blow * (mountain + 0.5 * city), forest: blow * forest, // between houses the wind sounds much like among rocks
     creak: 0.6 * w.creak * forest, // the wind strength decides how often it creaks, down to not at all
-    street: 0, walls: 0, // no scene is set in a city
+    // in the city you stand at an open window above a street
+    street: 0.8 * pours * city * (0.4 + 0.6 * open), car: 0.5 * pours * city * w.car * (0.4 + 0.6 * open), window: 0.55 * pours * city * (0.5 + 0.5 * wind), walls: 0.4 * city,
     // by design, not physics: light wind leaves a soft swell, strong wind makes the waves break
     swell: surf * (1 - 0.6 * sea), breakers: surf * (0.15 + 0.85 * sea), spacing: 5.5 + 5 * sea,
-    distant: 0.6 * rain, drops: 0.75 * pours * (0.15 + 0.85 * open) * (1 - 0.6 * forest), heavy: 0.6 * above(rain, 0.45, 1) * open,
+    distant: 0.6 * rain, drops: 0.75 * pours * (0.15 + 0.85 * open) * (1 - 0.6 * forest) * (1 - city), heavy: 0.6 * above(rain, 0.45, 1) * open * (1 - city),
     tent: 0.75 * pours * w.tent, roof: 0.75 * pours * w.roof, metal: 0.6 * pours * w.metal,
-    car: 0, window: 0, // not in realistic scenes
-    leaves: (0.75 * pours + 0.2 * above(wet, 0.1, 0.6) * (1 - pours)) * (forest + 0.3 * pond) * (0.4 + 0.6 * open),
+    leaves: (0.75 * pours + 0.2 * above(wet, 0.1, 0.6) * (1 - pours)) * (forest + 0.3 * pond + 0.25 * city) * (0.4 + 0.6 * open),
     plinks: 0.35 * pours * (1 - rain) + 0.25 * above(wet, 0.1, 0.6) * (1 - pours) * (forest + pond), // trees keep dripping
     thunder: storming * (0.5 + 0.25 * w.storm), lightning: storming * (0.6 + 0.4 * w.storm), distance: w.distance,
     strikes: -1 + 2.8 * w.storm * (0.4 + 0.6 * close), power: 0.2 + 0.65 * w.storm, bangs: 0.5 * above(w.storm, 0.6, 1), // only a heavy storm bangs
