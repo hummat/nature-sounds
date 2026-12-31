@@ -3292,14 +3292,14 @@ class Engine {
   /**
    * One to three tremolos, the loon's quavering laugh: a quick hop up, then one unbroken tone that quivers in pitch and
    * loudness, in some with a faint tone an octave below. Its course is blended from measured ones; how fast (12 to 14 a
-   * second) and how far it quivers is drawn within what they show (Barklow 1979 measured about 10 a second). Kept low
-   * within the 1.2 to 1.6 kHz of the recordings, as it is the most piercing part. Returns how long it takes.
+   * second) and how far it quivers is drawn within what they show (Barklow 1979 measured about 10 a second). The pitch
+   * spreads as in the recordings, 1.2 to 1.55 kHz between birds, a few percent within one laugh. Returns how long it takes.
    */
   loonTremolo(note, voice, tell, bird) {
-    const traced = this.measured.tremolo, aim = uniform(1220, 1320) * bird.pitch;
+    const traced = this.measured.tremolo, laugh = uniform(1300, 1500) * bird.pitch;
     let at = 0.002, first;
     for (let n = count([1, 3]); n > 0; n--) {
-      const made = mixNote(any(traced), kinship(any(traced), traced));
+      const made = mixNote(any(traced), kinship(any(traced), traced)), aim = laugh * uniform(0.97, 1.03);
       const seconds = made.seconds * uniform(0.95, 1.3), points = Math.round(seconds * 80);
       const rate = uniform(11.5, 14.5), depth = uniform(0.3, 0.8), dip = uniform(2, 3.5), start = uniform(0, 2 * Math.PI);
       const swing = (i) => Math.sin(start + (2 * Math.PI * rate * i * seconds) / (points - 1));
@@ -3310,8 +3310,8 @@ class Engine {
       };
       const shift = aim / middlePitch(made);
       // the hop: from below the tone to above it
-      const hop = note(at, 0.09, (0.68 * aim) / bird.pitch, { glide: 9, loud: 0.5, attack: 0.015, release: 0.02, wet: 0.45 });
-      const sing = (factor, loud) => voice("loon", bird, call, { wait: at + 0.07, shift: shift * factor, stretch: 1, loud, air: [0.02, 600, 0], fade: 0.03, water: true, wet: 0.45 });
+      const hop = note(at, 0.09, (0.68 * aim) / bird.pitch, { glide: 9, loud: 0.5, attack: 0.015, release: 0.02, wet: 0.25 });
+      const sing = (factor, loud) => voice("loon", bird, call, { wait: at + 0.07, shift: shift * factor, stretch: 1, loud, air: [0.02, 600, 0], fade: 0.03, water: true, wet: 0.25 });
       sing(1, 1.2);
       if (Math.random() < 0.3) sing(0.5, 0.15);
       first ??= hop;
