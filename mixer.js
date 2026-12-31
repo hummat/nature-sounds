@@ -15,7 +15,7 @@ const around = (hour, time, width) => Math.exp(-(((((hour - time + 36) % 24) - 1
 /** Any sounds together: one leads, others may join more quietly. Only harsh and extreme settings are avoided. */
 function anyMix(free) {
   const mix = Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0]));
-  const favour = { original: 2, open: 1, mountain: 0.8, forest: 1, drops: 3, distant: 1, plinks: 0.3, heavy: 0.3, leaves: 2, tent: 2, roof: 2, metal: 1 };
+  const favour = { original: 2, open: 1, mountain: 0.8, forest: 1, drops: 3, distant: 1, plinks: 0.3, heavy: 0.3, leaves: 2, tent: 2, roof: 2, metal: 1, street: 1 };
   const groups = {};
   const winds = LAYERS.wind.filter((layer) => layer !== "creak"), choices = { ...LAYERS, wind: winds }; // creaking wood is no wind of its own
   for (const [group, weight] of [["wind", 3], ["waves", 3], ["rain", 3]]) if (choices[group].some((layer) => free.has(layer))) groups[group] = weight;
@@ -41,7 +41,7 @@ function anyMix(free) {
   if (free.has("campfire") && chance(0.12) && !LAYERS.rain.some((layer) => mix[layer])) mix.campfire = near(0.3, 0.6);
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
   const lightning = mix.thunder && near(0.4, 1);
-  return { ...mix, lightning, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
+  return { ...mix, lightning, walls: 0, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
 }
 
 /** Weather at some place and time, following on from `last` or unrelated to it. Everything runs from 0 to 1, except `hour`. */
@@ -242,6 +242,7 @@ function scene(w) {
     original: blow * (pond + 0.35 * coast), open: blow * (0.3 * mountain + 0.35 * coast + 0.3 * pond),
     mountain: 0.9 * blow * mountain, forest: blow * forest,
     creak: 0.6 * w.creak * forest, // the wind strength decides how often it creaks, down to not at all
+    street: 0, walls: 0, // no scene is set in a city
     // by design, not physics: light wind leaves a soft swell, strong wind makes the waves break
     swell: surf * (1 - 0.6 * sea), breakers: surf * (0.15 + 0.85 * sea), spacing: 5.5 + 5 * sea,
     distant: 0.6 * rain, drops: 0.75 * pours * (0.15 + 0.85 * open) * (1 - 0.6 * forest), heavy: 0.6 * above(rain, 0.45, 1) * open,
