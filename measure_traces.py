@@ -22,7 +22,7 @@ import pyworld
 from scipy.ndimage import median_filter, uniform_filter1d
 from scipy.signal import find_peaks
 
-from measure_calls import audio, download
+from measure_calls import audio
 
 RATE = 32000
 # Thunder: (recording, from, to in seconds, how far away in km, judged by ear and by how much of the high pitches is left)
@@ -318,7 +318,7 @@ def roar(folder: pathlib.Path, source: str | tuple[int, str], start: float, end:
     """The course of one roar: every 20 ms its pitch in Hz and loudness in dB under its loudest, every 100 ms the colour of
     the throat (dB per band under the whole, about an octave wide above 2 kHz) and the share of noise in each group of four bands.
     """
-    whole = audio(folder, source if isinstance(source, str) else download(folder, *source), (0, 3600), RATE).astype(float)
+    whole = audio(folder, source, (0, 3600), RATE).astype(float)
     quiet = floor(whole, ROAR_BANDS, mel=True).sum()
     sound = np.ascontiguousarray(whole[round(start * RATE) : round(end * RATE)])
     step = RATE // 50

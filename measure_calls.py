@@ -24,10 +24,7 @@ from scipy.signal import find_peaks
 POINTS = 16
 # recording, lowest and highest pitch, shortest and longest call in seconds, how many calls, overtones, part of the recording, dB from the peak to the ends of a call
 SOURCES = {
-    "pigeon": ("Garuda1982/556323", 330, 620, 0.12, 0.9, 11, 2, (0, 12), 18),
     "toad": ("acclivity/13543", 900, 1500, 0.05, 0.4, 6, 2, (0, 60), 18),
-    "raven": ("EcosuMaia/790261", 180, 420, 0.12, 0.7, 6, 10, (0, 17), 18),
-    "gull": ("Sandy-Ogilvie/818829", 480, 860, 0.2, 1.0, 12, 8, (0, 139), 14),
 }
 RATE, HOP, SIZE = 16000, 80, 1024
 # Whales sing many kinds of calls, often close to other sounds, so each was picked by eye from the spectrogram: recording,
@@ -71,14 +68,14 @@ WAILS = ("listeningtowhales/321497", 90, 900, 0.5, 4.0, 14, WHALE_OVERTONES, (12
 
 # Birds are measured in phrases: the notes between two moments, each with its own curves. A new bird needs a line here
 # (lowest and highest pitch, window in samples, how many harmonics help to find the pitch, the shortest note in seconds
-# that counts) and its phrases as (iNaturalist sound, file type, from, to). All under CC0 or CC BY.
+# that counts) and its phrases as (iNaturalist sound or Freesound "user/number", file type, from, to). All under CC0 or CC BY.
 BIRD_RATE, BIRD_HOP, BIRD_POINTS = 32000, 48, 10
 # These glide and warble, or swell over a whole song: every note is kept, also the faint ones, with a point every 1/80 s.
 WHOLE, DENSE = {"curlew", "oriole"}, 80
 # These keep every note as it was sung, since a trill of one measured syllable would sound like a machine. Their phrases
 # are cut at short silences into motifs, which the page can put together anew.
-EVERY, SILENCE = {"nightingale", "robin", "wren", "skylark"}, 0.08
-BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int, str, float, float]]]] = {
+EVERY, SILENCE = {"blackbirds", "nightingale", "robin", "wren", "skylark"}, 0.08
+BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int | str, str, float, float]]]] = {
     # one teaching "tea-cher" each
     "greattit": ((2500, 8000, 256, 1, 0.03), [
         (1037758, "mp3", 0.36, 0.77), (72902, "wav", 19.84, 20.22), (1807123, "wav", 41.37, 41.57), (1303259, "wav", 10.62, 11.07),
@@ -89,16 +86,30 @@ BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int, str, fl
         (1081674, "mp3", 12.8, 15.0), (501078, "m4a", 45.3, 48.5), (1081674, "mp3", 25.5, 28.6), (1822263, "m4a", 3.0, 5.1),
         (60710, "mp3", 1.0, 3.5), (1460177, "wav", 8.6, 10.7),
     ]),
-    # one whole motif each, which the bird then repeats
-    "thrush": ((1400, 8000, 256, 2, 0.03), [
+    # one whole motif each, which the bird then repeats; the last nine are of the high, harsh twitter
+    "thrush": ((1400, 9000, 256, 2, 0.03), [
         (106908, "wav", 0.6, 0.95), (106908, "wav", 2.7, 3.05), (106908, "wav", 7.03, 7.2), (106908, "wav", 10.55, 10.9),
         (106908, "wav", 12.64, 13.1), (927661, "wav", 26.6, 27.2), (927661, "wav", 28.02, 28.6), (927661, "wav", 29.55, 30.32),
         (927661, "wav", 30.45, 31.05), (927661, "wav", 32.35, 32.9), (976904, "wav", 0.54, 1.15), (265259, "m4a", 12.1, 12.42),
         (854841, "mp3", 9.33, 10.15), (854841, "mp3", 10.47, 10.99), (854841, "mp3", 14.24, 14.65), (1717560, "wav", 0.55, 1.45),
-        (1717560, "wav", 6.45, 7.5),
+        (1717560, "wav", 6.45, 7.5), (854841, "mp3", 3.3, 4.0), (854841, "mp3", 5.75, 6.4), (854841, "mp3", 17.35, 18.1),
+        (854841, "mp3", 21.0, 21.8), (927661, "wav", 35.1, 36.05), (265259, "m4a", 5.3, 6.35), (265259, "m4a", 7.35, 7.95),
+        (265259, "m4a", 9.75, 10.55), (265259, "m4a", 14.65, 15.1),
+    ]),
+    # one whole song each, the fluted motifs and the twitter at their end; Freesound ones by Kinoton, reinsamba and
+    # richwise, the last six by damiano_oldoni
+    "blackbirds": ((1200, 8000, 256, 1, 0.012), [
+        ("Kinoton/393517", "mp3", 195.75, 198.3), ("Kinoton/393517", "mp3", 202.1, 204.8), ("Kinoton/393517", "mp3", 218.9, 221.8),
+        ("Kinoton/393517", "mp3", 225.45, 227.05), ("Kinoton/393517", "mp3", 240.25, 242.2), ("Kinoton/393517", "mp3", 247.85, 250.0),
+        ("Kinoton/393517", "mp3", 290.55, 293.2), ("Kinoton/393517", "mp3", 302.3, 303.7), ("Kinoton/393517", "mp3", 313.3, 315.8),
+        ("reinsamba/98741", "mp3", 1.5, 3.6), ("reinsamba/98741", "mp3", 11.1, 13.8), ("reinsamba/98741", "mp3", 31.55, 33.75),
+        ("reinsamba/98741", "mp3", 39.25, 41.9), ("reinsamba/98741", "mp3", 66.65, 68.95), ("reinsamba/98741", "mp3", 86.7, 89.7),
+        ("richwise/811988", "mp3", 4.6, 8.2), ("richwise/811988", "mp3", 33.1, 35.7), ("richwise/811988", "mp3", 46.8, 49.1),
+        (127044, "m4a", 0.6, 4.6), (127044, "m4a", 7.35, 9.9), (127044, "m4a", 17.2, 19.4), (127044, "m4a", 23.4, 26.1),
+        (127044, "m4a", 26.8, 29.2), (127044, "m4a", 36.6, 38.6),
     ]),
     # stretches of song, of which the single notes are used
-    "chiffchaff": ((2500, 8500, 256, 1, 0.04), [(72900, "wav", 0.0, 3.0), (934687, "wav", 1.0, 3.7), (992396, "wav", 2.0, 5.0)]),
+    "chiffchaff": ((2500, 8500, 256, 1, 0.04), [(72900, "wav", 0.0, 3.0), (934687, "wav", 1.0, 3.7), (195250, "m4a", 19.45, 22.5)]),
     # one whole fluting phrase each
     "oriole": ((800, 3000, 512, 2, 0.03), [
         (440760, "wav", 6.1, 7.35), (440760, "wav", 12.3, 13.8), (440760, "wav", 0.0, 1.1), (485567, "wav", 14.4, 15.5),
@@ -164,7 +175,6 @@ MOANS: list[tuple[Source, float, float, int, int]] = [
     ("naturenotesuk/740052", 23.2, 26.1, 300, 650),
     ((1285833, "mp3"), 2.35, 4.2, 300, 750),
     ((2151576, "m4a"), 14.6, 17.5, 300, 650),
-    ((1200282, "m4a"), 0.8, 4.2, 300, 700),
     ("Sandy-Ogilvie/862151", 2.15, 5.05, 300, 650),
     ("Sandy-Ogilvie/862151", 67.35, 69.45, 300, 650),
     ("Sandy-Ogilvie/862151", 77.6, 79.8, 300, 700),
@@ -174,15 +184,123 @@ MOANS: list[tuple[Source, float, float, int, int]] = [
 ]
 
 
+# Calls of birds whose notes were picked by eye: lowest and highest pitch, window in samples, overtones, and for each
+# phrase its recording and the notes from and to in seconds. All under CC0 or CC BY. Of the kinds in PHRASED the phrases
+# are kept whole, with the time and loudness of each note; of the others every note is a call of its own.
+PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float, float]]]]]] = {
+    # five coos each, of two birds
+    "pigeon": (330, 650, 1024, 3, [
+        ("Garuda1982/556323", [(1.69, 2.30), (2.33, 2.72), (2.96, 3.24), (3.30, 3.69), (3.96, 4.18)]),
+        ("Garuda1982/556323", [(4.37, 5.08), (5.20, 5.53), (5.80, 6.10), (6.13, 6.59), (6.88, 7.11)]),
+        ("naturenotesuk/816581", [(84.61, 85.15), (85.24, 85.64), (85.93, 86.24), (86.29, 86.67), (86.93, 87.21)]),
+        ("naturenotesuk/816581", [(129.04, 129.58), (129.68, 130.05), (130.35, 130.63), (130.71, 131.07), (131.31, 131.59)]),
+    ]),
+    # croaks of three ravens: the fundamental is near 530 Hz, twice that is the strongest
+    "raven": (450, 650, 512, 8, [
+        ("Raveler1/170654", [(1.13, 1.38), (1.90, 2.18), (2.93, 3.21), (4.10, 4.38)]),
+        ("filmmt/219599", [(3.49, 3.73), (4.03, 4.28), (14.70, 14.93), (19.37, 19.60)]),
+        ((1337227, "wav"), [(2.26, 2.55), (2.60, 2.95), (2.98, 3.33)]),
+    ]),
+    # single cries of herring gulls
+    "gull": (1000, 1800, 512, 4, [
+        ((2188480, "wav"), [(0.97, 1.33), (7.34, 7.65)]),
+        ((872724, "wav"), [(0.50, 0.72), (1.56, 1.82), (3.66, 3.93)]),
+        ("Sandy-Ogilvie/818829", [(8.66, 9.02), (9.53, 9.85)]),
+        ("Sandy-Ogilvie/818829", [(22.58, 22.90), (43.06, 43.33)]),
+    ]),
+    # their long call, a series of short notes; of two gulls
+    "longcall": (900, 1800, 512, 4, [
+        ("Canardo55/538016", [(8.93, 9.13), (9.26, 9.46), (9.59, 9.78), (9.91, 10.10), (10.23, 10.41), (10.54, 10.72), (10.86, 11.04), (11.18, 11.36), (11.50, 11.69), (11.86, 12.06), (12.32, 12.52)]),
+        ((108724, "wav"), [(0.02, 0.16), (0.30, 0.49), (0.64, 0.82), (0.99, 1.17), (1.33, 1.51), (1.67, 1.85), (2.01, 2.20), (2.35, 2.54), (2.70, 2.89), (3.05, 3.24), (3.42, 3.60), (3.77, 3.96), (4.15, 4.34), (4.59, 4.78)]),
+    ]),
+    # the "ke-wick" of tawny owls, mostly a female's call
+    "kewick": (650, 1400, 512, 4, [
+        ((1221243, "wav"), [(13.46, 13.62), (13.89, 14.11)]),
+        ((1221243, "wav"), [(19.58, 19.78), (20.10, 20.31)]),
+        ((1221243, "wav"), [(25.30, 25.45), (25.80, 26.01)]),
+        ((1221243, "wav"), [(29.31, 29.49), (29.83, 30.07)]),
+        ("Sparrer/59517", [(1.06, 1.38), (1.64, 2.03)]),
+    ]),
+}
+PHRASED = {"pigeon", "longcall", "kewick"}
+
+
+def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]], low: int, high: int, size: int, overtones: int) -> list[dict]:
+    """The notes of one phrase, each down to 18 dB under its peak: when it starts, how loud it is and its curves."""
+    early = max(0.0, spans[0][0] - 2)
+    pitch, tone = trace(audio(folder, source, (early, spans[-1][1] + 2)), low, high, overtones, size)
+    loud = loudness(tone)
+    found = []
+    for start, end in spans:
+        first, last = (round((t - early) * RATE / HOP) for t in (start, end))
+        inside = loud[first:last]
+        on = first + np.flatnonzero(inside > inside.max() - 18)
+        call = curves(pitch, tone, loud, int(on[0]), int(on[-1]), WHALE_POINTS)
+        call = {"at": on[0] * HOP / RATE, **call, "pitch": steady(call["pitch"]), "overtones": audible(call["overtones"]), "loud": float(inside.max())}
+        found.append(call)
+    begin, top = found[0]["at"], max(c["loud"] for c in found)
+    return [c | {"at": round(float(c["at"] - begin), 3), "loud": round(c["loud"] - top)} for c in found]
+
+
+# Tremolos of loons, each an unbroken tone that quivers: recording and its start and end in seconds. CC BY.
+TREMOLOS: list[tuple[Source, float, float]] = [
+    ((282370, "m4a"), 0.90, 1.57),
+    ((282370, "m4a"), 1.90, 2.65),
+    ((282370, "m4a"), 13.85, 14.60),
+    ((282370, "m4a"), 14.90, 15.50),
+    ((1193053, "wav"), 8.80, 9.40),
+    ((1193053, "wav"), 9.82, 10.40),
+    ((1193053, "wav"), 10.82, 11.50),
+    ((1193053, "wav"), 12.03, 12.60),
+]
+
+
+def tremolo(folder: pathlib.Path, source: Source, start: float, end: float) -> dict:
+    """A tremolo as its course, smoothed over one swing, and the swing apart: swings a second, semitones and dB up and down."""
+    early = max(0.0, start - 2)
+    pitch, tone = trace(audio(folder, source, (early, end + 2)), 1000, 2000, 3, 512)
+    loud = loudness(tone)
+    first, last = (round((t - early) * RATE / HOP) for t in (start, end))
+    on = first + np.flatnonzero(loud[first:last] > loud[first:last].max() - 18)
+    heard = slice(on[0], on[-1] + 1)
+    semitones, level = 12 * np.log2(pitch[heard]), loud[heard]
+    n, swing = len(semitones), round(0.1 * RATE / HOP)
+    # over one swing, less towards the ends so that the hop up and the drop stay
+    course, volume = (np.array([v[i - w : i + w + 1].mean() for i, w in enumerate(np.minimum(swing // 2, np.minimum(np.arange(n), np.arange(n)[::-1])))]) for v in (semitones, level))
+    middle = slice(swing, n - swing)
+    quiver, dips = (semitones - course)[middle], (level - volume)[middle]
+    spectrum = np.abs(np.fft.rfft(quiver * np.hanning(len(quiver)), 2048))
+    rates = np.fft.rfftfreq(2048, HOP / RATE)
+    wanted = (rates > 6) & (rates < 16)
+    points = round(n * HOP / RATE * 40)
+    call = curves(pitch, tone, loud, int(on[0]), int(on[-1]), points)
+    x = np.linspace(0, n - 1, points)
+    return {
+        "seconds": call["seconds"],
+        "pitch": [round(float(v)) for v in 2 ** (np.interp(x, np.arange(n), course) / 12)],
+        "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, np.arange(n), volume) - volume.max())],
+        "overtones": audible(call["overtones"]),
+        "rate": round(float(rates[wanted][spectrum[wanted].argmax()]), 1),
+        "depth": round(float(np.sqrt(2) * quiver.std()), 2),
+        "dip": round(float(np.sqrt(2) * dips.std()), 1),
+    }
+
+
+def steady(pitch: list[int]) -> list[int]:
+    """Without the jumps at rough or faint moments: from the middle outwards, none of more than 4 semitones."""
+    out = list(pitch)
+    for way in (range(len(out) // 2 + 1, len(out)), range(len(out) // 2 - 1, -1, -1)):
+        for i in way:
+            before = out[i - way.step]
+            if abs(12 * np.log2(out[i] / before)) > 4:
+                out[i] = before
+    return out
+
+
 def heard(folder: pathlib.Path, source: Source, start: float, end: float, low: float, high: float, overtones: int) -> dict:
     """Like `picked`, also for iNaturalist and for calls close to the start of a file."""
     early = max(0.0, start - 3)
-    if isinstance(source, str):
-        sound = audio(folder, source, (early, end + 3))
-    else:
-        command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, *source))]
-        sound = np.frombuffer(subprocess.run([*command, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"], capture_output=True, check=True).stdout, np.float32)
-    pitch, tone = trace(sound, low, high, overtones, 1024)
+    pitch, tone = trace(audio(folder, source, (early, end + 3)), low, high, overtones, 1024)
     loud = loudness(tone)
     first = round((start - early) * RATE / HOP)
     inside = loud[first : first + round((end - start) * RATE / HOP)]
@@ -191,12 +309,21 @@ def heard(folder: pathlib.Path, source: Source, start: float, end: float, low: f
     return {**call, "overtones": audible(call["overtones"])}
 
 
-def download(folder: pathlib.Path, number: int, ending: str) -> pathlib.Path:
-    """A sound of iNaturalist, under a name that can't collide with a Freesound number."""
-    path = folder / f"inat{number}.{ending}"
+def download(folder: pathlib.Path, source: int | str, ending: str) -> pathlib.Path:
+    """A Freesound recording, "user/number", as its MP3 preview, or a sound of iNaturalist, under a name that can't
+    collide with a Freesound number."""
+    head = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"}
+    if isinstance(source, str):
+        user, number = source.split("/")
+        path = folder / f"{number}.mp3"
+        if not path.exists():
+            page = urllib.request.urlopen(urllib.request.Request(f"https://freesound.org/people/{user}/sounds/{number}/", headers=head)).read().decode("utf8", "replace")
+            link = re.findall(r"https://cdn\.freesound\.org/previews/[^\"']+-hq\.mp3", page)[0]
+            path.write_bytes(urllib.request.urlopen(urllib.request.Request(link, headers=head)).read())
+        return path
+    path = folder / f"inat{source}.{ending}"
     if not path.exists():
-        url = f"https://static.inaturalist.org/sounds/{number}.{ending}"
-        head = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"}
+        url = f"https://static.inaturalist.org/sounds/{source}.{ending}"
         path.write_bytes(urllib.request.urlopen(urllib.request.Request(url, headers=head)).read())
     return path
 
@@ -336,7 +463,7 @@ def motifs(found: list[dict]) -> list[dict]:
     return [{"at": g[0]["at"], "notes": [{**note, "at": round(note["at"] - g[0]["at"], 3)} for note in g]} for g in groups]
 
 
-def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int, ending: str, start: float, end: float, whole: bool = False, every: bool = False) -> dict:
+def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int | str, ending: str, start: float, end: float, whole: bool = False, every: bool = False) -> dict:
     """The phrase between `start` and `end`, from its first note on. A `whole` one keeps each note where it was, with finer
     curves, `every` one keeps them too, in motifs."""
     early = max(0.0, start - 3)
@@ -351,18 +478,9 @@ def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number
     return {"seconds": round(max(n["at"] + n["seconds"] for n in found) - first, 3), "sections": parts}
 
 
-def audio(folder: pathlib.Path, source: str | pathlib.Path, part: tuple[float, float], rate: int = RATE) -> np.ndarray:
-    """A part of a Freesound recording "user/number", or of a file that is there already."""
-    if isinstance(source, pathlib.Path):
-        path = source
-    else:
-        user, number = source.split("/")
-        path = folder / f"{number}.mp3"
-    if not path.exists():
-        head = {"User-Agent": "nature-sounds (https://github.com/hummat/nature-sounds)"}
-        page = urllib.request.urlopen(urllib.request.Request(f"https://freesound.org/people/{user}/sounds/{number}/", headers=head)).read().decode("utf8", "replace")
-        link = re.findall(r"https://cdn\.freesound\.org/previews/[^\"']+-hq\.mp3", page)[0]
-        path.write_bytes(urllib.request.urlopen(urllib.request.Request(link, headers=head)).read())
+def audio(folder: pathlib.Path, source: Source, part: tuple[float, float], rate: int = RATE) -> np.ndarray:
+    """The sound of a recording between the two moments of `part`, in seconds."""
+    path = download(folder, source, "mp3") if isinstance(source, str) else download(folder, *source)
     cut = ["-ss", str(part[0]), "-t", str(part[1] - part[0])]
     raw = subprocess.run(["ffmpeg", "-v", "error", *cut, "-i", str(path), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"], capture_output=True, check=True)
     return np.frombuffer(raw.stdout, np.float32)
@@ -452,7 +570,11 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in ("whale", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("tremolo", "whale", "seal")}
+    if not only or "tremolo" in only:
+        table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
+        for row, c in zip(TREMOLOS, table["tremolo"]):
+            print(f"tremolo {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['rate']} /s  {c['depth']} st  {c['dip']} dB  {c['pitch']}  {c['level']}  over {c['overtones']}")
     if not only or "seal" in only:
         table["seal"] = [heard(folder, *row, 6) for row in MOANS]
         for row, c in zip(MOANS, table["seal"]):
@@ -464,6 +586,15 @@ if __name__ == "__main__":
         for row, found in zip(rows, table[kind]):
             pitches = [n["pitch"][len(n["pitch"]) // 2] for s in found["sections"] for n in s["notes"]]
             print(f"{kind} {row[0]} {row[2]:6.2f} s {found['seconds']:.2f} s, {len(pitches)} notes: {pitches}, times {[s.get('times', 1) for s in found['sections']]}")
+    for kind, (low, high, size, overtones, rows) in PICKED.items():
+        if only and kind not in only:
+            continue
+        phrases = [phrased(folder, source, spans, low, high, size, overtones) for source, spans in rows]
+        table[kind] = phrases if kind in PHRASED else [note for notes in phrases for note in notes]
+        print(kind)
+        for (source, _), found in zip(rows, phrases):
+            for c in found:
+                print(f"  {source} +{c['at']:.2f} {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}  {c['loud']} dB")
     for kind, (source, low, high, shortest, longest, count, overtones, part, depth) in SOURCES.items():
         if only and kind not in only:
             continue

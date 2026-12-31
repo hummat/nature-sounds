@@ -5,6 +5,7 @@
 
 Usage: uv run analyse.py <directory with <freesound id>.mp3>
 Only averages and typical spreads over the recordings are written; no audio and no single recording's profile.
+The table of the waves in model.json is from an earlier run: a new one shifts its colour by up to 1.4 dB.
 """
 import itertools
 import json
@@ -18,13 +19,15 @@ D = pathlib.Path(sys.argv[1])
 SR, N, HOP = 44100, 2048, 512
 FPS = SR / HOP
 BANDS, LEVELS, COMPS, MODS = 32, 10, 6, 12
+# the recordings of each sound and their shares of the average; all CC0 or CC BY
 REFS = {
-    "wind": [672714, 84735, 503237],
-    "waves": [705548, 197714, 510236],
-    "rain": [169031, 416227, 825592],
+    # in the shares that give the spectrum this sound has had from the start
+    "wind": {724100: 0.35, 84735: 0.21, 463562: 0.19, 454092: 0.14, 215414: 0.11},
+    "waves": dict.fromkeys([705548, 197714, 510236], 1),
 }
-DEHISS = {503237}  # steady background hiss reported by ear
-SMOOTH = {"wind": 3.0, "waves": 1.0, "rain": 3.0}  # seconds
+# These winds are gustier than the sound has always been: the strength of its flutter is scaled back to what it was.
+FLUTTER = {"wind": 0.45}
+SMOOTH = {"wind": 3.0, "waves": 1.0}  # seconds
 
 WIN = np.sqrt(np.hanning(N + 1)[:-1]).astype(np.float32)
 FREQ = np.fft.rfftfreq(N, 1 / SR)
@@ -48,7 +51,7 @@ def load(path):
     return np.frombuffer(raw, np.float32).reshape(-1, 2)
 
 
-def band_stats(x, dehiss=False):
+def band_stats(x):
     """Band levels in dB (time x band) and left/right coherence per band."""
     n = (len(x) - N) // HOP
     power = np.empty((n, BANDS))
@@ -62,10 +65,6 @@ def band_stats(x, dehiss=False):
         left += p[..., 0].sum(0)
         right += p[..., 1].sum(0)
     power = np.apply_along_axis(np.convolve, 0, power, np.ones(8) / 8, "same")
-    if dehiss:
-        high = CENTRES > 3000
-        floor = 0.8 * np.quantile(power[:, high], 0.05, axis=0)
-        power[:, high] = np.maximum(power[:, high] - floor, 0.05 * power[:, high])
     coherence = (WEIGHTS @ cross) / np.sqrt((WEIGHTS @ left) * (WEIGHTS @ right) + 1e-20)
     return 10 * np.log10(power + 1e-14), np.clip(coherence, 0, 1)
 
@@ -85,18 +84,8 @@ def mod_power(z):
     return np.stack([spec[(f >= lo) & (f < hi)].sum(0) for lo, hi in itertools.pairwise(MOD_EDGES)])
 
 
-def wave_timing(level):
-    """Mean interval, its relative spread, and the share of each cycle spent rising."""
-    reach = int(2.5 * FPS)
-    peaks = [i for i in range(reach, len(level) - reach)
-             if level[i] == level[i - reach : i + reach + 1].max() and level[i] - level[i - reach : i + reach + 1].min() > 1.5]
-    gaps = np.diff(peaks) / FPS
-    rises = [(b - a - np.argmin(level[a:b])) / (b - a) for a, b in itertools.pairwise(peaks)]
-    return [float(gaps.mean()), float(gaps.std() / gaps.mean()), float(np.median(rises))]
-
-
-def analyse(x, kind, dehiss, flicker):
-    db, coherence = band_stats(x, dehiss)
+def analyse(x, kind, flicker):
+    db, coherence = band_stats(x)
     level = intensity(db, kind)
     knots = np.quantile(level, np.linspace(0.03, 0.97, LEVELS))
     nearest = np.abs(level[:, None] - knots).argmin(1)
@@ -106,27 +95,27 @@ def analyse(x, kind, dehiss, flicker):
     return {
         "colour": colour - colour[:, CENTRES > 150].mean(),
         "mods": mods, "coherence": coherence,
-        "timing": wave_timing(level) if kind == "waves" else [],
     }
 
 
-def generalise(tables):
+def generalise(tables, shares):
     """One description for the sound: averages, plus how far tone colour typically strays from them."""
-    mean = lambda key: np.mean([t[key] for t in tables], 0)
+    shares = np.array(shares) / np.sum(shares)
+    mean = lambda key: np.average([t[key] for t in tables], 0, shares)
     shapes = np.array([t["colour"].mean(0) for t in tables]) @ BASIS
-    spread = shapes.std(0, ddof=1)
+    spread = np.sqrt(shares @ (shapes - shares @ shapes) ** 2 / (1 - (shares**2).sum()))
     spread[0] = 0  # overall loudness, not colour
-    return {"colour": mean("colour"), "spread": spread, "mods": mean("mods"),
-            "coherence": mean("coherence"), "timing": mean("timing")}
+    return {"colour": mean("colour"), "spread": spread, "mods": mean("mods"), "coherence": mean("coherence")}
 
 
 noise_db, _ = band_stats(np.random.default_rng(0).standard_normal((60 * SR, 2)).astype(np.float32))
 flicker = mod_power((noise_db - noise_db.mean(0)) @ BASIS)
 model = {}
 for kind, ids in REFS.items():
-    tables = [analyse(load(D / f"{sid}.mp3"), kind, sid in DEHISS, flicker) for sid in ids]
-    model[kind] = generalise(tables)
-    print(f"{kind}: {len(ids)} recordings, tone spread {np.round(model[kind]['spread'], 1)}, timing {np.round(model[kind]['timing'], 2)}")
+    tables = [analyse(load(D / f"{sid}.mp3"), kind, flicker) for sid in ids]
+    model[kind] = generalise(tables, list(ids.values()))
+    model[kind]["mods"] *= FLUTTER.get(kind, 1)
+    print(f"{kind}: {len(ids)} recordings, tone spread {np.round(model[kind]['spread'], 1)}")
 path = pathlib.Path(__file__).with_name("model.json")
 model |= {key: value for key, value in json.loads(path.read_text()).items() if key in ("calls", "thunder", "stag")}  # from measure_calls.py and measure_traces.py
 path.write_text(json.dumps(model, separators=(",", ":"), default=lambda a: np.round(a, 2).tolist()))
