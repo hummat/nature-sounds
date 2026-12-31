@@ -7,8 +7,9 @@
     uv run measure_traces.py ~/.cache/nature-sounds
 
 Each strike and each roar is first traced: how much power each band of pitches holds over time, for a roar also its pitch
-and how much of it is noise, the way a vocoder takes a voice apart. No trace is kept. What goes into the model are typical
-values, how widely they spread and how they change together, and the engine draws every strike and roar from those.
+and how much of it is noise, the way a vocoder takes a voice apart. Of the strikes what goes into the model are typical
+values, how widely they spread and how they change together, and the engine draws every strike from those. Of the roars the
+traced courses go into the model, and the engine blends every roar it makes from two of them.
 Recordings are under CC0 or CC BY.
 """
 
@@ -26,6 +27,9 @@ from measure_calls import audio, download
 RATE = 32000
 # Thunder: (recording, from, to in seconds, how far away in km, judged by ear and by how much of the high pitches is left)
 STRIKES: list[tuple[str, float, float, float]] = [
+    ("Simon%20Spiers/437243", 20.7, 44.0, 0.1),
+    ("TRP/616992", 0.9, 30.0, 0.27),  # the flash clicks 0.8 s before the thunder
+    ("csengeri/434359", 2.0, 30.0, 0.3),
     ("Spennnyyy/350506", 0.6, 11.8, 0.3),
     ("loganzsound/840628", 0.25, 13.5, 0.4),
     ("csengeri/161503", 0.15, 15.85, 0.6),
@@ -38,41 +42,49 @@ STRIKES: list[tuple[str, float, float, float]] = [
     ("Spennnyyy/350505", 1.4, 15.65, 2.0),
     ("TRP/574416", 1.2, 23.0, 2.5),
     ("BobVoldar/868957", 88.65, 118.0, 3.0),
-    ("Shuhmi/855569", 0.0, 9.4, 3.0),
     ("Robo9418/858322", 6.6, 18.0, 4.0),
     ("Robo9418/858322", 228.65, 243.5, 4.0),
     ("Robo9418/858322", 271.65, 283.0, 4.0),
     ("TRP/574386", 0.75, 30.0, 5.0),
-    ("bastipictures/243782", 3.8, 15.2, 5.0),
-    ("Soojay/319568", 43.75, 60.0, 5.0),
     ("BobVoldar/868957", 29.5, 58.0, 5.0),
     ("richwise/361401", 231.1, 260.0, 7.0),
     ("richwise/361401", 317.75, 348.0, 7.0),
     ("xUMR/486557", 0.0, 16.4, 7.0),
 ]
-# Whole roars: (recording, from, to in seconds). A recording is "user/number", an iNaturalist sound (number, type). Those
-# of one recording are in the order they were roared, so that the pauses within a bout show.
-ROARS: list[tuple[str | tuple[int, str], float, float]] = [
-    ("naturenotesuk/757773", 90.9, 92.55),
-    ("naturenotesuk/757773", 93.1, 94.85),
-    ("naturenotesuk/757773", 134.55, 136.45),
-    ("naturenotesuk/757773", 136.9, 138.35),
-    ("Robert.Crosley/776204", 9.65, 11.9),
-    ("Robert.Crosley/776204", 12.55, 13.8),
-    ("Robert.Crosley/776204", 16.6, 20.05),
-    ("Robert.Crosley/776204", 20.75, 21.75),
-    ("Robert.Crosley/776204", 24.4, 27.25),
-    ((548017, "mp3"), 52.15, 53.8),
-    ((548017, "mp3"), 55.15, 58.7),
-    ("Sadiquecat/826421", 26.15, 28.05),
-    ("Sadiquecat/826421", 34.2, 36.05),
+# Whole roars whose pitch can be followed: (recording, from, to in seconds, the lowest and highest pitch it has in Hz).
+# A recording is "user/number", an iNaturalist sound (number, type).
+ROARS: list[tuple[str | tuple[int, str], float, float, int, int]] = [
+    ("naturenotesuk/757773", 90.9, 92.55, 90, 260),
+    ("naturenotesuk/757773", 93.1, 94.85, 100, 260),
+    ("naturenotesuk/757773", 136.9, 138.35, 100, 250),
+    ("Robert.Crosley/776204", 9.65, 11.9, 90, 260),
+    ("Robert.Crosley/776204", 12.55, 13.8, 90, 260),
+    ("Robert.Crosley/776204", 16.6, 20.05, 100, 260),
+    ("Robert.Crosley/776204", 20.75, 21.75, 90, 240),
+    ("Robert.Crosley/776204", 24.4, 27.25, 100, 270),
+    ((548017, "mp3"), 52.15, 53.8, 110, 230),
+    ((548017, "mp3"), 55.15, 58.7, 100, 230),
+    ("Sadiquecat/826421", 26.15, 28.05, 95, 200),
+    ("Sadiquecat/826421", 34.2, 36.05, 90, 180),
+    ((1714554, "wav"), 28.15, 29.35, 100, 190),
+    ((1714554, "wav"), 29.5, 30.6, 100, 190),
+    ((1714554, "wav"), 52.5, 53.85, 100, 190),
+    ((1714554, "wav"), 55.0, 56.35, 100, 200),
+    ((1714554, "wav"), 56.4, 58.0, 90, 200),
+    ("RobertMThomas/402808", 8.3, 9.65, 90, 220),
+    ("RobertMThomas/402808", 16.85, 18.55, 90, 220),
+    ("RobertMThomas/402808", 19.9, 22.9, 90, 200),
+    ("RobertMThomas/402808", 56.7, 58.4, 90, 230),
+    ("RobertMThomas/402808", 58.65, 60.3, 90, 230),
+    ("RobertMThomas/402808", 162.15, 163.45, 90, 200),
 ]
 # Both kinds of band overlap their neighbours so that the powers add up: (lowest and highest pitch, how many)
 THUNDER_BANDS, ROAR_BANDS = (25, 8000, 18), (60, 8000, 24)
 TICK = 0.005  # s
 KNOTS = [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 18.0, 26.0]  # s after the loudest second, where the loudness is told
-PITCH_POINTS, SHAPE_POINTS = 12, 8  # moments of a roar, from its start to its end
 NOISE_GROUP = 4  # bands of a roar that share one noise figure
+# Spans of a strike in s after its start, over each of which its colour is measured
+MOMENTS = [(0, 1), (1, 2.5), (2.5, 4), (4, 6), (6, 9), (9, 13), (13, 18), (18, 28)]
 SILENT = -60.0  # dB, a band with nothing in it
 
 
@@ -151,16 +163,16 @@ def strike(folder: pathlib.Path, source: str, start: float, end: float, km: floa
     moments = top + (np.array(KNOTS) / TICK).astype(int)
     roll = np.where(moments < len(level), mean[np.minimum(moments, len(level) - 1)], np.nan)
     under = float(np.mean(mean - ground))
-    # how much the seconds of the roll swell and fade about the five around them
-    later = (mean - db(uniform_filter1d(total[: len(level)], 5 * second, mode="nearest")))[top + second : top + 12 * second]
-    swell = float(np.std(later)) if len(later) > 2 * second else np.nan
     shares = power / np.maximum(power.sum(0), 1e-12)
 
-    def shape(a: float, b: float) -> np.ndarray | None:
+    # the colour moment by moment, with the length of the way that sound has come: what arrives later comes from farther off
+    moments_km, colours = [], []
+    for a, b in MOMENTS:
         part = power[:, round(a / TICK) : round(b / TICK)]
-        return db(part.sum(1) / part.sum()) if part.size and part.sum() else None
-
-    early, late = shape(0, min(4.0, seconds)), shape(6.0, seconds)
+        # most of the span has to be there, and not as faint as what noise leaves
+        if part.shape[1] * TICK >= 0.6 * min(b - a, 4) and part.sum(0).mean() > 10**-2.5:
+            moments_km.append(float(np.clip(km, 0.3, 7)) + 0.343 * (a + part.shape[1] * TICK / 2))
+            colours.append(db(part.sum(1) / part.sum()))
 
     peaks, _ = find_peaks(level, prominence=5, distance=30)
     claps = []
@@ -195,7 +207,7 @@ def strike(folder: pathlib.Path, source: str, start: float, end: float, km: floa
     # how unsteady the roll is beyond what noise itself does, and how long a swell of it lasts
     wiggle = coarse - uniform_filter1d(coarse, 15, mode="nearest")
     return {
-        "km": km, "seconds": float(seconds), "top": top * TICK, "roll": roll, "under": under, "swell": swell, "early": early, "late": late, "claps": claps,
+        "km": km, "seconds": float(seconds), "roll": roll, "under": under, "path": moments_km, "colours": colours, "claps": claps,
         "wiggle": float(np.std(wiggle)), "memory": float(np.clip(np.corrcoef(wiggle[1:], wiggle[:-1])[0, 1], 0.05, 0.95)),
     }
 
@@ -206,7 +218,8 @@ def thunder(folder: pathlib.Path) -> dict:
         found.append(strike(folder, *row))
         f = found[-1]
         print(f"{row[0]} {row[3]} km: {f['seconds']:.1f} s, {len(f['claps'])} claps")
-    km = np.log(np.array([f["km"] for f in found]) / 2)
+    # the engine takes strikes nearer than 300 m and farther than 7 km for those
+    km = np.log(np.clip([f["km"] for f in found], 0.3, 7) / 2)
 
     def by_distance(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Each column as mean + slope * ln(km / 2), and what is left over."""
@@ -220,21 +233,24 @@ def thunder(folder: pathlib.Path) -> dict:
     offset = np.nanmean(roll[:, 1:] - mean[1:], 1)
     filled = np.where(np.isnan(roll), mean + offset[:, None], roll)
     # near strikes fall off faster than far ones
-    level, level_slope, over_distance = by_distance(filled)
-    _, level_parts = components(over_distance, 2)
-    early = np.array([f["early"] for f in found])
-    late = np.array([f["late"] for f in found if f["late"] is not None])
-    colour, colour_slope, left = by_distance(early)
+    level, level_slope, _ = by_distance(filled)
+    # The colour of each moment as straight lines in ln of the distance of its strike and in ln of how much longer than that
+    # the path of the moment is: within a strike the high pitches sink more slowly than from a near strike to a far one.
+    # Every strike counts alike however many moments it has. A bend is no better at telling a strike left out of the fit.
+    moments = np.array([row for f in found for row in f["colours"]])
+    far = np.array([np.clip(f["km"], 0.3, 7) for f in found for _ in f["path"]])
+    way = np.log(np.array([v for f in found for v in f["path"]]) / far)
+    weight = np.sqrt([1 / len(f["path"]) for f in found for _ in f["path"]])[:, None]
+    design = np.stack([np.ones_like(far), np.log(far / 2), way], 1)
+    colour, colour_slope, way_slope = np.linalg.lstsq(design * weight, moments * weight, rcond=None)[0]
     # smooth over neighbouring bands: the fit of one band alone is shaky
-    colour_slope = uniform_filter1d(colour_slope, 3, mode="nearest")
-    _, colour_parts = components(left, 2)
-    drift = np.mean([f["late"] - f["early"] for f in found if f["late"] is not None], 0)
+    colour_slope, way_slope = (uniform_filter1d(s, 3, mode="nearest") for s in (colour_slope, way_slope))
+    left = np.split(moments - design @ np.stack([colour, colour_slope, way_slope]), np.cumsum([len(f["path"]) for f in found])[:-1])
+    _, colour_parts = components(np.array([part.mean(0) for part in left]), 2)
 
     claps = [(f, c) for f in found for c in f["claps"]]
     firsts = [max(f["claps"], key=lambda c: c["level"]) for f in found if f["claps"]]
     others = [(f, c) for f, c in claps if c is not max(f["claps"], key=lambda x: x["level"])]
-    gaps = [np.log(np.diff([c["at"] for c in f["claps"]])) for f in found if len(f["claps"]) > 1]
-    gaps = np.concatenate(gaps)
     after = np.log1p([c["at"] for _, c in others])
     over = np.array([c["over"] for _, c in others])
     slope, base = np.polyfit(after, over, 1)
@@ -247,26 +263,19 @@ def thunder(folder: pathlib.Path) -> dict:
     own = np.nanmean(own, 1)
     def by_km(of: list[tuple[dict, dict]]) -> list[float]:
         """ln of the rise time as base + slope * ln(km / 2), and what is left over."""
-        x = np.log([f["km"] / 2 for f, _ in of])
+        x = np.log(np.clip([f["km"] for f, _ in of], 0.3, 7) / 2)
         y = np.log([c["rise"] for _, c in of])
         slope, base = np.polyfit(x, y, 1)
         return [base, slope, float(np.std(y - base - slope * x))]
 
-    lead = np.log([max(f["top"], 0.02) for f in found])
-    lead_slope, lead_base = np.polyfit(km, lead, 1)
-    seconds = np.log([f["seconds"] for f in found])
     wiggle = float(np.mean([f["wiggle"] for f in found]))
 
-    print(f"thunder: {len(found)} strikes ({len(late)} last past 6 s), {len(claps)} claps, {len(gaps)} gaps")
+    print(f"thunder: {len(found)} strikes, {len(moments)} moments of colour, {len(claps)} claps")
     return {
-        "seconds": spread(seconds),
-        "knots": KNOTS, "roll": level, "rollByKm": level_slope, "rolls": level_parts, "under": float(np.mean([f["under"] for f in found])),
-        "colour": colour, "colourByKm": colour_slope, "colours": colour_parts, "drift": drift,
+        "knots": KNOTS, "roll": level, "rollByKm": level_slope, "under": float(np.mean([f["under"] for f in found])),
+        "colour": colour, "colourByKm": colour_slope, "colourByWay": way_slope, "colours": colour_parts,
         "wiggle": [wiggle, float(np.mean([f["memory"] for f in found]))],
-        "swell": float(np.nanmedian([f["swell"] for f in found])),
-        "lead": [lead_base, lead_slope, float(np.std(lead - lead_base - lead_slope * km))],
         "first": spread([c["level"] for c in firsts]),
-        "gap": spread(gaps),
         "over": [base, slope, float(np.std(over - base - slope * after))],
         "strikes": by_km([(f, max(f["claps"], key=lambda c: c["level"])) for f in found]), "rise": by_km(others),
         "clap": shape, "claps": shape_parts,
@@ -275,104 +284,91 @@ def thunder(folder: pathlib.Path) -> dict:
     }
 
 
-def roar(folder: pathlib.Path, source: str | tuple[int, str], start: float, end: float) -> dict:
-    """Pitch, spectral envelope and share of noise every 20 ms, measured with the vocoder WORLD."""
+def follow(sound: np.ndarray, low: float, high: float) -> tuple[np.ndarray, np.ndarray]:
+    """Pitch every 10 ms, and by how many dB the harmonics there stand over the gaps between them. Vocoder trackers lose a
+    roar in echo and roughness; this one takes the path through the pitches whose harmonics up to 2.5 kHz fit best.
+    """
+    size, step = RATE * 64 // 1000, RATE // 100
+    pad = np.pad(sound, size // 2)
+    frames = np.stack([pad[n : n + size] for n in range(0, len(sound), step)]) * np.hanning(size)
+    spectra = 10 * np.log10(np.abs(np.fft.rfft(frames, 4 * size)) ** 2 + 1e-12)
+    spectra = np.clip(spectra - uniform_filter1d(spectra, round(400 * 4 * size / RATE), axis=1), -15, 25)
+    f = np.fft.rfftfreq(4 * size, 1 / RATE)
+    grid = low * 2 ** (np.arange(int(np.log2(high / low) * 72) + 1) / 72)
+    score = np.empty((len(spectra), len(grid)))
+    for i, f0 in enumerate(grid):
+        k = np.arange(1, int(2500 / f0) + 1)
+        over = np.stack([np.interp(k * f0, f, row) - np.interp((k - 0.5) * f0, f, row) for row in spectra])
+        score[:, i] = over @ (1 / np.sqrt(k)) / (1 / np.sqrt(k)).sum()
+    # a step costs by how far it goes, but a jump of any size the same, so that the voice can jump
+    cost = np.minimum(24 * np.abs(np.log2(grid[:, None] / grid[None, :])), 12.0)
+    best, back = score[0], np.zeros(score.shape, int)
+    for n in range(1, len(score)):
+        total = best[None, :] - cost
+        back[n] = total.argmax(1)
+        best = total.max(1) + score[n]
+    path = [int(best.argmax())]
+    for n in range(len(score) - 1, 0, -1):
+        path.append(back[n, path[-1]])
+    path = np.array(path[::-1])
+    return grid[path], score[np.arange(len(score)), path]
+
+
+def roar(folder: pathlib.Path, source: str | tuple[int, str], start: float, end: float, low: int, high: int) -> dict:
+    """The course of one roar: every 20 ms its pitch in Hz and loudness in dB under its loudest, every 100 ms the colour of
+    the throat (dB per band under the whole, about an octave wide above 2 kHz) and the share of noise in each group of four bands.
+    """
     whole = audio(folder, source if isinstance(source, str) else download(folder, *source), (0, 3600), RATE).astype(float)
-    quiet = floor(whole, ROAR_BANDS, mel=True)
+    quiet = floor(whole, ROAR_BANDS, mel=True).sum()
     sound = np.ascontiguousarray(whole[round(start * RATE) : round(end * RATE)])
-    f0, at = pyworld.harvest(sound, RATE, f0_floor=75, f0_ceil=260, frame_period=10)
-    voiced = f0 > 0
-    # a rough roar loses its pitch for moments, but not its voice: the pitch goes on straight through them
-    pitch = np.interp(np.arange(len(f0)), np.flatnonzero(voiced), f0[voiced])
+    step = RATE // 50
+    pad = np.pad(sound, step)
+    power = np.array([(pad[n : n + 2 * step] ** 2).mean() for n in range(step // 2, len(sound) + step // 2 - step + 1, step)])
+    level = 10 * np.log10(np.maximum(power - quiet, 1e-3 * power) + 1e-20)
+    level -= np.percentile(level, 95)
+    # from where it can first be heard to where it has all but gone: the echo after that is not the stag
+    heard = np.flatnonzero(level > -24)
+    first, last = heard[0], np.flatnonzero(level > -14)[-1] + 2
+    pitch, clear = follow(sound, low, high)
+    # where no harmonics show, the pitch goes straight on to where they show again
+    seen = clear > 3
+    pitch = np.exp(np.interp(np.arange(len(pitch)), np.flatnonzero(seen), np.log(pitch[seen])))
+    at = np.arange(len(pitch)) * 0.01
     envelope = pyworld.cheaptrick(sound, pitch, at, RATE, f0_floor=75)
     noisy = pyworld.d4c(sound, pitch, at, RATE, threshold=0) ** 2  # share of the power that is noise
-    noisy[~voiced] = np.maximum(noisy[~voiced], 0.4)
     share = hats(2 * (envelope.shape[1] - 1), ROAR_BANDS, mel=True)
-    step = round(0.02 * RATE)
-    count = len(sound) // step
-    loud, mix, tone = [], [], []
-    for n in range(count):
-        frames = slice(2 * n, 2 * n + 2)
-        power = (np.pad(sound, step // 2)[n * step : (n + 2) * step] ** 2).mean()
-        spectrum = share @ envelope[frames].mean(0)
-        loud.append(np.maximum(power * spectrum / spectrum.sum() - quiet, 0))
-        part = (share @ (envelope[frames] * noisy[frames]).mean(0)) / spectrum
-        mix.append([part[i : i + NOISE_GROUP] @ spectrum[i : i + NOISE_GROUP] / spectrum[i : i + NOISE_GROUP].sum() for i in range(0, len(part), NOISE_GROUP)])
-        tone.append(float(np.median(pitch[frames])))
-    table = np.array(loud)
-    table /= np.percentile(table.sum(1), 90)
-    return {"seconds": count * 0.02, "pitch": np.array(tone), "power": table, "noise": np.array(mix)}
-
-
-def resample(rows: np.ndarray, points: int) -> np.ndarray:
-    """`rows` over time at `points` evenly spaced moments, each the mean of the rows around it."""
-    wide = max(1, round(len(rows) / points))
-    smooth = uniform_filter1d(rows.astype(float), wide, axis=0, mode="nearest")
-    at = np.linspace(0, len(rows) - 1, points)
-    if rows.ndim == 1:
-        return np.interp(at, np.arange(len(rows)), smooth)
-    return np.stack([np.interp(at, np.arange(len(rows)), column) for column in smooth.T], 1)
+    bands = envelope @ share.T
+    parts = (envelope * noisy) @ share.T
+    spans = [slice(n, n + 10) for n in range(2 * first, 2 * last - 5, 10)]
+    colour = np.maximum(db(np.stack([bands[w].mean(0) / bands[w].mean(0).sum() for w in spans])), -45)
+    # up to 2 kHz (the first 14 bands, each about a third of an octave) as traced, so that the loudness wanders between
+    # groups of partials; above only the slow shape, about an octave wide: the engine rings the resonances itself
+    weights = np.array([1, 2, 3, 4, 3, 2, 1]) / 16
+    wide = np.stack([np.convolve(np.pad(row, 3, mode="edge"), weights, "valid") for row in colour])
+    colour[:, 14:] = wide[:, 14:]
+    noise = np.stack([
+        [parts[w, g : g + NOISE_GROUP].sum() / bands[w, g : g + NOISE_GROUP].sum() for g in range(0, ROAR_BANDS[2], NOISE_GROUP)]
+        for w in spans
+    ])
+    n = np.arange(first, min(last, len(level)))
+    return {
+        "pitch": np.round(pitch[np.minimum(2 * n + 1, len(pitch) - 1)]).astype(int).tolist(),
+        "level": np.round(np.maximum(level[n], -30)).astype(int).tolist(),
+        "colour": np.round(colour).astype(int).tolist(),
+        "noise": np.round(100 * noise).astype(int).tolist(),
+    }
 
 
 def stag(folder: pathlib.Path) -> dict:
-    found = []
+    roars = []
     for row in ROARS:
-        found.append(roar(folder, *row))
-        f = found[-1]
-        print(f"{row[0]} {row[1]}: {f['seconds']:.2f} s, pitch {f['pitch'].min():.0f} to {f['pitch'].max():.0f} Hz, noise {f['noise'].mean():.2f}")
-
-    # pitch: its level, its course from start to end, and the moments where it jumps away from that course
-    notes = [np.log(f["pitch"]) for f in found]
-    levels = [float(np.median(p)) for p in notes]
-    courses = np.array([resample(median_filter(p, 25, mode="nearest") - m, PITCH_POINTS) for p, m in zip(notes, levels)])
-    course, course_parts = components(courses, 2)
-    jumps, sizes, longs, wiggles = 0, [], [], []
-    for p in notes:
-        away = p - median_filter(p, 25, mode="nearest")
-        far = np.abs(away) > np.log(2) / 6  # two semitones
-        edges = np.flatnonzero(np.diff(np.concatenate([[False], far, [False]]).astype(int)))
-        for a, b in zip(edges[::2], edges[1::2]):
-            jumps += 1
-            sizes.append(float(away[a:b].mean()))
-            longs.append((b - a) * 0.02)
-        wiggles.append(float(np.std(away[~far])))
-
-    # envelope: its mean course, how one roar's colour differs from another's, and how it moves within a roar
-    shapes = [np.maximum(db(f["power"]), -45) for f in found]  # what lies deeper can't be heard, and would sway the fit
-    course_db = np.array([resample(s, SHAPE_POINTS) for s in shapes])
-    envelope = course_db.mean(0)
-    _, colour_parts = components(np.array([(c - envelope).mean(0) for c in course_db]), 4)
-    rest = []
-    for s, c in zip(shapes, course_db):
-        own = (c - envelope).mean(0)
-        u = np.linspace(0, 1, len(s))
-        base = np.stack([np.interp(u, np.linspace(0, 1, SHAPE_POINTS), envelope[:, b]) for b in range(s.shape[1])], 1)
-        rest.append(np.clip(s - base - own, -20, 20))
-    _, _, directions = np.linalg.svd(np.concatenate(rest), full_matrices=False)
-    directions = directions[:4]
-    scores = [r @ directions.T for r in rest]
-    size = np.concatenate(scores).std(0)
-    memory = [float(np.mean([np.corrcoef(s[1:, i], s[:-1, i])[0, 1] for s in scores])) for i in range(len(directions))]
-
-    # averaging over roars blurs the resonances: how much sharper one roar's are than those of their mean
-    def detail(spectrum: np.ndarray) -> float:
-        return float(np.std(spectrum - uniform_filter1d(spectrum, 5, mode="nearest")))
-
-    sharper = np.mean([detail(c.mean(0)) for c in course_db]) / detail(envelope.mean(0))
-    mixes = np.array([resample(f["noise"], SHAPE_POINTS) for f in found])
-    pauses = [b[1] - a[2] for a, b in zip(ROARS, ROARS[1:]) if a[0] == b[0] and b[1] - a[2] < 8]
-    print(f"stag: {len(found)} roars, {len(pauses)} pauses, {jumps} jumps in {sum(f['seconds'] for f in found):.0f} s")
-    return {
-        "seconds": spread(np.log([f["seconds"] for f in found])),
-        "level": spread(levels), "course": course, "courses": course_parts,
-        "jumps": [jumps / sum(f["seconds"] for f in found), spread(np.abs(sizes))[0], float(np.mean(np.array(sizes) > 0)), float(np.mean(longs))],
-        "wiggle": float(np.mean(wiggles)),
-        "envelope": envelope, "sharper": sharper, "colours": colour_parts,
-        "moves": directions * size[:, None], "memory": memory,
-        "noise": mixes.mean(0), "noises": float(np.std(mixes.mean((1, 2)))),
-        "pause": spread(np.log(pauses)),
-    }
-
+        roars.append(roar(folder, *row))
+        r = roars[-1]
+        print(
+            f"{row[0]} {row[1]}: {len(r['pitch']) * 0.02:.2f} s, pitch {min(r['pitch'])} to {max(r['pitch'])} Hz, "
+            f"noise {np.mean(r['noise']) / 100:.2f}, low noise {np.mean(np.array(r['noise'])[:, :3]) / 100:.2f}"
+        )
+    return {"roars": roars}
 
 def rounded(value: object) -> object:
     """Arrays as lists, numbers with two decimals."""
@@ -388,7 +384,7 @@ if __name__ == "__main__":
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
     model["thunder"] = rounded(thunder(folder))
-    model["stag"] = rounded(stag(folder))
+    model["stag"] = stag(folder)
     model["calls"].pop("roar", None)
     print({name: f"{len(json.dumps(model[name], separators=(',', ':'))) / 1000:.1f} KB" for name in ("thunder", "stag")})
     goal.write_text(json.dumps(model, separators=(",", ":")))
