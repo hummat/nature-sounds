@@ -22,7 +22,10 @@ SR, STEP = 44100, 44  # 1 ms steps
 EDGES = [100, 200, 400, 700, 1100, 1700, 2600, 4000, 6500, 11000]
 REFS = {
     "tent": [("pulswelle", 251233), ("Eelke", 462850), ("dr19", 457594)],
-    "metal": [("digifishmusic", 23087), ("cocaine", 611424), ("Sassaby", 771981)],
+    "metal": [("digifishmusic", 23087), ("cocaine", 611424), ("Sassaby", 771981), ("GregorQuendel", 239939)],
+    "car": [("designerschoice", 810478), ("gsparrysound", 752219), ("RoofDog", 79872), ("Filmscore", 516044), ("Borgory", 650775)],
+    "window": [("fluctuating_frequency", 752101), ("Cleron", 654435), ("cb9382", 872403)],
+    "sill": [("softwalls", 385159), ("fastson", 102684)],
     "roof": [("richwise", 466241), ("shawnjamesseymour", 107187), ("o_ciz", 475468)],
     "leaves": [("acclivity", 28283), ("Borgory", 678435), ("TRP", 715698)],
 }

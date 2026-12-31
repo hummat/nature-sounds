@@ -15,7 +15,7 @@ const around = (hour, time, width) => Math.exp(-(((((hour - time + 36) % 24) - 1
 /** Any sounds together: one leads, others may join more quietly. Only harsh and extreme settings are avoided. */
 function anyMix(free) {
   const mix = Object.fromEntries(Object.values(LAYERS).flat().map((layer) => [layer, 0]));
-  const favour = { original: 2, open: 1, mountain: 0.8, forest: 1, drops: 3, distant: 1, plinks: 0.3, heavy: 0.3, leaves: 2, tent: 2, roof: 2, metal: 1 };
+  const favour = { original: 2, open: 1, mountain: 0.8, forest: 1, drops: 3, distant: 1, plinks: 0.3, heavy: 0.3, leaves: 2, tent: 2, roof: 2, metal: 1, car: 1, window: 1 };
   const groups = {};
   const winds = LAYERS.wind.filter((layer) => layer !== "creak"), choices = { ...LAYERS, wind: winds }; // creaking wood is no wind of its own
   for (const [group, weight] of [["wind", 3], ["waves", 3], ["rain", 3]]) if (choices[group].some((layer) => free.has(layer))) groups[group] = weight;
@@ -259,6 +259,7 @@ function scene(w) {
     swell: surf * (1 - 0.6 * sea), breakers: surf * (0.15 + 0.85 * sea), spacing: 5.5 + 5 * sea,
     distant: 0.6 * rain, drops: 0.75 * pours * (0.15 + 0.85 * open) * (1 - 0.6 * forest), heavy: 0.6 * above(rain, 0.45, 1) * open,
     tent: 0.75 * pours * w.tent, roof: 0.75 * pours * w.roof, metal: 0.6 * pours * w.metal,
+    car: 0, window: 0, // not in realistic scenes
     leaves: (0.75 * pours + 0.2 * above(wet, 0.1, 0.6) * (1 - pours)) * (forest + 0.3 * pond) * (0.4 + 0.6 * open),
     plinks: 0.35 * pours * (1 - rain) + 0.25 * above(wet, 0.1, 0.6) * (1 - pours) * (forest + pond), // trees keep dripping
     thunder: storming * (0.5 + 0.25 * w.storm), lightning: storming * (0.6 + 0.4 * w.storm), distance: w.distance,
