@@ -31,6 +31,7 @@
   "whales": {"fixed": {"whales": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "deer": {"fixed": {"deer": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "seals": {"fixed": {"seals": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "sheep": {"fixed": {"sheep": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "greattit": {"fixed": {"greattit": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "chaffinch": {"fixed": {"chaffinch": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "thrush": {"fixed": {"thrush": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
@@ -46,5 +47,6 @@
   "skylark": {"fixed": {"skylark": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "brook": {"fixed": {"brook": 0.7}, "free": {"strength": [0, 0.8], "brightness": [-1, 1]}},
   "campfire": {"fixed": {"campfire": 0.7}, "free": {"brightness": [-1, 1]}},
+  "cave": {"fixed": {"cave": 0.7}, "free": {"brightness": [-1, 1]}},
   "creak": {"fixed": {"creak": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
 }

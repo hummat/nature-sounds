@@ -117,6 +117,6 @@ for kind, ids in REFS.items():
     model[kind]["mods"] *= FLUTTER.get(kind, 1)
     print(f"{kind}: {len(ids)} recordings, tone spread {np.round(model[kind]['spread'], 1)}")
 path = pathlib.Path(__file__).with_name("model.json")
-model |= {key: value for key, value in json.loads(path.read_text()).items() if key == "calls"}  # from measure_calls.py
+model |= {key: value for key, value in json.loads(path.read_text()).items() if key in ("calls", "thunder", "stag")}  # from measure_calls.py and measure_traces.py
 path.write_text(json.dumps(model, separators=(",", ":"), default=lambda a: np.round(a, 2).tolist()))
 print(f"{path}: {path.stat().st_size / 1024:.0f} KB")
