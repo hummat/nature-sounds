@@ -10,7 +10,8 @@ const scripts = [...read("site/index.html").matchAll(/<script>([\s\S]*?)<\/scrip
 for (const code of scripts) new Script(code, { filename: "site/index.html" }); // throws if the syntax is wrong
 // the code for the audio thread and the workers is a string within the page
 const sound = JSON.parse(scripts.join("\n").match(/^const SOUND = (".*");$/m)[1]);
-const { Engine, MODEL, LAYERS, HOP, PRESETS, BASE } = new Function(`${sound}\n${read("presets.js")}\nreturn { Engine, MODEL, LAYERS, HOP, PRESETS, BASE };`)();
+const { Engine, MODEL, LAYERS, HOP, PRESETS, BASE, rounded } = new Function(`${sound}\n${read("presets.js")}\nreturn { Engine, MODEL, LAYERS, HOP, PRESETS, BASE, rounded };`)();
+for (let v = 0; v < 10; v += 0.001) if (Math.abs(rounded(v + 0.001) - rounded(v)) > 0.00101) throw new Error(`thunder crackles: its ceiling jumps at ${v.toFixed(2)}`);
 const RATE = 44100, second = Math.ceil(RATE / HOP);
 /** Loudest second (dB) and peak within a minute. */
 function listen(params) {

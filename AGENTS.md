@@ -25,6 +25,7 @@
 # Publishing
 
 - A push to `main` publishes the page if `check.mjs` and `speed.mjs` pass. Neither opens a browser, so look at the page yourself first.
+- **Publishing stops with `No artifacts named "github-pages"`:** GitHub didn't find the upload in time. A plain restart uploads a second one and fails on the duplicate, so delete the run's artifacts first (`gh api -X DELETE repos/hummat/nature-sounds/actions/artifacts/<id>`), then `gh run rerun <run> --failed`.
 - `thumbnail.webp` is also the teaser on hummat.com and the preview for shared links. It is loaded from its published address, so replacing the file changes all of them.
 - Don't rename the repository casually: GitHub doesn't redirect Pages addresses, so shared links and installed apps would break.
 

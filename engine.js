@@ -681,8 +681,8 @@ const GRAIN = {
 const NOISY = (b) => clamp((THUNDER_PITCHES[b] - 800) / 500, 0, 1);
 /** 0 within 1 km of a strike, 1 from 3 km on: how far the edges of claps are rounded by the air and its eddies on the way. */
 const rounding = (km) => smoothstep(clamp((km - 1) / 2, 0, 1));
-/** The corner of the low-pass that takes the highs off strikes from 3 km on, in Hz. */
-const AIR = 900;
+/** The corner of the low-pass that takes the highs off strikes from 3 km on, in Hz. A lower one also takes middle pitches that recordings have. */
+const AIR = 1300;
 /** A jump up and, this many seconds later at the middle of many, the jump back down (ln of the spread after it). */
 const WIDTH = [0.0023, 0.7];
 /**
@@ -1564,10 +1564,9 @@ const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the
 /** Where the brook runs past in the middle of it: x and y in metres of its places, from one side to the other. */
 const PAST = [[-8, -3], [-3, 1], [2, 3], [8, 5]];
 const AUDIBLE = 0.003, MASTER = 0.17;
-/** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down,
- *  smoothly from zero on: starting at half made a small step there, which crackled. */
+/** Thunder is rounded off above this, so that a bang does not make the limiter pull everything else down. */
 const CEILING = 0.7 / MASTER;
-const rounded = (v) => v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4));
+const rounded = (v) => v / Math.sqrt(Math.sqrt(1 + (v / CEILING) ** 4)); // for every sample: starting only at a certain level makes a step, which crackles
 /** Sound profiles hold the power of a layer at this many pitches, evenly spaced by ear between 35 and 12000 Hz. */
 const POINTS = 48, pointPitch = (p) => 35 * (12000 / 35) ** (p / (POINTS - 1));
 
