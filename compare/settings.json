@@ -51,5 +51,9 @@
   "bellied": {"fixed": {"bellied": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "snipe": {"fixed": {"snipe": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "stork": {"fixed": {"stork": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
-  "street": {"fixed": {"street": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}}
+  "street": {"fixed": {"street": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}},
+  "dove": {"fixed": {"dove": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "blackcap": {"fixed": {"blackcap": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "sparrows": {"fixed": {"sparrows": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
+  "jackdaws": {"fixed": {"jackdaws": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}}
 }

@@ -98,6 +98,7 @@ const HOMES = {
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
   seals: ["coast", 8],
   bellied: ["pond", 22], snipe: ["pond", 20, 4], stork: ["pond", 12, 6],
+  dove: ["city", 8, 5], blackcap: ["forest", 7, 5], sparrows: ["city", 9, 5], jackdaws: ["city", 18, 10],
 };
 /**
  * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
@@ -131,16 +132,16 @@ const daily = (before, day, dusk, after) => (h) => above(h, SUNRISE - before / 6
  * Mennill (2014).
  */
 const HABITS = {
-  blackbirds: { level: 0.55, often: 0.8, months: [[2, 7]], place: { forest: 1, pond: 1, mountain: 0.4 }, hours: daily(53, 0.5, 1, 19), rain: 0.5 },
-  thrush: { level: 0.5, often: 0.7, months: [[3, 7]], place: { forest: 1, pond: 0.6, mountain: 0.2 }, hours: daily(49, 0.3, 1, 28), rain: 0.9, warm: [0.05, 0.2] },
-  cuckoo: { level: 0.5, often: 0.6, months: [[4, 6.3]], place: { forest: 1, pond: 0.7, mountain: 0.4 }, hours: daily(50, 0.8, 0.5, 0), rain: 0.3 },
-  greattit: { level: 0.3, often: 0.65, months: [[1, 6]], place: { forest: 1, pond: 0.7, mountain: 0.3, coast: 0.3 }, hours: daily(31, 0.5, 0.2, -16), rain: 0.4 },
-  chiffchaff: { level: 0.25, often: 0.5, months: [[3, 7]], place: { forest: 1, pond: 0.8, coast: 0.2 }, hours: daily(25, 0.7, 0.3, -10), rain: 0.4 },
-  chaffinch: { level: 0.3, often: 0.65, months: [[2, 7]], place: { forest: 1, pond: 0.5, mountain: 0.6 }, hours: daily(10, 0.7, 0.3, -26), rain: 0.4 },
-  pigeon: { level: 0.5, often: 0.55, months: [[12, 9]], place: { forest: 1, pond: 0.3, coast: 0.2 }, hours: daily(-5, 0.8, 0.5, 0), rain: 0.7 },
-  woodpecker: { level: 0.5, often: 0.65, months: [[1, 6]], place: { forest: 1, mountain: 0.5, pond: 0.4 }, hours: daily(50, 0.15, 0, -120), rain: 0.3 },
+  blackbirds: { level: 0.55, often: 0.8, months: [[2, 7]], place: { forest: 1, pond: 1, mountain: 0.4, city: 0.8 }, hours: daily(53, 0.5, 1, 19), rain: 0.5 },
+  thrush: { level: 0.5, often: 0.7, months: [[3, 7]], place: { forest: 1, pond: 0.6, mountain: 0.2, city: 0.4 }, hours: daily(49, 0.3, 1, 28), rain: 0.9, warm: [0.05, 0.2] },
+  cuckoo: { level: 0.5, often: 0.6, months: [[4, 6.3]], place: { forest: 1, pond: 0.7, mountain: 0.4, city: 0.05 }, hours: daily(50, 0.8, 0.5, 0), rain: 0.3 },
+  greattit: { level: 0.3, often: 0.65, months: [[1, 6]], place: { forest: 1, pond: 0.7, mountain: 0.3, coast: 0.3, city: 0.8 }, hours: daily(31, 0.5, 0.2, -16), rain: 0.4 },
+  chiffchaff: { level: 0.25, often: 0.5, months: [[3, 7]], place: { forest: 1, pond: 0.8, coast: 0.2, city: 0.3 }, hours: daily(25, 0.7, 0.3, -10), rain: 0.4 },
+  chaffinch: { level: 0.3, often: 0.65, months: [[2, 7]], place: { forest: 1, pond: 0.5, mountain: 0.6, city: 0.5 }, hours: daily(10, 0.7, 0.3, -26), rain: 0.4 },
+  pigeon: { level: 0.5, often: 0.55, months: [[12, 9]], place: { forest: 1, pond: 0.3, coast: 0.2, city: 0.7 }, hours: daily(-5, 0.8, 0.5, 0), rain: 0.7 },
+  woodpecker: { level: 0.5, often: 0.65, months: [[1, 6]], place: { forest: 1, mountain: 0.5, pond: 0.4, city: 0.2 }, hours: daily(50, 0.15, 0, -120), rain: 0.3 },
   oriole: {
-    level: 0.5, often: 0.4, months: [[5, 7]], place: { pond: 1, forest: 0.6 }, rain: 0.3, warm: [0.35, 0.55],
+    level: 0.5, often: 0.4, months: [[5, 7]], place: { pond: 1, forest: 0.6, city: 0.1 }, rain: 0.3, warm: [0.35, 0.55],
     hours: (h) => Math.max(daily(60, 0.15, 0, 0)(h), 0.7 * around(h, 18.5, 1.3)),
   },
   crane: { level: 0.4, often: 0.35, months: [[2, 4], [10, 11]], place: { pond: 1, forest: 0.5, coast: 0.5, mountain: 0.3 }, hours: daily(30, 0.6, 0.8, 30), rain: 0.6, wind: [0.6, 0.95] },
@@ -149,27 +150,27 @@ const HABITS = {
     hours: daily(60, 0.7, 1, 30),
   },
   swift: { // screaming parties, most before sunset
-    level: 0.25, often: 0.6, months: [[5, 7]], place: { coast: 1, pond: 0.8, mountain: 0.5, forest: 0.3 }, rain: 0.25, warm: [0.35, 0.55], wind: [0.6, 0.95],
+    level: 0.25, often: 0.6, months: [[5, 7]], place: { coast: 1, pond: 0.8, mountain: 0.5, forest: 0.3, city: 1 }, rain: 0.25, warm: [0.35, 0.55], wind: [0.6, 0.95],
     hours: (h) => above(h, 6, 7.5) * (1 - above(h, SUNSET, SUNSET + 0.5)) * Math.max(0.4, around(h, SUNSET - 1, 1.3)),
   },
   nightingale: { // in thickets near water, through the night and most of all before sunrise; from late April on
-    level: 0.55, often: 0.7, months: [[4.6, 6]], place: { pond: 1, forest: 0.6 }, rain: 0.5,
+    level: 0.55, often: 0.7, months: [[4.6, 6]], place: { pond: 1, forest: 0.6, city: 0.3 }, rain: 0.5,
     hours: (h) => Math.max(above(h, SUNSET, SUNSET + 0.5), 1 - above(h, SUNRISE + 1, SUNRISE + 2.5), 0.15),
   },
-  robin: { level: 0.35, often: 0.6, months: [[9, 6]], place: { forest: 1, pond: 0.5, mountain: 0.3 }, hours: daily(60, 0.4, 1, 35), rain: 0.6 },
-  wren: { level: 0.3, often: 0.55, months: [[9, 7]], place: { forest: 1, pond: 0.5, mountain: 0.3, coast: 0.2 }, hours: daily(35, 0.6, 0.5, 0), rain: 0.6 },
-  skylark: { level: 0.35, often: 0.75, months: [[2, 7]], place: { coast: 0.8, mountain: 0.7, pond: 0.5 }, hours: daily(50, 1, 0.6, 0), rain: 0.35, wind: [0.5, 0.9] },
+  robin: { level: 0.35, often: 0.6, months: [[9, 6]], place: { forest: 1, pond: 0.5, mountain: 0.3, city: 0.6 }, hours: daily(60, 0.4, 1, 35), rain: 0.6 },
+  wren: { level: 0.3, often: 0.55, months: [[9, 7]], place: { forest: 1, pond: 0.5, mountain: 0.3, coast: 0.2, city: 0.4 }, hours: daily(35, 0.6, 0.5, 0), rain: 0.6 },
+  skylark: { level: 0.35, often: 0.75, months: [[2, 7]], place: { coast: 0.8, mountain: 0.7, pond: 0.5, city: 0.05 }, hours: daily(50, 1, 0.6, 0), rain: 0.35, wind: [0.5, 0.9] },
   nightjar: {
     level: 0.4, often: 0.6, months: [[5, 8]], place: { forest: 1, mountain: 0.3, coast: 0.3 }, rain: 0.25, warm: [0.45, 0.65],
     hours: (h) => Math.max(above(h, SUNSET + 0.6, SUNSET + 1), 1 - above(h, SUNRISE - 0.8, SUNRISE - 0.4)),
   },
-  raven: { level: 0.4, often: 0.45, months: [[1, 12]], place: { mountain: 1, forest: 0.4 }, hours: daily(0, 1, 0.5, -30), rain: 0.5 },
-  gulls: { level: 0.35, often: 0.75, months: [[1, 12]], place: { coast: 1 }, hours: daily(30, 1, 0.6, 0), rain: 0.6, wind: [0.7, 1] },
+  raven: { level: 0.4, often: 0.45, months: [[1, 12]], place: { mountain: 1, forest: 0.4, city: 0.1 }, hours: daily(0, 1, 0.5, -30), rain: 0.5 },
+  gulls: { level: 0.35, often: 0.75, months: [[1, 12]], place: { coast: 1, city: 0.4 }, hours: daily(30, 1, 0.6, 0), rain: 0.6, wind: [0.7, 1] },
   loon: { // evenings and nights, gone before the first songbird starts
     level: 0.5, often: 0.55, months: [[4, 9]], place: { pond: 1 }, rain: 0.4,
     hours: (h) => Math.max(above(h, SUNSET - 1, SUNSET + 1), 1 - above(h, SUNRISE - 2, SUNRISE - 1.3)),
   },
-  owl: { level: 0.5, often: 0.55, months: [[1, 12]], lull: [[6, 7]], place: { forest: 1, pond: 0.3 }, hours: (h) => 1 - above(h, 5, 7) * (1 - above(h, 19, 21)), rain: 0.25 },
+  owl: { level: 0.5, often: 0.55, months: [[1, 12]], lull: [[6, 7]], place: { forest: 1, pond: 0.3, city: 0.2 }, hours: (h) => 1 - above(h, 5, 7) * (1 - above(h, 19, 21)), rain: 0.25 },
   // drumming over its marsh, most at dusk and after sunrise (hours and months set by hand)
   snipe: {
     level: 0.4, often: 0.45, months: [[4, 6]], place: { pond: 1, coast: 0.3, mountain: 0.2 }, rain: 0.4,
@@ -177,6 +178,11 @@ const HABITS = {
   },
   // on its nest by day, from arrival to the young flying (set by hand)
   stork: { level: 0.4, often: 0.4, months: [[3, 8]], place: { pond: 1, coast: 0.3, mountain: 0.1 }, hours: daily(0, 0.8, 0.8, 0), rain: 0.5 },
+  // birds of towns and villages; their places, hours and months are set by hand
+  dove: { level: 0.4, often: 0.5, months: [[3, 10]], place: { coast: 0.4, pond: 0.25, forest: 0.1, city: 1 }, hours: daily(20, 0.8, 0.7, 0), rain: 0.6 },
+  blackcap: { level: 0.4, often: 0.6, months: [[4, 7]], place: { forest: 1, pond: 0.8, mountain: 0.4, coast: 0.3, city: 0.5 }, hours: daily(40, 0.7, 0.5, 0), rain: 0.5 },
+  sparrows: { level: 0.3, often: 0.5, months: [[1, 12]], place: { coast: 0.5, pond: 0.3, mountain: 0.2, city: 1 }, hours: daily(0, 0.7, 0.9, -10), rain: 0.6 },
+  jackdaws: { level: 0.35, often: 0.45, months: [[1, 12]], place: { coast: 0.4, pond: 0.3, mountain: 0.3, forest: 0.15, city: 0.9 }, hours: daily(20, 0.6, 1, 20), rain: 0.7, wind: [0.6, 0.95] },
 };
 /** 1 while the time of year `season` is within the months, with a short way in and out. */
 const inSeason = (months, season) => Math.max(...months.map(([first, last]) => {

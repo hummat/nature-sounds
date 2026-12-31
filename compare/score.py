@@ -36,7 +36,8 @@ ENV_RATE = 400
 EVENTS = frozenset(
     ["thunder", "bees", "blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "crickets", "frogs", "toads", "wolves", "cowbells", "whales", "deer", "seals", "creak",
      "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark",
-     "bellied", "snipe", "stork"]
+     "bellied", "snipe", "stork",
+     "dove", "blackcap", "sparrows", "jackdaws"]
 )
 CORES = min(8, len(os.sched_getaffinity(0)))
 PARTS = 4  # parts of one recording that are used

@@ -1453,7 +1453,7 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal", "car", "window", "street"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals", "bellied", "snipe", "stork"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal", "car", "window", "street"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals", "bellied", "snipe", "stork", "dove", "blackcap", "sparrows", "jackdaws"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6, car: 6, window: 6,
@@ -1462,6 +1462,7 @@ const BALANCE = {
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1.5, seals: 3.8, bellied: -9, snipe: -4, stork: 2,
   brook: 2.8, campfire: 13.5, creak: 10, street: 3.5,
+  dove: -7, blackcap: -4, sparrows: -6, jackdaws: -4,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -1568,6 +1569,17 @@ const BIRDS = {
   snipe: { sing: "display", places: [[0.1, 45, 40]], bout: [[60, 180], [40, 150]], pause: [4, 11] },
   // on a nest on a roof, and another one farther off
   stork: { sing: "clatter", places: [[0.35, 35, 10], [-0.6, 100, 12]], bout: [[60, 200], [50, 200]], pause: [8, 35], answer: 0.35 },
+  // on roofs and aerials
+  dove: { sing: "cooing", places: [[-0.5, 16, 8], [0.55, 45, 10], [0.15, 90, 9]], bout: [[40, 150], [30, 120]], answer: 0.25, pause: [7, 35] },
+  // a quiet chatter that runs up into full flute notes, never the same twice; sung a bit lower than measured
+  blackcap: {
+    places: [[0.3, 14, 4], [-0.65, 45, 7]], bout: [[50, 180], [30, 100]], answer: 0.2,
+    types: [300, 500], strophes: [1, 1], pause: [2.5, 7], tune: 0.6, shift: -1.5, voice: { rough: [0.15, 300], wet: 0.12, fade: 0.006 },
+    stages: [{ repeats: [1, 1] }],
+  },
+  // a hedge and a gutter, each with a group of its own
+  sparrows: { sing: "chatter", places: [[0.45, 9, 1.5], [-0.55, 16, 4]], bout: [[40, 150], [20, 90]] },
+  jackdaws: { sing: "roofFlock", places: [[0, 25, 14]], bout: [[40, 120], [30, 120]], pause: [2, 12] },
 };
 /** Points of a note's curves that are compared. */
 const COMPARED = 8;
@@ -3005,11 +3017,11 @@ class Engine {
     // the faint ones further off are cut short: they come by the hundred, and their tails are lost among one another
     rain.faint = Object.fromEntries(Object.entries(HIT).filter(([, { faint }]) => faint).map(([name, on]) => [name, DROPS.slice(0, 2).map((d) => [0.75, 1.5].map((tone) => new Bank(struck(this.rate, { ...on, snap: on.snap / 2, spray: undefined }, d, tone, HALF), 30, on.renew)))]));
     rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
-    rain.thuds = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.panel, DROPS[3], tone, LONG), 24, HIT.panel.renew));    rain.paved = [0.75, 1.3].map((tone) => DROPS.map((d) => new Bank(splashing(this.rate, d, tone), 40)));
+    rain.thuds = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.panel, DROPS[3], tone, LONG), 24, HIT.panel.renew));
+    rain.paved = [0.75, 1.3].map((tone) => DROPS.map((d) => new Bank(splashing(this.rate, d, tone), 40)));
     rain.sill = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.sill, DRIP, tone, LONG), 24, HIT.sill.renew));
     rain.thud = 0; // seconds until the next one on the metal roof
     rain.blow = new Gusts(); // on the window
-
     rain.puddles = new Bank(babble(this.rate, [0.0024, 0.0048]), 40); // bubbles that ring at 700 to 1400 Hz
     rain.patter = [0.75, 1.3].map((tone) => new Bank(patter(this.rate, tone), 60));
     rain.plunks = DROPS.map((d, c) => c > 1 && new Bank(plunk(this.rate, d.size), 40));
@@ -3426,6 +3438,112 @@ class Engine {
         }, Passing);
         first ??= scream;
         at += note.seconds + uniform(0.05, 0.6);
+      }
+    }
+    state.birds = [group];
+    state.busy = seconds;
+    if (first) tell(first, seconds);
+    state.wait = logUniform(def.pause);
+  }
+
+  /**
+   * A collared dove's "coo-COO-coo", phrase after phrase with barely a breath between, as recorded about every 1.7 s.
+   * Each bird keeps the manner of one of the measured phrases and sings every coo new from it.
+   */
+  cooing(name, state, { call, tell }) {
+    const def = BIRDS[name], bird = state.birds[state.turn], phrases = this.measured.dove;
+    bird.own ??= any(phrases);
+    const how = bird.own.map((note, k) => kinship(note, phrases.map((p) => p[k])));
+    const every = uniform(1.55, 2.1), tempo = uniform(0.96, 1.05);
+    // one set of overtones for all its coos, the mean of the three: the tracing's ups and downs between them are noise
+    const overtones = [0, 1, 2].map((n) => bird.own.reduce((sum, note) => sum + (note.overtones[n] ?? -36), 0) / 3);
+    let at = 0.002, first;
+    for (let n = count([3, 9]); n > 0; n--) {
+      bird.own.forEach((note, k) => {
+        const coo = this.chirp(call, name, bird, { ...mixNote(note, how[k]), overtones }, {
+          wait: at + note.at * tempo, shift: bird.pitch * uniform(0.96, 0.98), stretch: tempo * uniform(0.94, 1.06),
+          loud: 1.5 * uniform(0.85, 1), bright: 0, rough: [0.08, 45], air: [0.03, 90, 480], wet: 0.35,
+        });
+        first ??= coo;
+      });
+      // now and then it holds back for a moment
+      at += every * uniform(0.95, 1.06) * (Math.random() < 0.08 ? uniform(1.6, 2.4) : 1);
+    }
+    state.busy = at;
+    tell(first, at);
+    if (Math.random() < def.answer) {
+      state.turn = (state.turn + 1 + Math.floor((state.birds.length - 1) * Math.random())) % state.birds.length;
+      state.wait = uniform(0.3, 2);
+    } else state.wait = logUniform(def.pause);
+  }
+
+  /**
+   * A few house sparrows close together. Each has a chirp of its own, which it says again and again at uneven moments
+   * (0.3 to 1.4 s apart), now and then twice in a hurry, and changes after a while. Seldom all of them chatter for a
+   * moment. A chirp is a handful of lines with courses of their own, each roughened into a band. Pitched 2 semitones
+   * down, set by hand, so that they don't pierce.
+   */
+  chatter(name, state, { call, tell }) {
+    const group = state.birds[state.turn], chirps = this.measured.sparrows;
+    group.members ??= Array.from({ length: 4 }, () => ({ dx: uniform(-1.5, 1.5), dy: uniform(-1, 1), dz: uniform(-0.4, 0.4), pitch: uniform(0.93, 1.06), chirp: null }));
+    const all = Math.random() < 0.07, seconds = all ? uniform(0.7, 1.5) : uniform(3, 9);
+    const speakers = [...group.members].sort(() => Math.random() - 0.5).slice(0, all ? 3 : count([1, 2]));
+    // lines are never blended: those of two chirps don't correspond. Each singing bends and stretches them anew.
+    let first;
+    for (const member of speakers) {
+      if (!member.chirp || Math.random() < 0.2) member.chirp = any(chirps);
+      const own = member.chirp;
+      const place = { ...group, members: undefined, x: group.x + member.dx, y: group.y + member.dy, z: group.z + member.dz };
+      const gaps = all ? [0.2, 0.6] : [0.3, 1.4], effort = uniform(0.45, 1);
+      for (let at = uniform(0.002, all ? 0.3 : seconds / 2); at < seconds;) {
+        const more = { wait: at, shift: member.pitch * 0.89 * uniform(0.95, 1.05), stretch: uniform(0.85, 1.2), loud: 0.9 * effort * uniform(0.7, 1), bright: 0, rough: [0.3, 300], wet: 0.12 };
+        for (const line of own.lines) {
+          const sung = this.chirp(call, name, place, { ...line, overtones: [0] }, { ...more, wait: more.wait + line.at * more.stretch, loud: more.loud * uniform(0.75, 1.15), fade: 0.004 });
+          first ??= sung;
+        }
+        at += Math.random() < 0.15 ? uniform(0.2, 0.26) : logUniform(gaps);
+      }
+    }
+    state.busy = seconds;
+    if (first) tell(first, seconds);
+    state.turn = Math.floor(state.birds.length * Math.random());
+    state.wait = logUniform([0.4, 6]);
+  }
+
+  /**
+   * A few jackdaws on and over the roofs: they call "chack" in bursts of 2 to 4, one bird answering the other, with
+   * faint ones from further back between them; now and then a longer "kyow". Mostly the flock is on its way past, at
+   * about 9 m/s. Pitched half a semitone down, set by hand.
+   */
+  roofFlock(name, state, { call, tell }) {
+    const def = BIRDS[name], [[, far, z]] = def.places, calls = this.measured.jackdaws;
+    const long = calls.filter((c) => c.seconds >= 0.06), short = calls.filter((c) => c.seconds < 0.06);
+    const flying = Math.random() < 0.65, seconds = flying ? uniform(9, 18) : uniform(4, 10);
+    const way = Math.random() < 0.5 ? -1 : 1, speed = uniform(7, 11), closest = far * uniform(0.6, 1.5), height = z * uniform(0.7, 1.4);
+    const group = { x: flying ? -way * Math.min(60, (speed * seconds) / 2) : uniform(-18, 18), y: closest, z: height, behind: Math.random() < 0.5, up: true };
+    const birds = Array.from({ length: flying ? count([4, 8]) : count([2, 4]) }, () => ({
+      dx: uniform(-12, 12), dy: uniform(-8, 8), dz: uniform(-3, 3), pitch: 0.97 * uniform(0.93, 1.07), chack: any(short), kyow: any(long),
+    }));
+    let first, last = -1;
+    const say = (start, loud) => {
+      let n = Math.floor((birds.length - 1) * Math.random());
+      if (n >= last) n++;
+      const bird = birds[(last = n % birds.length)], kyow = Math.random() < 0.22, own = kyow ? bird.kyow : bird.chack;
+      const made = mixNote(own, kinship(own, kyow ? long : short));
+      const more = {
+        wait: start, shift: bird.pitch * uniform(0.94, 1.06), stretch: kyow ? uniform(1.3, 1.7) : uniform(1.2, 1.6),
+        loud: 1.6 * loud, bright: 0, rough: [0.45, 220], air: [0.08, 900, 2600], fade: 0.016, wet: 0.03,
+      };
+      const sung = flying
+        ? this.chirp(call, name, group, made, { ...more, path: (t) => ({ x: clamp(way * speed * (start + t - seconds / 2) + bird.dx, -60, 60), y: closest + bird.dy, z: height + bird.dz }) }, Passing)
+        : this.chirp(call, name, { ...group, x: group.x + bird.dx / 3, y: group.y + bird.dy / 3 }, made, more);
+      first ??= sung;
+    };
+    for (let at = uniform(0.002, 0.3); at < seconds; at += logUniform([0.4, 1.6])) {
+      for (let times = count([2, 4]); times > 0 && at < seconds; times--) {
+        say(at, uniform(0.55, 1));
+        if (Math.random() < 0.35) say(at + uniform(0.08, 0.2), uniform(0.12, 0.3));
+        at += uniform(0.18, 0.4);
       }
     }
     state.birds = [group];
