@@ -1357,7 +1357,7 @@ const BALANCE = {
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
-  deer: 1.5, seals: 3.8, bittern: 7, eagleowl: 4, hoopoe: 0, geese: 0,
+  deer: 1.5, seals: 3.8, bittern: 7, eagleowl: 4, hoopoe: 0, geese: 4,
   brook: 2.8, campfire: 13.5, creak: 10,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
@@ -1731,14 +1731,21 @@ class Call {
 }
 
 /**
- * A call with many strong overtones at a fraction of the cost of `Call`: one period of the voice, with all of them, is
- * worked out beforehand (`table`, see `wave`) and read at the pitch of the curve. Pitch and loudness follow `call` as
- * there; the colour of the voice stays the same through the call, and there is no breath beside it.
+ * A goose honk, whose colour changes all the way through: one period of the voice is worked out beforehand for every 20 ms
+ * of the measured syllable (see `honkTables`), and the voice glides from one to the next, at the measured pitch with its
+ * jumps. Where the syllable is rough, every other period is softer and noise comes in. `variant` picks the colour of the
+ * voice. This costs a fraction of what `Call` would with 22 overtones.
  */
-class Honk extends Call {
-  constructor(options) {
-    super(options);
-    this.table = options.table;
+class Honk {
+  constructor({ call, wait, loud, shift, stretch, rough, variant }) {
+    const bend = uniform(-0.04, 0.04), arch = uniform(-0.03, 0.03), last = call.pitch.length - 1;
+    this.pitch = Float32Array.from(call.pitch, (f, n) => f * shift * (1 + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last)));
+    this.level = Float32Array.from(call.level, (db) => 10 ** ((db + uniform(-1.5, 1.5)) / 20));
+    this.tables = honkTables(call, variant);
+    Object.assign(this, {
+      wait, loud: loud * 10 ** (call.loud / 20), length: call.seconds * stretch, rough: call.rough, noise: rough,
+      warp: uniform(0.85, 1.2), split: uniform(0.2, 0.55), wobble: uniform(0.004, 0.015), rate: uniform(11, 24), turn: Math.random(), age: 0, phase: 0, drift: 0, now: 0,
+    });
   }
   play(block, rate) {
     let i = 0;
@@ -1747,33 +1754,56 @@ class Honk extends Call {
       this.wait -= i / rate;
     }
     if (i === block.length) return true;
-    this.breath ??= new Breath(rate, this.rough[1]);
-    const { pitch, level, last, table, growl } = this, breath = this.breath.next(), rough = this.rough[0];
+    this.breath ??= new Breath(rate, this.noise[1]);
+    const { pitch, level, tables, rough, split, length } = this, breath = this.breath.next(), size = HONK - 1;
     while (i < block.length) {
-      const u = this.age / rate / this.length;
+      const seconds = this.age / rate, u = seconds / length;
       if (u >= 1) return false;
-      const at = u * last, k = Math.min(last - 1, Math.floor(at)), x = at - k;
-      const step = (2 ** (pitch[k] + (pitch[k + 1] - pitch[k]) * x) * table.length) / rate;
-      this.beat += (growl[1] * uniform(0.4, 1.6) * 16) / rate;
-      const goal = this.loud * 10 ** ((level[k] + (level[k + 1] - level[k]) * x) / 20) * (1 - growl[0] * (0.5 + 0.5 * sine(this.beat))) * smoothstep(Math.min(1, this.rise * u, this.fall * (1 - u)));
-      const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16, mask = table.length - 1;
+      const at = u * (pitch.length - 1), k = Math.min(pitch.length - 2, Math.floor(at)), x = at - k;
+      const f = u ** this.warp * (tables.length - 1), j = Math.min(tables.length - 1, Math.floor(f)), y = f - j;
+      const a = tables[j], b = tables[Math.min(tables.length - 1, j + 1)], harsh = rough[j];
+      // the pitch is never quite still
+      this.drift = 0.8 * this.drift + uniform(-0.006, 0.006);
+      const step = ((pitch[k] + (pitch[k + 1] - pitch[k]) * x) * (1 + this.drift + this.wobble * sine(this.turn + this.rate * seconds)) * HONK) / rate;
+      const goal = this.loud * (level[k] + (level[k + 1] - level[k]) * x) * smoothstep(Math.min(1, seconds / 0.008, (length - seconds) / 0.015));
+      const until = Math.min(block.length, i + 16), slope = (goal - this.now) / 16;
+      const noise = this.noise[0] + 0.35 * harsh, half = split * Math.min(1, 2 * harsh);
       let { now, phase } = this;
       this.age += until - i;
       for (; i < until; i++) {
         now += slope;
-        block[i] += now * table[(phase += step) & mask] * (1 + rough * breath[i]);
+        phase += step;
+        const n = phase & size;
+        block[i] += now * (a[n] + (b[n] - a[n]) * y) * (1 + noise * breath[i]) * (1 + half * sine(phase / (2 * HONK)));
       }
       this.now = now;
-      this.phase = phase % table.length;
+      this.phase = phase % (2 * HONK);
     }
     return true;
   }
 }
 
-/** One period of a voice with the overtones `db`, the first one first, each `tilt` dB per overtone softer, for `Honk`. */
-function wave(db, tilt) {
-  const levels = db.map((v, n) => 10 ** ((v + tilt * n) / 20));
-  return Float32Array.from({ length: 1024 }, (_, i) => overtones(levels, i / 1024));
+const HONK = 512; // samples of one period in the tables of `Honk`
+// How much louder or softer each overtone is in three geese, in dB; the last one is far off, where the air has taken some of
+// the highs. Set by hand.
+const GOOSE_COLOURS = [
+  [0, 0, 2, 2, 1, 0, -1, -2, -2, -1, 0, 0, 0, -1, -2, -3, -4, -5, -5, -5, -6, -6],
+  [0, 0, -2, -1, 1, 2, 2, 1, 0, -1, -2, -1, -1, -2, -3, -4, -5, -6, -6, -7, -7, -8],
+  [0, 0, 0, 0, 0, 0, 0, -1, -2, -3, -4, -6, -8, -10, -12, -14, -16, -18, -20, -22, -24, -26],
+];
+const HONK_TABLES = new Map();
+
+/** The periods of the measured goose syllable `call` in colour `variant`, one per 20 ms, all equally strong. */
+function honkTables(call, variant) {
+  let colours = HONK_TABLES.get(call);
+  if (!colours) HONK_TABLES.set(call, (colours = []));
+  return (colours[variant] ??= call.frames.map((frame) => {
+    // the fundamental of a goose is weak: in windy recordings, what is measured there is mostly wind
+    const levels = frame.map((db, k) => 10 ** ((Math.min(db, k ? 0 : -24) + GOOSE_COLOURS[variant][k]) / 20));
+    const power = Math.sqrt(levels.reduce((sum, v) => sum + v * v, 0));
+    for (let k = 0; k < levels.length; k++) levels[k] *= 0.8 / power;
+    return Float32Array.from({ length: HONK }, (_, i) => overtones(levels, i / HONK));
+  }));
 }
 
 /** A call of a bird on the wing, which flies straight past: `at(seconds into the call)` is where it is then. */
@@ -3400,53 +3430,68 @@ class Engine {
   }
 
   /**
-   * A skein of greylag geese passes over, coming, overhead and gone: six to ten birds in a lopsided V, each with its
-   * own pitch, colour of voice, way of calling and pace, so that they sound like a flock and not like one goose many
-   * times. Their calls of one to three syllables are made new from measured ones.
+   * A skein of greylag geese passes over, coming, overhead and gone: four or five birds close by and a few
+   * more calling faintly from farther off, each with its own pitch, colour of voice, way of calling and pace. They answer
+   * each other, and while the flock is there one of them is always calling. Their calls of one to three syllables are
+   * measured ones, each sung a little differently.
    */
   skein(name, state, { call, tell }) {
-    const calls = this.measured.goose, syllables = (this.gooseSyllables ??= calls.flat());
+    const calls = this.measured.goose;
     const [[, far, z]] = BIRDS[name].places;
     if (!state.flight) {
-      const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(180, 320), speed = way * uniform(13, 18), size = count([6, 10]);
-      const members = Array.from({ length: size }, (_, n) => {
-        const rank = Math.ceil(n / 2), side = n % 2 ? 1 : -1;
+      const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(180, 320), speed = way * uniform(13, 18), near = count([4, 5]);
+      const members = Array.from({ length: near + count([3, 4]) }, (_, n) => {
+        const off = n >= near;
         return {
-          dx: -way * rank * uniform(3.5, 7), dy: side * rank * uniform(2, 4.5), dz: uniform(-3, 3),
-          voice: uniform(0.86, 1.14), timbre: Array.from({ length: 18 }, () => uniform(-3, 3)), tables: new Map(), long: uniform(0.85, 1.15), loud: uniform(0.45, 1),
-          own: [any(calls), any(calls), any(calls)], every: uniform(3.5, 8), next: uniform(0, 6),
+          // how far away, as a multiple of the flock's distance: all in one direction, so that the ears have little to do
+          range: off ? uniform(2, 3.2) : uniform(0.85, 1.2),
+          voice: uniform(0.88, 1.13), colour: off ? 2 : n % 2, long: uniform(0.9, 1.12), loud: off ? uniform(0.2, 0.4) : uniform(0.55, 1),
+          off, own: [any(calls), any(calls), any(calls)], every: off ? uniform(3, 7) : uniform(2.5, 5), next: uniform(0, 2.5),
         };
       });
-      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members };
+      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members, heard: 0, close: [] };
       state.birds = [{ x, y: far * uniform(0.5, 1.6), z: z * uniform(0.7, 1.3), behind: way > 0 }];
     }
     const { flight } = state, [flock] = state.birds, window = 0.5;
-    for (const goose of flight.members) {
-      while (goose.next < flight.t + window) {
-        const at = Math.max(0, goose.next - flight.t), phrase = any(goose.own);
-        const place = { x: flock.x + flight.speed * at + goose.dx, y: flock.y + goose.dy, z: flock.z + goose.dz, behind: flock.behind };
-        // coming it sounds higher, going lower
-        const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
-        const shift = goose.voice * uniform(0.97, 1.03) * (SPEED / (SPEED - closing)), loud = goose.loud * uniform(0.6, 1);
-        let first;
-        for (const syllable of phrase) {
-          const made = mixNote(syllable, kinship(syllable, syllables));
-          let table = goose.tables.get(syllable);
-          // The two lowest overtones are no stronger than in the clean calls (wind adds to them in others), and those above
-          // 3.5 kHz a little softer than measured, set by hand.
-          if (!table) goose.tables.set(syllable, (table = wave(syllable.overtones.map((db, k) => Math.min(db, k < 2 ? -24 : 0) + goose.timbre[k] - (k > 13 ? 4 : 0)), -0.4)));
-          const sung = this.chirp(call, name, place, made, {
-            wait: 0.002 + at + syllable.at * goose.long * uniform(0.95, 1.05), shift, stretch: goose.long * uniform(0.92, 1.1),
-            // no echo: up in the open sky there is nothing to throw the calls back, and it saves time
-            rough: [0.1, 300], growl: [uniform(0.05, 0.2), uniform(30, 55)], wet: 0, table,
-          }, Honk);
-          sung.note.loud *= loud;
-          first ??= sung;
-        }
-        tell(first, phrase.at(-1).at + phrase.at(-1).seconds);
-        // now and then one calls again at once
-        goose.next = Math.max(goose.next, flight.t) + (Math.random() < 0.25 ? uniform(0.4, 0.7) : goose.every * uniform(0.6, 1.8));
+    flight.close = flight.close.filter((end) => end > flight.t);
+    const sing = (goose, at) => {
+      const phrase = any(goose.own);
+      const place = { x: (flock.x + flight.speed * at) * goose.range, y: flock.y * goose.range, z: flock.z * goose.range, behind: flock.behind };
+      // coming it sounds higher, going lower
+      const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
+      const shift = goose.voice * uniform(0.96, 1.04) * (SPEED / (SPEED - closing)), loud = goose.loud * uniform(0.6, 1);
+      let first;
+      for (const syllable of phrase) {
+        const sung = this.chirp(call, name, place, syllable, {
+          wait: 0.002 + at + syllable.at * goose.long * uniform(0.95, 1.05), shift, stretch: goose.long * uniform(0.9, 1.12),
+          // to save time there is no echo (up in the open sky there is nothing to throw the calls back) and, on headphones,
+          // no filtering for the two ears: the flock is only panned
+          rough: [0.1, 700], wet: 0, plain: true, variant: goose.colour,
+        }, Honk);
+        sung.note.loud *= loud;
+        first ??= sung;
       }
+      const end = flight.t + at + (phrase.at(-1).at + phrase.at(-1).seconds) * goose.long;
+      flight.heard = Math.max(flight.heard, end);
+      if (!goose.off) {
+        flight.close.push(end);
+        tell(first, end - flight.t - at);
+      }
+      goose.next = flight.t + at + goose.every * uniform(0.6, 1.5);
+    };
+    for (const goose of flight.members) {
+      if (goose.next >= flight.t + window) continue;
+      const at = Math.max(0, goose.next - flight.t);
+      // never more than three of the near ones at once, which saves time
+      if (!goose.off && flight.close.length >= 3) { goose.next += uniform(0.4, 0.9); continue; }
+      sing(goose, at);
+      // another one often answers at once
+      const other = any(flight.members);
+      if (other !== goose && Math.random() < 0.3) other.next = Math.min(other.next, flight.t + at + uniform(0.15, 0.5));
+    }
+    while (flight.heard < flight.t + window) {
+      const goose = any(flight.members.filter((g) => g.off || flight.close.length < 3));
+      sing(goose, Math.max(0, flight.heard - flight.t + uniform(-0.1, 0.35)));
     }
     state.busy = window - this.dt / 2;
     state.wait = 0;
@@ -3677,7 +3722,7 @@ class Engine {
       const loud = gain * (note.pitch / 1500) ** (brightness / 2) * note.loud;
       const voice = {
         layer, pan: from.pan, turn: from.turn, wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,
-        place: animal, gain: from.gain, moving, note: new Voice({ overtone: 0.025, ...note, loud, through: from.through }),
+        place: animal, gain: from.gain, moving, plain: note.plain, note: new Voice({ overtone: 0.025, ...note, loud, through: from.through }),
       };
       kind.voices.push(voice);
       return voice;
@@ -3984,7 +4029,7 @@ class Engine {
         v.pan = from.pan;
         v.turn = from.turn;
       }
-      if (!turning) {
+      if (!turning || v.plain) {
         for (let i = 0; i < HOP; i++) {
           const x = block[i];
           left[i] += x * (l + dl * i);
