@@ -1467,23 +1467,13 @@ const BIRDS = {
   // a quiet chatter that runs up into full flute notes, never the same twice; sung a bit lower than measured
   blackcap: {
     places: [[0.3, 14, 4], [-0.65, 45, 7]], bout: [[50, 180], [30, 100]], answer: 0.2,
-    types: [300, 500], strophes: [1, 1], pause: [2.5, 7], tune: 0.6, shift: -1.5, voice: { rough: [0.15, 300], wet: 0.2 },
+    types: [300, 500], strophes: [1, 1], pause: [2.5, 7], tune: 0.6, shift: -1.5, voice: { rough: [0.15, 300], wet: 0.12, fade: 0.006 },
     stages: [{ repeats: [1, 1] }],
   },
   // a hedge and a gutter, each with a group of its own
   sparrows: { sing: "chatter", places: [[0.45, 9, 1.5], [-0.55, 16, 4]], bout: [[40, 150], [20, 90]] },
   jackdaws: { sing: "roofFlock", places: [[0, 25, 14]], bout: [[40, 120], [30, 120]], pause: [2, 12] },
 };
-/** `note` dying away for `tail` seconds more, its pitch still sinking, as the calls of jackdaws do (set by hand). */
-function dying(note, tail) {
-  const n = Math.round((tail * note.pitch.length) / note.seconds), last = note.pitch.at(-1), level = note.level.at(-1);
-  const fade = Array.from({ length: n }, (_, i) => (i + 1) / n);
-  return {
-    ...note, seconds: note.seconds + tail,
-    pitch: [...note.pitch, ...fade.map((u) => last * (1 - 0.1 * u))],
-    level: [...note.level, ...fade.map((u) => Math.max(level, -6) - 4 - 20 * u)],
-  };
-}
 /** Points of a note's curves that are compared. */
 const COMPARED = 8;
 
@@ -3229,10 +3219,12 @@ class Engine {
     bird.own ??= any(phrases);
     const how = bird.own.map((note, k) => kinship(note, phrases.map((p) => p[k])));
     const every = uniform(1.55, 2.1), tempo = uniform(0.96, 1.05);
+    // one set of overtones for all its coos, the mean of the three: the tracing's ups and downs between them are noise
+    const overtones = [0, 1, 2].map((n) => bird.own.reduce((sum, note) => sum + (note.overtones[n] ?? -36), 0) / 3);
     let at = 0.002, first;
     for (let n = count([3, 9]); n > 0; n--) {
       bird.own.forEach((note, k) => {
-        const coo = this.chirp(call, name, bird, mixNote(note, how[k]), {
+        const coo = this.chirp(call, name, bird, { ...mixNote(note, how[k]), overtones }, {
           wait: at + note.at * tempo, shift: bird.pitch * uniform(0.96, 0.98), stretch: tempo * uniform(0.94, 1.06),
           loud: 1.5 * uniform(0.85, 1), bright: 0, rough: [0.08, 45], air: [0.03, 90, 480], wet: 0.35,
         });
@@ -3251,28 +3243,28 @@ class Engine {
 
   /**
    * A few house sparrows close together. Each has a chirp of its own, which it says again and again at uneven moments
-   * (0.2 to 1.2 s apart, as recorded), now and then twice in a hurry, and changes after a while. Sometimes all of them
-   * chatter at once. Pitched 2 semitones down, set by hand, so that they don't pierce.
+   * (0.3 to 1.4 s apart), now and then twice in a hurry, and changes after a while. Seldom all of them chatter for a
+   * moment. A chirp is a handful of lines with courses of their own, each roughened into a band. Pitched 2 semitones
+   * down, set by hand, so that they don't pierce.
    */
   chatter(name, state, { call, tell }) {
     const group = state.birds[state.turn], chirps = this.measured.sparrows;
-    // only chirps whose ridge is the same harmonic of the voice can be blended
-    const ridge = (chirp) => chirp.overtones.indexOf(0);
     group.members ??= Array.from({ length: 4 }, () => ({ dx: uniform(-1.5, 1.5), dy: uniform(-1, 1), dz: uniform(-0.4, 0.4), pitch: uniform(0.93, 1.06), chirp: null }));
-    const all = Math.random() < 0.2, seconds = all ? uniform(1.5, 4) : uniform(3, 9);
-    const speakers = [...group.members].sort(() => Math.random() - 0.5).slice(0, all ? 4 : count([1, 3]));
+    const all = Math.random() < 0.07, seconds = all ? uniform(0.7, 1.5) : uniform(3, 9);
+    const speakers = [...group.members].sort(() => Math.random() - 0.5).slice(0, all ? 3 : count([1, 2]));
+    // lines are never blended: those of two chirps don't correspond. Each singing bends and stretches them anew.
     let first;
     for (const member of speakers) {
       if (!member.chirp || Math.random() < 0.2) member.chirp = any(chirps);
-      const own = member.chirp, like = chirps.filter((c) => ridge(c) === ridge(own));
+      const own = member.chirp;
       const place = { ...group, members: undefined, x: group.x + member.dx, y: group.y + member.dy, z: group.z + member.dz };
-      const gaps = all ? [0.18, 0.55] : [0.22, 1.3], effort = uniform(0.45, 1);
-      for (let at = uniform(0.002, all ? 0.4 : seconds / 2); at < seconds;) {
-        const sung = this.chirp(call, name, place, mixNote(own, kinship(own, like)), {
-          wait: at, shift: member.pitch * 0.89 * uniform(0.97, 1.03), stretch: uniform(0.9, 1.15),
-          loud: 0.8 * effort * uniform(0.7, 1), bright: -0.3, rough: [0.3, 180], air: [0.04, 600, 3000], wet: 0.2,
-        });
-        first ??= sung;
+      const gaps = all ? [0.2, 0.6] : [0.3, 1.4], effort = uniform(0.45, 1);
+      for (let at = uniform(0.002, all ? 0.3 : seconds / 2); at < seconds;) {
+        const more = { wait: at, shift: member.pitch * 0.89 * uniform(0.95, 1.05), stretch: uniform(0.85, 1.2), loud: 0.9 * effort * uniform(0.7, 1), bright: 0, rough: [0.3, 300], wet: 0.12 };
+        for (const line of own.lines) {
+          const sung = this.chirp(call, name, place, { ...line, overtones: [0] }, { ...more, wait: more.wait + line.at * more.stretch, loud: more.loud * uniform(0.75, 1.15), fade: 0.004 });
+          first ??= sung;
+        }
         at += Math.random() < 0.15 ? uniform(0.2, 0.26) : logUniform(gaps);
       }
     }
@@ -3283,9 +3275,9 @@ class Engine {
   }
 
   /**
-   * A few jackdaws on and over the roofs: one calls "chack", at once another answers, sometimes several times back and
-   * forth, then they are quiet for a moment; now and then a longer "kyow". Mostly the flock is on its way past, at about
-   * 9 m/s. Pitched 2 semitones down, set by hand.
+   * A few jackdaws on and over the roofs: they call "chack" in bursts of 2 to 4, one bird answering the other, with
+   * faint ones from further back between them; now and then a longer "kyow". Mostly the flock is on its way past, at
+   * about 9 m/s. Pitched half a semitone down, set by hand.
    */
   roofFlock(name, state, { call, tell }) {
     const def = BIRDS[name], [[, far, z]] = def.places, calls = this.measured.jackdaws;
@@ -3294,29 +3286,29 @@ class Engine {
     const way = Math.random() < 0.5 ? -1 : 1, speed = uniform(7, 11), closest = far * uniform(0.6, 1.5), height = z * uniform(0.7, 1.4);
     const group = { x: flying ? -way * Math.min(60, (speed * seconds) / 2) : uniform(-18, 18), y: closest, z: height, behind: Math.random() < 0.5, up: true };
     const birds = Array.from({ length: flying ? count([4, 8]) : count([2, 4]) }, () => ({
-      dx: uniform(-12, 12), dy: uniform(-8, 8), dz: uniform(-3, 3), pitch: 0.89 * uniform(0.93, 1.07), chack: any(short), kyow: any(long),
+      dx: uniform(-12, 12), dy: uniform(-8, 8), dz: uniform(-3, 3), pitch: 0.97 * uniform(0.93, 1.07), chack: any(short), kyow: any(long),
     }));
     let first, last = -1;
-    for (let at = uniform(0.002, 0.3); at < seconds; at += logUniform([0.2, 1.8])) {
-      // one exchange
-      do {
-        let n = Math.floor((birds.length - 1) * Math.random());
-        if (n >= last) n++;
-        const bird = birds[(last = n % birds.length)], kyow = Math.random() < 0.22, own = kyow ? bird.kyow : bird.chack;
-        for (let times = Math.random() < 0.25 ? count([2, 3]) : 1; times > 0; times--) {
-          const made = dying(mixNote(own, kinship(own, kyow ? long : short)), uniform(0.03, 0.07)), start = at;
-          const more = {
-            wait: start, shift: bird.pitch * uniform(0.94, 1.06), stretch: kyow ? uniform(1.7, 2.4) : uniform(1.2, 1.6),
-            loud: 1.5 * uniform(0.35, 1), bright: -1.6, rough: [0.22, 150], air: [0.04, 600, 2400], fade: 0.008, wet: 0.16,
-          };
-          const sung = flying
-            ? this.chirp(call, name, group, made, { ...more, path: (t) => ({ x: clamp(way * speed * (start + t - seconds / 2) + bird.dx, -60, 60), y: closest + bird.dy, z: height + bird.dz }) }, Passing)
-            : this.chirp(call, name, { ...group, x: group.x + bird.dx / 3, y: group.y + bird.dy / 3 }, made, more);
-          first ??= sung;
-          at += made.seconds * more.stretch + uniform(0.06, 0.45);
-        }
-        at += uniform(0.02, 0.45);
-      } while (at < seconds && Math.random() < 0.7);
+    const say = (start, loud) => {
+      let n = Math.floor((birds.length - 1) * Math.random());
+      if (n >= last) n++;
+      const bird = birds[(last = n % birds.length)], kyow = Math.random() < 0.22, own = kyow ? bird.kyow : bird.chack;
+      const made = mixNote(own, kinship(own, kyow ? long : short));
+      const more = {
+        wait: start, shift: bird.pitch * uniform(0.94, 1.06), stretch: kyow ? uniform(1.3, 1.7) : uniform(1.2, 1.6),
+        loud: 1.6 * loud, bright: 0, rough: [0.45, 220], air: [0.08, 900, 2600], fade: 0.016, wet: 0.03,
+      };
+      const sung = flying
+        ? this.chirp(call, name, group, made, { ...more, path: (t) => ({ x: clamp(way * speed * (start + t - seconds / 2) + bird.dx, -60, 60), y: closest + bird.dy, z: height + bird.dz }) }, Passing)
+        : this.chirp(call, name, { ...group, x: group.x + bird.dx / 3, y: group.y + bird.dy / 3 }, made, more);
+      first ??= sung;
+    };
+    for (let at = uniform(0.002, 0.3); at < seconds; at += logUniform([0.4, 1.6])) {
+      for (let times = count([2, 4]); times > 0 && at < seconds; times--) {
+        say(at, uniform(0.55, 1));
+        if (Math.random() < 0.35) say(at + uniform(0.08, 0.2), uniform(0.12, 0.3));
+        at += uniform(0.18, 0.4);
+      }
     }
     state.birds = [group];
     state.busy = seconds;

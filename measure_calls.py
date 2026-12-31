@@ -75,6 +75,9 @@ WHOLE, DENSE = {"curlew", "oriole"}, 80
 # These keep every note as it was sung, since a trill of one measured syllable would sound like a machine. Their phrases
 # are cut at short silences into motifs, which the page can put together anew.
 EVERY, SILENCE = {"blackbirds", "nightingale", "robin", "wren", "skylark", "blackcap"}, 0.08
+# A blackcap's notes run into one another and sweep far and fast: they are traced from peak to peak of short windows,
+# without the smoothing that loses the steep parts.
+LEGATO = {"blackcap"}
 BIRDS: dict[str, tuple[tuple[int, int, int, int, float], list[tuple[int | str, str, float, float]]]] = {
     # one teaching "tea-cher" each
     "greattit": ((2500, 8000, 256, 1, 0.03), [
@@ -226,7 +229,7 @@ PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float,
         ((1221243, "wav"), [(29.31, 29.49), (29.83, 30.07)]),
         ("Sparrer/59517", [(1.06, 1.38), (1.64, 2.03)]),
     ]),
-    # the three coos of collared doves, of four birds
+    # the three coos of collared doves, of four birds; a phrase with another bird's coo across it is left out
     "dove": (380, 750, 1024, 3, [
         ((212177, "m4a"), [(1.19, 1.46), (1.55, 1.93), (2.17, 2.36)]),
         ((212177, "m4a"), [(2.66, 2.93), (2.99, 3.42), (3.64, 3.80)]),
@@ -236,62 +239,114 @@ PICKED: dict[str, tuple[int, int, int, int, list[tuple[Source, list[tuple[float,
         ((1824244, "m4a"), [(6.28, 6.46), (6.52, 7.12), (7.32, 7.50)]),
         ((1824244, "m4a"), [(15.00, 15.16), (15.21, 15.80), (16.03, 16.21)]),
         ((1369964, "wav"), [(17.03, 17.22), (17.30, 17.75), (18.07, 18.30)]),
-        ((1369964, "wav"), [(20.33, 20.56), (20.64, 21.10), (21.33, 21.52)]),
         ((2008387, "wav"), [(5.10, 5.37), (5.40, 5.92), (6.14, 6.45)]),
     ]),
 }
 PHRASED = {"pigeon", "longcall", "kewick", "dove"}
 
-# Harsh calls, each picked by eye from the spectrogram: (lowest and highest pitch of the line that is followed, window in
-# samples, how many harmonics help to find it), which harmonic of the voice that line may be, over how many points (3 ms
-# apart) the pitch is smoothed, and the calls as (iNaturalist sound, file type, from, to). The line of a house sparrow's chirp is a high harmonic of a low, rough voice.
-# All under CC0 or CC BY.
-HARSH_DENSE, HARSH_SHARE = 330, 0.04
-HARSH: dict[str, tuple[tuple[int, int, int, int], tuple[int, ...], int, list[tuple[int, str, list[tuple[float, float]]]]]] = {
-    "sparrows": ((1900, 6500, 256, 1), (4, 5, 6, 7), 1, [
-        (713165, "m4a", [(0.24, 0.45), (0.50, 0.73), (1.14, 1.34), (1.36, 1.57), (1.92, 2.14), (2.70, 2.91), (2.94, 3.13),
-                         (3.59, 3.80), (3.82, 4.02), (5.03, 5.22), (5.50, 5.71), (5.73, 5.94), (5.99, 6.19)]),
-        (185002, "wav", [(0.0, 0.21), (0.95, 1.18), (1.86, 2.08), (2.70, 2.93), (3.28, 3.50)]),
-        (1785923, "wav", [(1.26, 1.50), (2.00, 2.21), (3.40, 3.62), (5.09, 5.26), (5.27, 5.46), (5.48, 5.72)]),
-        (2177139, "wav", [(0.81, 1.02), (2.31, 2.50), (2.53, 2.73), (3.75, 3.97), (4.83, 5.03)]),
-    ]),
-    "jackdaws": ((800, 1900, 512, 3), (1,), 7, [
-        (1724925, "wav", [(1.31, 1.50), (3.76, 3.94), (4.86, 5.04), (6.50, 6.66), (6.81, 7.02), (7.09, 7.24),
-                          (7.74, 7.90), (8.60, 8.76), (8.90, 9.06), (9.11, 9.27), (10.75, 10.92), (14.45, 14.62),
-                          (16.30, 16.48), (17.64, 17.82), (12.47, 12.63), (12.74, 12.92), (6.10, 6.26)]),
-        (1724923, "wav", [(1.47, 1.68), (2.86, 3.02), (3.11, 3.28)]),
-        (1734330, "wav", [(21.31, 21.44), (21.47, 21.65)]),
-        (1723531, "wav", [(1.43, 1.62), (1.70, 1.88), (3.32, 3.49), (3.60, 3.78), (5.26, 5.43), (4.66, 4.82), (4.95, 5.10)]),
-        (590891, "mp3", [(7.57, 7.74), (8.98, 9.14), (12.66, 12.84)]),
-        (1771167, "wav", [(1.64, 1.83)]),
-        (1908808, "wav", [(5.57, 5.67), (5.66, 5.77), (7.04, 7.22)]),
-    ]),
-}
+# Calls of jackdaws, each picked by eye from the spectrogram. The strongest line, which is followed, is the second harmonic
+# of the voice. (iNaturalist sound, file type, from, to), all under CC0 or CC BY.
+JACKDAWS: list[tuple[int, str, list[tuple[float, float]]]] = [
+    (1724925, "wav", [(1.31, 1.50), (3.76, 3.94), (4.86, 5.04), (6.50, 6.66), (6.81, 7.02), (7.09, 7.24),
+                      (7.74, 7.90), (8.60, 8.76), (8.90, 9.06), (9.11, 9.27), (10.75, 10.92), (14.45, 14.62),
+                      (16.30, 16.48), (17.64, 17.82), (12.47, 12.63), (12.74, 12.92), (6.10, 6.26)]),
+    (1724923, "wav", [(1.47, 1.68), (2.86, 3.02), (3.11, 3.28)]),
+    (1734330, "wav", [(21.31, 21.44), (21.47, 21.65)]),
+    (1723531, "wav", [(1.43, 1.62), (1.70, 1.88), (3.32, 3.49), (3.60, 3.78), (5.26, 5.43), (4.66, 4.82), (4.95, 5.10)]),
+    (590891, "mp3", [(7.57, 7.74), (8.98, 9.14), (12.66, 12.84)]),
+    (1771167, "wav", [(1.64, 1.83)]),
+    (1908808, "wav", [(5.57, 5.67), (5.66, 5.77), (7.04, 7.22)]),
+]
+# Chirps of house sparrows, picked the same way. A chirp is a set of lines, at most CHIRP_LINES at a time, each with its
+# own course; they are not harmonics of one another.
+SPARROWS: list[tuple[int, str, list[tuple[float, float]]]] = [
+    (713165, "m4a", [(0.24, 0.45), (0.50, 0.73), (1.14, 1.34), (1.36, 1.57), (1.92, 2.14), (2.70, 2.91), (2.94, 3.13),
+                     (3.59, 3.80), (3.82, 4.02), (5.03, 5.22), (5.50, 5.71), (5.73, 5.94), (5.99, 6.19)]),
+    (185002, "wav", [(0.0, 0.21), (0.95, 1.18), (1.86, 2.08), (2.70, 2.93), (3.28, 3.50)]),
+    (1785923, "wav", [(1.26, 1.50), (2.00, 2.21), (3.40, 3.62), (5.09, 5.26), (5.27, 5.46), (5.48, 5.72)]),
+    (1105789, "wav", [(0.02, 0.14), (0.14, 0.29), (0.89, 1.05), (1.73, 1.91), (3.73, 3.97), (5.75, 5.91), (7.24, 7.42), (8.19, 8.38)]),
+    (2201319, "m4a", [(0.38, 0.66), (1.44, 1.69), (2.54, 2.78), (3.72, 3.95), (6.54, 6.76), (7.63, 7.86), (8.77, 8.98)]),
+]
+CHIRP_LINES = 3
 
 
-def harsh(folder: pathlib.Path, setup: tuple[int, int, int, int], under: tuple[int, ...], smooth: int, number: int, ending: str, start: float, end: float) -> dict:
-    """The one call between `start` and `end`, with a point every 3 ms, so that the fast quivers of a rough voice stay."""
+def around_call(folder: pathlib.Path, number: int, ending: str, start: float, end: float) -> tuple[np.ndarray, int, int]:
+    """The sound with three seconds on both sides of a call, and where the call starts and ends in it."""
     early = max(0.0, start - 3)
     command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, number, ending))]
     raw = subprocess.run([*command, "-ac", "1", "-ar", str(BIRD_RATE), "-f", "f32le", "-"], capture_output=True, check=True)
-    sound = np.frombuffer(raw.stdout, np.float32)
-    found = notes(sound, round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE), *setup, 0.03, dense=HARSH_DENSE, share=HARSH_SHARE, under=under)
+    return np.frombuffer(raw.stdout, np.float32), round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE)
+
+
+def jackdaw(folder: pathlib.Path, number: int, ending: str, start: float, end: float) -> dict | None:
+    """The one call between `start` and `end`, with a point every 3 ms; None if too little of it can be told apart."""
+    found = notes(*around_call(folder, number, ending, start, end), 800, 1900, 512, 3, 0.03, dense=330, share=0.004, under=2)
     if not found:
-        raise ValueError(f"no call in {number} between {start} and {end} s")
+        return None
     call = max(found, key=lambda note: note["loud"] + 20 * note["seconds"])
     pitch, level = np.array(call["pitch"], float), call["level"]
-    a, b = 0, len(pitch)
-    if smooth > 1:
-        # a smooth voice: where its pitch leaps, another bird or an echo has taken over
-        leaps = np.flatnonzero(np.abs(np.diff(np.log2(pitch))) > 0.16) + 1
-        peak = int(np.argmax(level))
-        a, b = max([0, *leaps[leaps <= peak]]), min([len(pitch), *leaps[leaps > peak]])
-    wide = np.pad(pitch[a:b], smooth // 2, "edge")
-    return {
-        "seconds": round(float(call["seconds"] * (b - a) / len(pitch)), 3),
-        "pitch": [round(float(v)) for v in np.convolve(wide, np.ones(smooth) / smooth, "valid")],
-        "level": level[a:b], "overtones": call["overtones"],
-    }
+    # where the pitch leaps, another bird or an echo has taken over
+    leaps = np.flatnonzero(np.abs(np.diff(np.log2(pitch))) > 0.12) + 1
+    peak = int(np.argmax(level))
+    a, b = max([0, *leaps[leaps <= peak]]), min([len(pitch), *leaps[leaps > peak]])
+    seconds = round(float(call["seconds"] * (b - a) / len(pitch)), 3)
+    if seconds < 0.035:
+        return None
+    wide = np.pad(pitch[a:b], 1, "edge")
+    return {"seconds": seconds, "pitch": [round(float(v)) for v in np.convolve(wide, np.ones(3) / 3, "valid")], "level": level[a:b], "overtones": call["overtones"]}
+
+
+def chirp(folder: pathlib.Path, number: int, ending: str, start: float, end: float) -> dict:
+    """The chirp between `start` and `end` as its partials: every 1.5 ms the strongest peaks of the spectrum, at most
+    CHIRP_LINES and 400 Hz apart, joined into lines from one frame to the next. Each line has its own start, its pitch and
+    its loudness under the chirp's peak."""
+    sound, first, last = around_call(folder, number, ending, start, end)
+    size, hop = 256, BIRD_HOP
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::hop]
+    power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 8 * size)) ** 2 / size**2
+    power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[first // hop : last // hop]
+    width = BIRD_RATE / (8 * size)
+    low, high = int(1800 / width), int(8000 / width)
+    top = np.percentile(power[:, low:high].max(1), 98)
+    step, apart = hop / BIRD_RATE, int(400 / width)
+    lines: list[list[tuple[int, float, float]]] = []  # of (frame, Hz, dB under the top)
+    for i, row in enumerate(power):
+        inner = row[low:high].copy()
+        peaks = []
+        while len(peaks) < CHIRP_LINES:
+            k = int(inner.argmax())
+            db = 10 * np.log10(inner[k] / top + 1e-9)
+            if db < -20:
+                break
+            peaks.append(((low + k) * width, min(0.0, float(db))))
+            inner[max(0, k - apart) : k + apart] = 0
+        for hz, db in peaks:
+            open_ = [line for line in lines if 0 < i - line[-1][0] <= 3 and abs(line[-1][1] - hz) < 500]
+            if open_:
+                min(open_, key=lambda line: abs(line[-1][1] - hz)).append((i, hz, db))
+            else:
+                lines.append([(i, hz, db)])
+    # short or faint pieces are noise
+    lines = [line for line in lines if (line[-1][0] - line[0][0]) * step >= 0.01 and max(db for _, _, db in line) > -16]
+    begin = min(line[0][0] for line in lines)
+    parts = []
+    for line in lines:
+        at, hz, db = np.array(line).T
+        seconds = (at[-1] - at[0]) * step
+        x = np.linspace(at[0], at[-1], max(5, round(seconds / 0.004)))
+        parts.append({"at": round(float((at[0] - begin) * step), 3), "seconds": round(float(seconds), 3),
+                      "pitch": [round(float(v)) for v in np.interp(x, at, median_filter(hz, 3))], "level": [round(float(v)) for v in np.interp(x, at, db)]})
+    return {"seconds": round(float((max(line[-1][0] for line in lines) - begin) * step), 3), "kind": number, "lines": parts}
+
+
+def smooth_coo(pitch: list) -> list:
+    """The course of a coo without the steps the tracing makes: a first point or two off the line are moved onto it, and
+    each point is the mean of the five around it."""
+    pitch = list(pitch)
+    for i in range(3, -1, -1):
+        if abs(pitch[i] / pitch[i + 1] - 1) > 0.04:
+            pitch[i] = pitch[i + 1]
+    return [round(float(v)) for v in np.convolve(np.pad(pitch, 2, "edge"), np.ones(5) / 5, "valid")]
 
 
 def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]], low: int, high: int, size: int, overtones: int) -> list[dict]:
@@ -417,12 +472,13 @@ def pulses(loud: np.ndarray, pitch: np.ndarray, a: int, b: int) -> list[list[int
 
 
 def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, harmonics: int, shortest: float, whole: bool = False, every: bool = False,
-          dense: float = 0, share: float = 0, under: tuple[int, ...] = (1,)) -> list[dict]:
+          dense: float = 0, share: float = 0, under: int = 1) -> list[dict]:
     """The notes between the samples `start` and `end`: runs down to 22 dB under the loudest, each with its curves.
     The sound around them shows what is always there. With `whole`, fainter ones and finer curves (see WHOLE), with
     `every` (see EVERY), the pulses of trills one by one.
     `dense` points a second instead, `share` of all the sound that the followed line must hold at least, and `under`
-    which harmonic of the voice that line may be: the pitch and overtones are then those of the voice."""
+    which harmonic of the voice that line is: the pitch and overtones are then those of the voice, the overtones up to
+    the twelfth, taken from the loud part."""
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::BIRD_HOP]
     power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 4 * size)) ** 2 / size**2
     power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[start // BIRD_HOP : end // BIRD_HOP]
@@ -482,21 +538,18 @@ def notes(sound: np.ndarray, start: int, end: int, low: int, high: int, size: in
             points = round((b - a) * step * dense)
         x, rows = np.linspace(a, b - 1, points), np.arange(a, b)
 
-        floor_hz = 1500 if len(under) > 1 else 0  # under a rough voice lies only the noise of the place down there
-
-        def harmonic_powers(n: int, a: int = a, b: int = b, floor_hz: int = floor_hz) -> list:
-            return [np.sum(around(a, b, k / n)) if floor_hz < pitch[a:b].mean() * k / n < BIRD_RATE / 2 else 0 for k in range(1, max(8, n + 3) + 1)]
-
-        # the voice under the line: the one whose harmonics hold the most, per harmonic
-        n = max(under, key=lambda n: sum(harmonic_powers(n)[1:]) / max(8, n + 3) ** 0.5) if len(under) > 1 else under[0]
-        parts = harmonic_powers(n)
+        # the harmonics of the voice, per frame of the note; of a voice under the line, from the loud part only
+        strong = a + np.flatnonzero(loud[a:b] > loud[a:b].max() - 10)
+        first, last = (int(strong[0]), int(strong[-1]) + 1) if under > 1 else (a, b)
+        harmonics_of_voice = 12 if under > 1 else 8
+        parts = [np.sum(around(first, last, k / under)) if pitch[first:last].mean() * k / under < BIRD_RATE / 2 else 0 for k in range(1, harmonics_of_voice + 1)]
         over = [round(float(10 * np.log10(p / max(parts) + 1e-6))) for p in parts]
         while over[-1] < -35:  # too faint to hear, and each costs the page time
             over.pop()
         found.append({
             "at": round(float(a * step), 3),
             "seconds": round(float((b - a) * step), 3),
-            "pitch": [round(float(v)) for v in np.interp(x, rows, pitch[a:b]) / n],
+            "pitch": [round(float(v)) for v in np.interp(x, rows, pitch[a:b]) / under],
             "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, rows, loud[a:b]) - loud[a:b].max())],
             "overtones": over[:4] if whole else over,
             "loud": round(float(loud[a:b].max() - peak)),
@@ -545,13 +598,47 @@ def motifs(found: list[dict]) -> list[dict]:
     return [{"at": g[0]["at"], "notes": [{**note, "at": round(note["at"] - g[0]["at"], 3)} for note in g]} for g in groups]
 
 
-def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int | str, ending: str, start: float, end: float, whole: bool = False, every: bool = False) -> dict:
+def sweeps(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, shortest: float) -> list[dict]:
+    """The notes between the samples `start` and `end` as the strongest peak of the spectrum every 1.5 ms, joined while
+    it moves on from where it was: pitch and loudness as they are, down to 28 dB under the loudest."""
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::BIRD_HOP]
+    power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 8 * size)) ** 2 / size**2
+    power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[start // BIRD_HOP : end // BIRD_HOP]
+    width = BIRD_RATE / (8 * size)
+    band = power[:, int(low / width) : int(high / width)]
+    hz = (int(low / width) + band.argmax(1)) * width
+    loud = 10 * np.log10(band.max(1) + 1e-14)
+    on = np.flatnonzero(loud > np.percentile(loud, 99) - 28)
+    # a new note after a gap of 5 ms, or where the peak leaps to another voice
+    cuts = np.flatnonzero((np.diff(on) > 3) | (np.abs(np.diff(hz[on])) > 700)) + 1
+    step, peak, found = BIRD_HOP / BIRD_RATE, np.percentile(loud, 99), []
+    for run in np.split(on, cuts):
+        if not len(run) or (run[-1] - run[0]) * step < shortest or loud[run].max() < peak - 25:
+            continue
+        a, b = run[0], run[-1] + 1
+        x, rows = np.linspace(a, b - 1, max(5, round((b - a) * step * 200))), np.arange(a, b)
+        # the peak jitters by a bin or two where the note is weak
+        pitch = np.convolve(np.pad(np.interp(x, rows, median_filter(hz[a:b], 5)), 1, "edge"), [0.25, 0.5, 0.25], "valid")
+        found.append({
+            "at": round(float(a * step), 3),
+            "seconds": round(float((b - a) * step), 3),
+            "pitch": [round(float(v)) for v in pitch],
+            "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, rows, loud[a:b]) - loud[a:b].max())],
+            "overtones": [0, -26],
+            "loud": round(float(min(0, loud[a:b].max() - peak))),
+        })
+    return found
+
+
+def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int | str, ending: str, start: float, end: float, whole: bool = False, every: bool = False,
+           legato: bool = False) -> dict:
     """The phrase between `start` and `end`, from its first note on. A `whole` one keeps each note where it was, with finer
     curves, `every` one keeps them too, in motifs."""
     early = max(0.0, start - 3)
     command = ["ffmpeg", "-v", "error", "-ss", str(early), "-t", str(end + 3 - early), "-i", str(download(folder, number, ending))]
     raw = subprocess.run([*command, "-ac", "1", "-ar", str(BIRD_RATE), "-f", "f32le", "-"], capture_output=True, check=True)
-    found = notes(np.frombuffer(raw.stdout, np.float32), round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE), *setup, whole, every)
+    sound, span = np.frombuffer(raw.stdout, np.float32), (round((start - early) * BIRD_RATE), round((end - early) * BIRD_RATE))
+    found = sweeps(sound, *span, *setup[:3], setup[4]) if legato else notes(sound, *span, *setup, whole, every)
     if not found:
         raise ValueError(f"no notes in {number} between {start} and {end} s")
     first = found[0]["at"]
@@ -652,7 +739,7 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in HARSH or kind in ("tremolo", "whale", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("sparrows", "jackdaws", "tremolo", "whale", "seal")}
     if not only or "tremolo" in only:
         table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
         for row, c in zip(TREMOLOS, table["tremolo"]):
@@ -664,7 +751,7 @@ if __name__ == "__main__":
     for kind, (setup, rows) in BIRDS.items():
         if only and kind not in only:
             continue
-        table[kind] = [phrase(folder, setup, *row, whole=kind in WHOLE, every=kind in EVERY) for row in rows]
+        table[kind] = [phrase(folder, setup, *row, whole=kind in WHOLE, every=kind in EVERY, legato=kind in LEGATO) for row in rows]
         for row, found in zip(rows, table[kind]):
             pitches = [n["pitch"][len(n["pitch"]) // 2] for s in found["sections"] for n in s["notes"]]
             print(f"{kind} {row[0]} {row[2]:6.2f} s {found['seconds']:.2f} s, {len(pitches)} notes: {pitches}, times {[s.get('times', 1) for s in found['sections']]}")
@@ -673,20 +760,25 @@ if __name__ == "__main__":
             continue
         phrases = [phrased(folder, source, spans, low, high, size, overtones) for source, spans in rows]
         table[kind] = phrases if kind in PHRASED else [note for notes in phrases for note in notes]
+        if kind == "dove":
+            for coo in (note for notes in phrases for note in notes):
+                coo["pitch"] = smooth_coo(coo["pitch"])
         print(kind)
         for (source, _), found in zip(rows, phrases):
             for c in found:
                 print(f"  {source} +{c['at']:.2f} {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  over {c['overtones']}  {c['loud']} dB")
-    for kind, (setup, under, smooth, recordings) in HARSH.items():
-        if only and kind not in only:
-            continue
-        table[kind] = []
-        for number, ending, spans in recordings:
+    if not only or "jackdaws" in only:
+        table["jackdaws"] = []
+        for number, ending, spans in JACKDAWS:
             for start, end in spans:
-                c = harsh(folder, setup, under, smooth, number, ending, start, end)
-                if c["seconds"] >= 0.035:  # what is left of a shorter one is no call
-                    table[kind].append(c)
-                print(f"{kind} {number} {start:6.2f} s {c['seconds']:.3f} s  {sorted(c['pitch'])[len(c['pitch']) // 2]} Hz  over {c['overtones']}")
+                c = jackdaw(folder, number, ending, start, end)
+                if c:
+                    table["jackdaws"].append(c)
+                    print(f"jackdaws {number} {start:6.2f} s {c['seconds']:.3f} s  {c['pitch'][0]}-{c['pitch'][-1]} Hz  over {c['overtones']}")
+    if not only or "sparrows" in only:
+        table["sparrows"] = [chirp(folder, number, ending, start, end) for number, ending, spans in SPARROWS for start, end in spans]
+        for c in table["sparrows"]:
+            print(f"sparrows {c['kind']} {c['seconds']:.3f} s, {len(c['lines'])} lines")
     for kind, (source, low, high, shortest, longest, count, overtones, part, depth) in SOURCES.items():
         if only and kind not in only:
             continue
