@@ -318,7 +318,7 @@ def ask(path: Path, host: str) -> None:
     print("The score agreed in", agreement(), "decided votes.")
 
 
-FAMILIES = {"wind": ("open", "mountain", "forest"), "waves": ("swell", "breakers"), "rain": ("distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal")}
+FAMILIES = {"wind": ("open", "mountain", "forest"), "waves": ("swell", "breakers"), "rain": ("distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal", "car", "window")}
 EVERYTHING: dict[str, dict[int, list[list[dict]]]] = {}  # `recorded` of every sound, shared with the processes of `prove`
 
 

@@ -450,7 +450,7 @@ const plate = (a, b, thickness, young, density) => {
  * A thin steel sheet instead loses 10 dB in about `ring` seconds at 1 kHz, sooner at higher pitches and at some places than at
  * others, but far later than wood or plastic would: that is what makes it sound like metal. The first touch of a drop is a
  * click up to high pitches, `snap` as loud as the knock. `faint`: how loud the countless drops further off are, which are
- * heard drop by drop, not as noise. `renew` as in `Bank`.
+ * heard drop by drop, not as noise. `renew` as in `Bank`. `click` overrides the pitches of the click's upper edge.
  */
 const HIT = {
   ground: { knock: 0.65, fade: 9 },
@@ -460,6 +460,20 @@ const HIT = {
   roof: { gain: 0.225, knock: 0.42, fade: 10, board: plate(0.6, 1.5, 0.022, 1e10, 500), heard: [180, 1200], loss: 0.12, body: 0.9, bed: [200, 1400, 1.8] },
   metal: { gain: 0.181, knock: 0.48, fade: 7, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [500, 7000], ring: 0.028, body: 1.5, snap: 0.9, faint: 5, renew: 0.003 },
   leaves: { gain: 0.178, knock: 1.1, fade: 8, board: plate(0.08, 0.05, 0.00025, 1e9, 900), sizes: [0.7, 1.4], heard: [300, 3000], loss: 0.3, body: 0.6, bed: [500, 3500, 3] },
+  // A big drop moves the whole panel of the metal roof: a low thud that barely rings. Recording 239939 has such thuds at
+  // 120 to 700 Hz; how hard they knock and ring is set by ear.
+  panel: { knock: 0.35, fade: 9, board: plate(0.9, 0.7, 0.0006, 2e11, 7850), heard: [120, 650], ring: 0.016, body: 1.5, snap: 0.45, renew: 0.01 },
+  // The thin, curved, damped steel of a car's roof and bonnet: a dull pock with hardly any ring. Single drops in recordings
+  // 516044, 810478 and 79872 are strongest between 160 and 1250 Hz, with a short sharp first touch, and gone in 10 to 40 ms.
+  car: { gain: 0.2, knock: 0.7, fade: 12, board: plate(0.9, 0.7, 0.0008, 2e11, 7850), heard: [130, 1500], ring: 0.014, body: 1.8, snap: 0.28, click: [3000, 7000], faint: 1.2, renew: 0.01 },
+  // and its windows: a harder, higher, very short tick (recording 650775, and the window recordings below)
+  carGlass: { knock: 1, fade: 9, board: plate(1.1, 0.7, 0.005, 7e10, 2500), heard: [700, 3800], ring: 0.006, body: 1.3, snap: 0.25, click: [4000, 8000], renew: 0.01 },
+  // A window pane heard from inside: soft taps, strongest between 300 and 2500 Hz, gone in about 10 ms, over a dull low
+  // resonance of the pane (recordings 752101, 654435 and 872403)
+  window: { gain: 0.2, knock: 1, fade: 14, board: plate(0.6, 1.0, 0.004, 7e10, 2500), heard: [150, 2600], ring: 0.01, body: 1.6, snap: 0.1, click: [3000, 6000], faint: 1, renew: 0.01 },
+  // the sheet metal sill under it, where big drops from the frame fall: a fuller knock that sounds 20 to 60 ms, with most
+  // between 300 and 2500 Hz (recordings 385159 and 102684)
+  sill: { knock: 1.1, fade: 12, board: plate(0.2, 1.2, 0.0012, 7e10, 2700), heard: [220, 2600], ring: 0.028, body: 1.6, snap: 0.2, click: [3000, 6000], renew: 0.01 },
 };
 
 /** Noise between `low` and `high` Hz that rises within `attack` and dies away within `fade` seconds; 24 dB per octave above `high`, so no hiss. */
@@ -517,7 +531,7 @@ function struck(rate, on, { contact }, tone, longest = N + HOP) {
     sum.set(knock);
     for (let i = 0; i < end; i++) sum[i] += on.body * modes[i];
     if (on.snap) {
-      const click = unit(splat(rate, 2500, logUniform([6000, 16000]) * tone, logUniform([0.0008, 0.006]), 0.00003));
+      const click = unit(splat(rate, 2500, logUniform(on.click ?? [6000, 16000]) * tone, logUniform([0.0008, 0.006]), 0.00003));
       for (let i = 0; i < click.length; i++) sum[i] += on.snap * click[i];
     }
     return unit(sum);
@@ -1350,10 +1364,10 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal", "car", "window"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
+  original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6, car: 6, window: 6,
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
@@ -1559,7 +1573,7 @@ function mixNote(note, { partner, weight, shift, range, stretch }) {
 }
 
 /** Where the rain lands: metres away over the ground and height. */
-const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4] };
+const FALLS = { distant: [80, 0], drops: [3, 0], plinks: [10, 0], heavy: [4, 0], leaves: [4, 5], tent: [0.7, 2.2], roof: [1, 2.5], metal: [1.2, 2.4], car: [4, 1.3], window: [1.5, 1.6] };
 const BEACH = 30, SEA = 120; // the waves break along a line this far ahead, the rest of the sea is heard from farther out
 /** Where the brook runs past in the middle of it: x and y in metres of its places, from one side to the other. */
 const PAST = [[-8, -3], [-3, 1], [2, 3], [8, 5]];
@@ -2781,6 +2795,9 @@ class Engine {
     // the faint ones further off are cut short: they come by the hundred, and their tails are lost among one another
     rain.faint = Object.fromEntries(Object.entries(HIT).filter(([, { faint }]) => faint).map(([name, on]) => [name, DROPS.slice(0, 2).map((d) => [0.75, 1.5].map((tone) => new Bank(struck(this.rate, { ...on, snap: on.snap / 2 }, d, tone, HALF), 30, on.renew)))]));
     rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
+    rain.thuds = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.panel, DROPS[3], tone), 24, HIT.panel.renew));
+    rain.sill = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.sill, DRIP, tone), 24, HIT.sill.renew));
+    rain.blow = new Gusts(); // on the window
     rain.plunks = DROPS.map((d, c) => c > 1 && new Bank(plunk(this.rate, d.size), 40));
     // the noise of the countless drops further off, scaled so that its share of the power holds for any pitches
     rain.beds = Object.fromEntries(Object.entries(HIT).filter(([, { bed }]) => bed).map(([name, { bed: [from, to, share] }]) => {
@@ -4514,11 +4531,13 @@ class Engine {
     /** Where the drops of `layer` land for headphones: ahead or `around`, and on what one sits under, overhead. */
     const where = (layer) => {
       const [far, z] = FALLS[layer], el = Math.atan2(z - HEAD, far);
-      return { el, around: 1 - this.stance[0], high: ["leaves", "tent", "roof", "metal"].includes(layer) ? Math.PI / 3 : el };
+      // a car and a window are things off to one side, not all around
+      const around = layer === "car" || layer === "window" ? 0 : 1 - this.stance[0];
+      return { el, around, high: ["leaves", "tent", "roof", "metal"].includes(layer) ? Math.PI / 3 : el };
     };
     /** Drops of one size from a bank for dull and one for bright settings. */
     const both = ([dull, clear], rate, loudness, layer) => {
-      const from = { pan: 0, width: 0.95, ...where(layer) };
+      const from = { pan: 0, width: layer === "car" ? 0.55 : layer === "window" ? 0.4 : 0.95, ...where(layer) };
       this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), from, 0.5, 0.05);
       this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), from, 0.5, 0.05);
     };
@@ -4527,10 +4546,14 @@ class Engine {
      * The drops on `area` m² of `on`, which are near enough to be heard one by one. `most` caps how many of each size are
      * made per second; the energy of the rest is shared among those.
      */
-    const fall = (layer, on, area, most, gain) => {
+    const fall = (layer, on, area, most, gain, gust = 1) => {
       for (let c = 0; c < DROPS.length; c++) {
-        if (most[c]) both([kind.hit[on][0][c], kind.hit[on][1][c]], Math.min(most[c], area * flux[c]), gain * Math.sqrt(power[c] / total), layer);
+        if (most[c]) both([kind.hit[on][0][c], kind.hit[on][1][c]], Math.min(most[c], area * flux[c]) * gust, gain * Math.sqrt((gust * power[c]) / total), layer);
       }
+    };
+    /** The countless drops further off on the sheet `layer`, small and faint each: up to `most` a second of the two smallest sizes. */
+    const scattered = (layer, most, gain, gust = 1) => {
+      for (let c = 0; c < 2; c++) both(kind.faint[layer][c], Math.min(most[c], 8 * flux[c]) * gust, gain * Math.sqrt(gust / 2), layer);
     };
     /** Noise of countless drops from both sides, `power` of it, between the pitches as `shaped`. */
     const beside = (layer, shaped, power, uneven, air) => {
@@ -4578,10 +4601,38 @@ class Engine {
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
       const gain = HIT[layer].gain * level * (layer === "leaves" ? loud : onSheets), { faint } = HIT[layer];
-      if (faint) { // the countless drops further off, small and faint each
-        for (let c = 0; c < 2; c++) both(kind.faint[layer][c], Math.min(c ? 200 : 600, 8 * flux[c]), faint * gain * Math.SQRT1_2, layer);
-      } else bed(kind.beds[layer], gain, layer);
-      fall(layer, layer, 0.3, faint ? [6, 5, 3, 1] : [18, 14, 8, 3], faint ? 1.5 * gain : gain); // those close by stand out
+      // on the metal roof fewer and louder ones than would fall, so that the taps stay apart
+      if (faint) scattered(layer, [300, 90], 0.75 * faint * gain);
+      else bed(kind.beds[layer], gain, layer);
+      fall(layer, layer, 0.3, faint ? [6, 4, 1.8, 0.6] : [18, 14, 8, 3], faint ? 1.5 * gain : gain); // those close by stand out
+      if (layer === "metal") {
+        // Now and then a big drop moves the whole panel: mostly from 3.4 mm on, which come with heavier rain (how many of
+        // them and how loud each is are set by ear).
+        const thuds = Math.min(1.4, 0.15 + 0.05 * flux[3] + 0.001 * flux[2]);
+        both(kind.thuds, thuds, 2.4 * gain * Math.sqrt(thuds), layer);
+      }
+    }
+    const { car, window: pane } = this.volume;
+    if (car > AUDIBLE) { // parked a few metres away
+      this.tapInto("car");
+      const gain = HIT.car.gain * car * onSheets;
+      // two thirds of the power from the roof and the bonnet, one third from the windows (set by hand: the flat steel faces
+      // the sky, the windows mostly stand steeply)
+      scattered("car", [80, 35], HIT.car.faint * gain * Math.sqrt(2 / 3));
+      fall("car", "car", 0.5, [10, 9, 5, 2], gain * Math.sqrt(2 / 3));
+      fall("car", "carGlass", 0.3, [8, 6, 3, 1], gain * Math.sqrt(1 / 3));
+    }
+    if (pane > AUDIBLE) {
+      this.tapInto("window");
+      const gain = HIT.window.gain * pane * onSheets;
+      // Rain is blown against the pane in gusts, which swing the more the windier it is. The factor has a mean of 1; its
+      // swing is set by ear.
+      const swing = 0.6 + 0.04 * this.weather.wind, gust = 0.2 + 0.8 * Math.exp(swing * clamp(kind.blow.next(2.5, dt), -2, 2) - swing ** 2 / 2);
+      scattered("window", [200, 70], HIT.window.faint * gain, gust);
+      fall("window", "window", 0.25, [9, 6, 3, 1], 1.4 * gain, gust);
+      // big drops from the frame and the gutter onto the sill, as long as water is up there (how many is set by hand)
+      const drips = Math.min(1.6, 0.25 + 0.05 * kind.held);
+      both(kind.sill, drips, 0.6 * gain * Math.sqrt(drips), "window");
     }
     if (leaves > AUDIBLE) {
       this.tapInto("leaves");

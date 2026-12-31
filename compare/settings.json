@@ -13,6 +13,8 @@
   "tent": {"fixed": {"tent": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}},
   "roof": {"fixed": {"roof": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}},
   "metal": {"fixed": {"metal": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}},
+  "car": {"fixed": {"car": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}},
+  "window": {"fixed": {"window": 0.7}, "free": {"strength": [0, 0.8], "swing": [0, 2], "pace": [0.35, 2.8], "brightness": [-1, 1]}},
   "thunder": {"fixed": {"thunder": 1, "lightning": 1}, "free": {"distance": [0.35, 20], "power": [0.05, 1], "brightness": [-1, 1]}},
   "blackbirds": {"fixed": {"blackbirds": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
   "cuckoo": {"fixed": {"cuckoo": 0.7, "pace": 1}, "free": {"brightness": [-1, 1]}},
