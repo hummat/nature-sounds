@@ -345,11 +345,11 @@ const EDDIES = [[0.15, 0.28], [1, 0.57], [7, 0.77]]; // memory in heights over s
 /** Mean wind in m/s by the level of the tide (0 to 1): from a gentle breeze to a near gale. */
 const meanWind = (level) => 4 + 10 * level;
 /**
- * Where the wind is heard: height of the eddies in m, turbulence intensity (spread of the speed over its mean). At one point
- * it would be about 1 / ln(height / roughness), 0.2 over grass and 0.3 in the trees. But a gust reaches a whole meadow or
- * wood bit by bit, and in recordings the wind swells and ebbs far less than that.
+ * Where the wind is heard: height of the eddies in m, turbulence intensity (spread of the speed over its mean, about
+ * 1 / ln(height / roughness)). A gust reaches a whole wood bit by bit, so recordings swell and ebb far less than one point
+ * does, but listeners prefer the livelier wind. `BOUGHS` is for what sways in it.
  */
-const GRASS = [1.6, 0.12], CREST = [5, 0.15], CROWNS = [10, 0.18];
+const GRASS = [1.6, 0.2], CREST = [5, 0.15], CROWNS = [10, 0.3], BOUGHS = [10, 0.18];
 
 /** Band fluctuations with the measured strength per speed, in dB. */
 class Flutter {
@@ -451,7 +451,7 @@ const plate = (a, b, thickness, young, density) => {
  * heard drop by drop, not as noise. `renew` as in `Bank`.
  */
 const HIT = {
-  ground: { knock: 0.975, fade: 4 },
+  ground: { knock: 0.65, fade: 9 },
   water: { knock: 0.3, fade: 6 },
   stone: { knock: 3, fade: 30 }, // hard and wet: a sharp splash
   tent: { gain: 0.222, knock: 0.8, fade: 8, board: membrane(1.2, 0.9, 120, 0.2), heard: [180, 1800], loss: 0.25, body: 0.8, bed: [280, 3000, 0.3] },
@@ -1229,10 +1229,10 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "deer", "seals"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
-  original: -6, open: -3, mountain: -7, forest: 0.4, swell: -4.5, breakers: -7, distant: 0, drops: 2, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
+  original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6,
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
@@ -4021,7 +4021,7 @@ class Engine {
   creaks(kind, direction, dt) {
     kind.hush -= this.dt;
     for (const tree of kind.creaks) {
-      const force = (this.speed(kind, tree, direction, dt, CROWNS, 10) / 8) ** 2;
+      const force = (this.speed(kind, tree, direction, dt, BOUGHS, 10) / 8) ** 2;
       for (const s of tree.sway) {
         s.w += (s.turn * s.turn * (force - s.x) - 2 * s.damping * s.turn * s.w) * this.dt;
         s.x += s.w * this.dt;
@@ -4061,7 +4061,8 @@ class Engine {
 
   /**
    * Many trees. Needles, twigs and branches shed vortices at 0.2 v / d; with diameters from 1 mm to 2 cm no single tone stands
-   * out, and their power grows with about v ** 4 in all, as measured on trees (Fégeant; Bolin 2009).
+   * out, and their power grows with v ** 6, as that of dipoles does. Whole trees were measured nearer to v ** 4 (Fégeant;
+   * Bolin 2009), but listeners prefer the gusts this way.
    */
   forestWind(kind, gain, direction, dt) {
     const { knotF4, knotRock } = this;
@@ -4071,7 +4072,7 @@ class Engine {
       // needles, and twigs whose power falls with 1 / f
       const from = this.seen(s);
       this.paint((x, n) => 0.2 * band(knotF4[n], low, high) + band(knotF4[n], thick, thin) * knotRock[n],
-        gain * (v / 7) ** 3.5 * s.near * (from.gain / s.gain) ** 2, from);
+        gain * (v / 7) ** 5 * s.near * (from.gain / s.gain) ** 2, from);
     }
   }
 
@@ -4220,10 +4221,10 @@ class Engine {
     if (kind.wait <= 0) {
       const size = clamp(0.9 + 0.12 * group, 0.65, 1.1);
       const start = uniform(-0.8, 0.8);
-      // on real beaches waves come far less regularly than one remembers
-      kind.wait = clamp(Math.exp(0.45 * gauss() + 0.1 * kind.beat - 0.1), 0.4, 2.6);
-      // the heights of sea waves follow Rayleigh's distribution (Longuet-Higgins 1952), up to what the shallow water lets through
-      const height = (0.5 + 0.5 * tide) * clamp(0.8 * Math.sqrt(-Math.log(1 - Math.random())), 0.3, 1.2) * size;
+      // A steady beat with small deviations. On real beaches waves come far less regularly and vary more in height, but then
+      // they run into each other and the calm between them is lost, which listeners like less.
+      kind.wait = clamp(1 + 0.08 * kind.beat + 0.07 * gauss(), 0.75, 1.3);
+      const height = (0.5 + 0.5 * tide) * uniform(0.7, 1) * size;
       // The crest closes over its tube of air piece by piece: when (s after it tips over), the pitch at which each plume of air
       // rings (lower from a bigger wave) and how strongly.
       const thuds = [[0.15, 1], [uniform(0.35, 0.9), uniform(0.4, 0.9)], [uniform(1, 1.8), uniform(0.25, 0.7)]]
@@ -4232,7 +4233,7 @@ class Engine {
       kind.breakers.push({
         bearing: kind.bearing,
         soft: Math.random() * (swell + breakers) < swell,
-        age: 0, up: uniform(1, 3), crash: logUniform([0.2, 1.2]), down: logUniform([0.4, 2.2]), foam: logUniform([0.7, 3.5]),
+        age: 0, up: uniform(1.4, 2), crash: logUniform([0.25, 0.7]), down: logUniform([0.45, 0.9]), foam: logUniform([0.9, 1.9]),
         height, thuds, pan: start, travel: uniform(-0.12, 0.12), run: uniform(2, 3.2) * Math.sqrt(height), // s for the broken water to cross the surf zone
         drain: logUniform([2.2, 3.5]), // s: the foam sinks into the sand and between the stones long after it stops bursting
         tilt: uniform(-3, 1), wash: uniform(-10, -5), flutter: new Flutter(kind.quick, this.dt),
@@ -4389,9 +4390,9 @@ class Engine {
     };
     /** Drops of one size from a bank for dull and one for bright settings. */
     const both = ([dull, clear], rate, loudness, layer) => {
-      const from = { pan: 0, width: 0.95, ...where(layer) }, variety = layer === "drops" ? 0.9 : 0.5; // close by on soft ground, no two are alike
-      this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), from, variety, 0.05);
-      this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), from, variety, 0.05);
+      const from = { pan: 0, width: 0.95, ...where(layer) };
+      this.scatter(dull, rate * (1 - bright), loudness * Math.sqrt(1 - bright), from, 0.5, 0.05);
+      this.scatter(clear, rate * bright, loudness * Math.sqrt(bright), from, 0.5, 0.05);
     };
     const lean = 0.08 * kind.lean[0].next() + 0.1 * kind.lean[1].next(); // rain gets a little duller and brighter all the time
     /**

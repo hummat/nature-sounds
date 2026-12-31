@@ -20,7 +20,6 @@ const PRESETS = {
   "Mountain pass": { mountain: 0.9, open: 0.35, raven: 0.3, strength: 0.38, swing: 1.6 },
   "Alpine meadow": { original: 0.45, mountain: 0.25, cowbells: 0.35, bees: 0.25, raven: 0.2, strength: 0.15 },
   "Whale song": { swell: 0.4, whales: 0.55, strength: 0.15, spacing: 10, brightness: -0.4 },
-  "Autumn rut": { forest: 0.3, mountain: 0.15, deer: 0.55, owl: 0.3, strength: 0.12 },
   "Seal bank": { swell: 0.35, seals: 0.5, strength: 0.18, spacing: 8, brightness: -0.35 },
   "Wolf country": { mountain: 0.55, forest: 0.45, wolves: 0.45, owl: 0.4, strength: 0.22 },
 };

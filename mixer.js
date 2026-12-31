@@ -77,7 +77,7 @@ function weather(last) {
     wet: Math.max(rain, last ? 0.8 * last.rain : chance(0.3) ? near(0.3, 0.8) : 0), // it stays wet for a while after rain
     crickets: visits(0.85), frogs: visits(0.8), wolves: visits(0.35), toads: visits(0.45), cowbells: visits(0.45), bees: visits(0.45),
     whales: 0, // nobody hears them above the water
-    deer: visits(0.7), seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
+    seals: visits(inSeason([[9, 2]], season) ? 0.8 : 0.35), // grey seals gather ashore to pup and moult in autumn and winter
     brook: visits(0.45), campfire: visits(0.3), creak: visits(0.5), // not every wood has two trees that rub
     hoot: near(-9, 0), swing: near(1.1, 1.8), tone: near(-0.15, 0.1), width: near(0.85, 1),
   };
@@ -95,16 +95,16 @@ const HOMES = {
   greattit: ["forest", 7, 4], chaffinch: ["forest", 7, 5], thrush: ["forest", 6, 5], chiffchaff: ["forest", 7, 4], oriole: ["pond", 7, 6],
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
-  deer: ["forest", 19], seals: ["coast", 8],
+  seals: ["coast", 8],
 };
 /**
  * The months in which the other animals call, first and last one, and the one of them to go to where an animal is sure to
- * call. Water frogs call from April to early July (Schneider 1996), red deer roar while they rut (Frey et al. 2012), the
- * other seasons are set by hand.
+ * call. Water frogs call from April to early July (Schneider 1996), the other seasons
+ * are set by hand.
  */
 const SEASONS = {
   crickets: { months: [[5, 9]], month: 6 }, frogs: { months: [[4, 7]], month: 5 }, toads: { months: [[3, 8]], month: 5 },
-  bees: { months: [[3, 10]], month: 6 }, cowbells: { months: [[6, 9]], month: 7 }, deer: { months: [[9, 10]], month: 10 },
+  bees: { months: [[3, 10]], month: 6 }, cowbells: { months: [[6, 9]], month: 7 },
 };
 
 const SUNRISE = 6, SUNSET = 20;
@@ -227,8 +227,6 @@ function scene(w) {
     cowbells: 0.35 * w.cowbells * due.cowbells * Math.max(day, 0.7 * dusk) * above(warm, 0.2, 0.4) * calm * dry(0.5) * mountain,
     bees: 0.25 * w.bees * due.bees * day * above(warm, 0.4, 0.65) * calm * dry(0.12) * (pond + 0.6 * mountain + 0.4 * forest),
     whales: 0.5 * w.whales * coast,
-    // stags roar from dusk to early morning, and much less by day
-    deer: 0.45 * w.deer * due.deer * (1 - 0.85 * above(hour, 7.5, 9.5) * (1 - above(hour, 16.5, 18.5))) * calm * dry(0.6) * (forest + 0.8 * mountain),
     seals: 0.4 * w.seals * (0.75 + 0.25 * inSeason([[9, 2]], w.season)) * (1 - above(wind, 0.5, 0.9)) * (1 - 0.9 * storming * close) * dry(0.8) * coast,
   };
   // the wind only takes the lead when it is strong or nothing else is there
