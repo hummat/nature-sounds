@@ -14,7 +14,7 @@ const ANIMALS = { blackbirds: "blackbirds", cuckoo: "cuckoos", pigeon: "pigeons"
   greattit: "greattit", chaffinch: "chaffinch", thrush: "thrush", chiffchaff: "chiffchaff", oriole: "oriole", swift: "swift", crane: "crane", curlew: "curlew", nightjar: "nightjar", nightingale: "nightingale", robin: "robin", wren: "wren", skylark: "skylark",
   bellied: "bellied", stork: "stork",
   dove: "dove", blackcap: "blackcap", sparrows: "sparrows",
-  bittern: "bittern", eagleowl: "eagleowl", hoopoe: "hoopoe", geese: "geese" };
+  bittern: "bittern", eagleowl: "eagleowl", hoopoe: "hoopoe" };
 const FIRST = { raven: (v, i) => !i, gulls: (v, i) => !i, wolves: (v, i) => !i, whales: (v, i) => !i, deer: (v, i) => !i, pigeon: (v) => v.note.wait < 2.8 };
 const { values: args } = parseArgs({ options: { engine: { type: "string", default: join(import.meta.dirname, "..") } } });
 const read = (name) => readFileSync(join(args.engine, name), "utf8");

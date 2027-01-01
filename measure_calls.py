@@ -390,71 +390,6 @@ def phrased(folder: pathlib.Path, source: Source, spans: list[tuple[float, float
     return [c | {"at": round(float(c["at"] - begin), 3), "loud": round(c["loud"] - top)} for c in found]
 
 
-# Flight calls of greylag geese, syllable by syllable, one row for those that one goose gives in one breath. From the
-# clean, near calls of four recordings.
-GOOSE: list[tuple[Source, list[tuple[float, float]]]] = [
-    ((213622, "mp3"), [(4.85, 5.10), (5.18, 5.35)]),
-    ((213622, "mp3"), [(5.63, 5.86), (6.05, 6.21), (6.29, 6.67)]),
-    ((213622, "mp3"), [(6.93, 7.12), (7.27, 7.63), (7.81, 8.02)]),
-    ((213622, "mp3"), [(8.21, 8.62), (8.84, 9.18), (9.21, 9.46)]),
-    ((207356, "mp3"), [(14.07, 14.18), (14.23, 14.35)]),
-    ((207356, "mp3"), [(14.38, 14.67), (14.84, 15.10)]),
-    ((207356, "mp3"), [(15.61, 15.71), (15.77, 15.88), (15.91, 16.20)]),
-    ((207356, "mp3"), [(16.66, 16.81)]),
-    ((1673243, "mp3"), [(0.27, 0.51), (0.57, 0.81)]),
-    ((1673243, "mp3"), [(3.52, 3.79)]),
-    ((1839424, "mp3"), [(3.87, 4.10), (4.40, 4.65)]),
-    ((1839424, "mp3"), [(10.71, 11.00)]),
-]
-
-
-def honk(folder: pathlib.Path, source: Source, spans: list[tuple[float, float]]) -> list[dict]:
-    """The syllables of a goose call with their courses: pitch and loudness every 10 ms, and every 20 ms how strong each of
-    22 overtones is and how rough the voice is. The fundamental is weak, so the pitch comes from overtones 3 to 22."""
-    early = max(0.0, spans[0][0] - 2)
-    size, pad = 512, 4096
-    sound = audio(folder, source, (early, spans[-1][1] + 2))
-    frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::HOP]
-    power = np.abs(np.fft.rfft(frames * np.hanning(size), pad)) ** 2 / size**2
-    power = np.maximum(power - np.percentile(power, 20, axis=0), 1e-14)
-    width = RATE / pad
-    grid = np.geomspace(190, 340, 160)
-    at = lambda f: power[:, np.round(f / width).astype(int)]
-    score = np.sum([np.log(at(grid * k) + 1e-10) / k**0.3 for k in range(3, 23)], axis=0)
-    jump = 12 * np.abs(np.subtract.outer(np.arange(160), np.arange(160)) / 160)
-    best, back = score[0], []
-    for row in score[1:]:
-        options = best[:, None] - 4 * jump
-        back.append(options.argmax(0))
-        best = options.max(0) + row
-    path = [int(best.argmax())]
-    for step in reversed(back):
-        path.append(int(step[path[-1]]))
-    pitch = median_filter(grid[np.array(path[::-1])], 3)
-    hz = np.arange(power.shape[1]) * width
-    amp = np.stack([np.where(np.abs(hz - k * pitch[:, None]) <= 0.3 * pitch[:, None], power, 0).sum(1) for k in range(1, 23)], 1)
-    rows = np.arange(len(pitch))
-    peak, between = (np.mean([power[rows, np.round(pitch * (k + d) / width).astype(int)] for k in range(3, 13)], axis=0) for d in (0, 0.5))
-    rough = np.clip(between / (peak + 1e-14), 0, 1)
-    loud = 10 * np.log10(np.convolve(amp.sum(1), np.ones(3) / 3, "same") + 1e-13)
-    found = []
-    for start, end in spans:
-        first, last = (round((t - early) * RATE / HOP) for t in (start, end))
-        on = first + np.flatnonzero(loud[first:last] > loud[first:last].max() - 20)
-        a, b = int(on[0]), int(on[-1]) + 1
-        chunks = [slice(i, min(b, i + 4)) for i in range(a, b, 4)]
-        parts = np.stack([amp[c].mean(0) for c in chunks])
-        found.append({
-            "at": a * HOP / RATE, "seconds": round((b - a) * HOP / RATE, 3), "loud": float(loud[a:b].max()),
-            "pitch": [round(float(v)) for v in pitch[a:b:2]],
-            "level": [round(float(v)) for v in np.maximum(-30, loud[a:b:2] - loud[a:b].max())],
-            "frames": [[round(float(v)) for v in row] for row in 10 * np.log10(parts / parts.max() + 10**-4.5)],
-            "rough": [round(float(rough[c].mean()), 2) for c in chunks],
-        })
-    begin, top = found[0]["at"], max(c["loud"] for c in found)
-    return [c | {"at": round(c["at"] - begin, 3), "loud": round(c["loud"] - top)} for c in found]
-
-
 # Tremolos of loons, each an unbroken tone that quivers: recording and its start and end in seconds. CC BY.
 TREMOLOS: list[tuple[Source, float, float]] = [
     ((282370, "m4a"), 0.90, 1.57),
@@ -869,16 +804,11 @@ if __name__ == "__main__":
     only = sys.argv[2:]
     goal = pathlib.Path(__file__).with_name("model.json")
     model = json.loads(goal.read_text())
-    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("sparrows", "goose", "tremolo", "whale", "seal")}
+    table = {kind: found for kind, found in model.get("calls", {}).items() if kind in SOURCES or kind in BIRDS or kind in PICKED or kind in ("sparrows", "tremolo", "whale", "seal")}
     if not only or "tremolo" in only:
         table["tremolo"] = [tremolo(folder, *row) for row in TREMOLOS]
         for row, c in zip(TREMOLOS, table["tremolo"]):
             print(f"tremolo {row[0]} {row[1]:6.2f} s {c['seconds']:.2f} s  {c['rate']} /s  {c['depth']} st  {c['dip']} dB  {c['pitch']}  {c['level']}  over {c['overtones']}")
-    if not only or "goose" in only:
-        table["goose"] = [honk(folder, *row) for row in GOOSE]
-        for (source, _), found in zip(GOOSE, table["goose"]):
-            for c in found:
-                print(f"goose {source[0]} +{c['at']:.2f} {c['seconds']:.2f} s  {c['pitch']}  {c['level']}  rough {c['rough']}  {c['loud']} dB")
     if not only or "seal" in only:
         table["seal"] = [heard(folder, *row, 6) for row in MOANS]
         for row, c in zip(MOANS, table["seal"]):
