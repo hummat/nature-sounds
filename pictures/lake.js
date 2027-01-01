@@ -22,12 +22,12 @@ float billow(vec2 p) {
   float sum = .5 * swirl(p).r; p = turn * p; sum += .27 * swirl(p).g; p = turn * p; sum += .15 * swirl(p).b;
   return sum + .08 * swirl(turn * p).a;
 }
-/** Folded rock: 0 on the back of a spur, more in the gullies. */
-float crag(vec2 p) {
+/** Folded rock: 0 on the back of a spur, more in the gullies; fine is how much small detail it has. */
+float crag(vec2 p, float fine) {
   const mat2 turn = mat2(1.7, .9, -.9, 1.7);
   p = mat2(.85, .53, -.53, .85) * p; // or folds would stand upright along the grid
   float sum = abs(swirl(p).r - .5); p = turn * p; sum += .5 * abs(swirl(p).g - .5);
-  return sum + .28 * abs(swirl(turn * p).b - .5);
+  return fine > 0. ? sum + fine * abs(swirl(turn * p).b - .5) : sum;
 }
 
 vec3 sky(float y) {
@@ -115,7 +115,8 @@ vec3 land(vec2 p, float blur) {
     vec3 hue = tint[i].rgb;
     // spurs run down from the crest; what faces the sun or the moon is lit, clouds soften it
     vec2 spur = vec2(q.x * 10. + k * 11. + 1.5 * swirl(vec2(q.x * 3.1 + k * 7., down * 3.1)).b - down * sin(k * 2. + q.x * 3.), down * 4.6 + k * 5.);
-    float relief = crag(spur + vec2(.16 * side, -.12)) - crag(spur);
+    float fine = .28 - .28 * smoothstep(.08, .22, down); // the mist hides it farther down
+    float relief = crag(spur + vec2(.16 * side, -.12), fine) - crag(spur, fine);
     float lean = 4. * (rise.r - texture(heights, vec2(p.x + .02 * side, (k + .5) / ${SOUNDS}.)).r);
     float lit = mix(smoothstep(-.34, .46, 1.5 * relief + lean), .45, .55 * cloud);
     vec3 body = mix(mix(hue * vec3(.50, .54, .62), mix(hue * 1.15, shine, .26), lit), hue * mix(vec3(.13, .16, .21), vec3(.72), lit), night);
@@ -196,7 +197,7 @@ vec3 water(float x, float depth, float above) {
   float storm = smoothstep(4., 13., blow), heap = .44;
   if (storm > 0.) {
     float crest = 1. - abs(2. * swirl(at * vec2(1.1, 3.8) + vec2(.5 * a, .8 * b) - vec2(2. * drift, -time * .22)).a - 1.);
-    heap = .62 * crest * crest + .38 * swirl(at * vec2(3.4, 9.) - vec2(3. * drift, time * .3)).g;
+    heap = .62 * crest * crest + .38 * large.g;
   }
   float chop = storm * (heap - .44);
   vec3 drop = shower.x > 0. ? rings(at.x * v, v, fine) : vec3(0);
@@ -205,11 +206,11 @@ vec3 water(float x, float depth, float above) {
   // each slope mirrors another part of the sky, and those too small to see blur it; tilted towards the viewer they show more of the higher, darker sky
   float mirror = depth * tall / above, spread = .55 * rough;
   mirror += .9 * slope + .45 * spread;
-  float level = log2(max(1., .35 * spread * above));
+  float level = log2(max(1., .5 * spread * above));
   vec3 c = vec3(0);
-  for (float k = -2.; k <= 2.; k++) {
-    float up = clamp(abs(mirror + .7 * k * spread), .002, .98);
-    c += textureLod(sight, vec2(x + rough * b * .10 * v, 1. - (1. - up) * above / full), level).rgb * (k == 0. ? .30 : abs(k) == 1. ? .235 : .115);
+  for (float k = -1.; k <= 1.; k++) {
+    float up = clamp(abs(mirror + 1.05 * k * spread), .002, .98);
+    c += textureLod(sight, vec2(x + rough * b * .10 * v, 1. - (1. - up) * above / full), level).rgb * (k == 0. ? .38 : .31);
   }
   c *= mix(.92, .78, night);
   vec3 deep = mix(ground, mix(vec3(.50, .63, .64), vec3(.045, .095, .115), night), near);
@@ -229,7 +230,7 @@ vec3 water(float x, float depth, float above) {
   float back = pow(depth, .82), row = newest - max(0., back * ${PAST - 6}. - (4. + 9. * ripple) * (a + .5 * b)); // ripples fray the edges
   vec2 then = vec2((clamp(x + slope * .10, 0., 1.) * ${POINTS - 1}. + .5) / ${POINTS}., fract((row + .5) / ${PAST}.));
   vec4 sound = texture(past, then);
-  sound.a = clamp(1.1 * (sound.a - texture(usual, then).r), 0., 1.); // what lasts is faint, what comes and goes shines
+  sound.a = clamp(1.5 * (sound.a - texture(usual, then).r), 0., 1.); // what lasts is faint, what comes and goes shines
   float glint = smoothstep(.30, .85, .5 + ripple * (.35 * a + .45 * b) + .8 * chop + .55 * (sound.a - .35));
   float loud = smoothstep(.12, .95, sound.a) * alive * smoothstep(0., .03, depth) * smoothstep(1., .72, depth) * (1. - .75 * smoothstep(.045, .08, slopes));
   vec3 tint = sound.rgb / max(.001, max(sound.r, max(sound.g, sound.b)));
@@ -240,7 +241,7 @@ vec3 water(float x, float depth, float above) {
   // of the water it covers is set by eye: torn patches on the crests only, and none below 4 m/s
   float foam = min(.12, 3.84e-6 * pow(blow, 3.41)), white = heap - .83 + 1.4 * foam;
   if (storm > 0. && white > -.25) {
-    float torn = .6 * swirl(at * vec2(9., 20.) - vec2(3. * drift, 5)).b + .4 * small.b;
+    float torn = .6 * small.a + .4 * large.b;
     c = mix(c, mix(vec3(.90, .94, .92), vec3(.36, .45, .48), night), .8 * smoothstep(0., .24, white + .55 * (torn - .55)) * smoothstep(4., 8., blow));
   }
   c += mix(vec3(.31, .31, .28), vec3(.27, .33, .35), night) * drop.y;
@@ -345,7 +346,7 @@ PICTURES.lake = class {
     });
   }
   /** What the lake doesn't show of the height at the pitch p: a part of the usual height, and everything right after the start, so that it begins softly. */
-  hidden(p, alive) { return 255 * Math.min(1, 1 - alive * (1 - 0.25 * this.lasting[p])); }
+  hidden(p, alive) { return 255 * Math.min(1, 1 - alive * (1 - 0.5 * this.lasting[p])); }
   /** Keep that for every new row of `past`. */
   remember() {
     const { view, lasting } = this, { gl, alive } = view;
@@ -390,10 +391,11 @@ PICTURES.lake = class {
       });
     }
   }
-  /** The names stand on the highest point of their ridge; while a sound is silent and has none, faintly where its foot would be. */
+  /** The names stand on the highest point of their ridge; while a sound is silent and has none, they wait faintly where they were. */
   spot(layer) {
-    const { view, crests } = this, top = view.peak(layer) / (POINTS - 1), n = layer.start + 4 * Math.round(top * (FINE - 1)), faint = crests[n + 2] < 0.06;
-    return { x: top * view.canvas.clientWidth, y: view.bottom * view.shore * (1 - (faint ? layer.foot : crests[n + 1])) - 16, faint };
+    const { view, crests } = this, top = view.peak(layer) / (POINTS - 1), n = layer.start + 4 * Math.round(top * (FINE - 1)), faint = crests[n + 2] < 0.12;
+    if (!faint) layer.crown = crests[n + 1];
+    return { x: top * view.canvas.clientWidth, y: view.bottom * view.shore * (1 - (layer.crown ?? layer.foot)) - 16, faint };
   }
 };
 }

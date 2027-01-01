@@ -411,12 +411,13 @@ class View {
     for (const layer of [...standing].reverse()) {
       const spot = this.picture.spot(layer);
       if (!spot) { hide(layer); continue; }
-      const wide = layer.label.length * 7.5 + 28, x = Math.min(width - wide / 2 - 8, Math.max(wide / 2 + 8, spot.x));
-      let { y } = spot;
+      const wide = layer.label.length * 7.5 + 28, before = layer.named;
+      let { y } = spot, x = Math.min(width - wide / 2 - 8, Math.max(wide / 2 + 8, spot.x));
+      if (before && Math.abs(before.x - x) < 40 && Math.abs(before.y - y) < 32) ({ x, y } = before); // small changes don't move it
       const under = y < this.title.bottom + 8 && x - wide / 2 < this.title.right; // the title is in the way: the name moves below it
       if (under) y = this.title.bottom + 20;
       for (let turn = 0; turn < placed.length; turn++) for (const other of placed) if (Math.abs(other.x - x) < (other.wide + wide) / 2 && Math.abs(other.y - y) < 19) y = other.y + (under ? 19.5 : -19.5);
-      const here = { x, y }, before = layer.named, name = { x, y, wide, from: before ?? here, to: here };
+      const here = { x, y }, name = { x, y, wide, from: before ?? here, to: here };
       const room = layer.presence > 0.5 && y > 12 && !(y < this.title.bottom + 8 && x - wide / 2 < this.title.right);
       const free = room && (this.calm.matches || !placed.some((other) => other.shown && meet(name, other)));
       placed.push(name);
