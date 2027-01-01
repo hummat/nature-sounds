@@ -11,7 +11,8 @@
 - A version that scores worse than the old one doesn't go into a listening round without a reason. In the second round, all four such comparisons went the way of the score.
 - Every sound is only its own thing: no wind in the campfire, no rain bed under single drops. Mixing is up to the presets and the listener.
 - Before somebody compares a made sound with a real one, match both in pitch, tempo, density and loudness, and check what the recording really shows. Rain on a metal sill doesn't stand in for rain on glass.
-- Check the balance after changing a sound: wind easily covers the quieter ones. `BALANCE` in `engine.js` makes equal levels about equally loud.
+- Check the balance after changing a sound: wind easily covers the quieter ones. Being covered now and then is fine, never being heard is not. `BALANCE` in `engine.js` makes equal levels about equally loud.
+- A preset needs at least five sounds, or people could just move two sliders themselves. `presets.js` is sorted: each one differs as much as possible from all before it, starting with "Evening lake". A new one goes where it fits that order.
 - `engine.weather` holds the wind and rain at the lake for the picture. A change to wind or rain has to keep it going: calm means a mirror.
 - `storm()` in `engine.js` keeps a strike that would overlap another one (`kind.ready`). Don't draw a new one instead: long ground strikes overlap more often, so redrawing leaves mostly lightning inside clouds.
 - An audio model can name a clip, but it needs a fair test: one unlabelled clip per question, with a real recording among them. Its answers vary, so ask about several clips. The final word belongs to a person listening.
