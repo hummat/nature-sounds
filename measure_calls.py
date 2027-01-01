@@ -719,7 +719,9 @@ def motifs(found: list[dict]) -> list[dict]:
 
 def sweeps(sound: np.ndarray, start: int, end: int, low: int, high: int, size: int, shortest: float) -> list[dict]:
     """The notes between the samples `start` and `end` as the strongest peak of the spectrum every 1.5 ms, joined while
-    it moves on from where it was: pitch and loudness as they are, down to 28 dB under the loudest."""
+    it moves on from where it was: pitch and loudness as they are, down to 28 dB under the loudest. A blackcap sings with
+    both halves of its voice box: `two` holds the second, unrelated tone that sounds along with a note (see second_voice).
+    """
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(sound, size // 2), size)[::BIRD_HOP]
     power = np.abs(np.fft.rfft(frames * np.hanning(size).astype(np.float32), 8 * size)) ** 2 / size**2
     power = np.maximum(power - 2 * np.percentile(power, 20, axis=0), 1e-14)[start // BIRD_HOP : end // BIRD_HOP]
@@ -735,18 +737,68 @@ def sweeps(sound: np.ndarray, start: int, end: int, low: int, high: int, size: i
         if not len(run) or (run[-1] - run[0]) * step < shortest or loud[run].max() < peak - 25:
             continue
         a, b = run[0], run[-1] + 1
-        x, rows = np.linspace(a, b - 1, max(5, round((b - a) * step * 200))), np.arange(a, b)
-        # the peak jitters by a bin or two where the note is weak
-        pitch = np.convolve(np.pad(np.interp(x, rows, median_filter(hz[a:b], 5)), 1, "edge"), [0.25, 0.5, 0.25], "valid")
+        x, rows = np.linspace(a, b - 1, max(5, round((b - a) * step * 300))), np.arange(a, b)
+        pitch = np.interp(x, rows, median_filter(hz[a:b], 3))
+        # where the note is faint the peak jitters by a bin or two; where it is loud, its trembling is the bird's
+        faint = np.interp(x, rows, loud[a:b]) < loud[a:b].max() - 8
+        pitch = np.where(faint, np.convolve(np.pad(pitch, 2, "edge"), np.ones(5) / 5, "valid"), pitch)
+        # how much of the note lies beside its line (250 to 1000 Hz off, against what lies on it), for the buzz and smear
+        away = np.abs(np.arange(power.shape[1]) * width - hz[a:b, None])
+        off = (power[a:b] * ((away > 250) & (away < 1000))).sum() / ((power[a:b] * (away <= 250)).sum() + 1e-20)
         found.append({
             "at": round(float(a * step), 3),
             "seconds": round(float((b - a) * step), 3),
+            # the roughness of the engine that spreads as much, found by rendering with different amounts
+            "grain": round(float(np.interp(10 * np.log10(off + 1e-6), [-20, -15, -13, -9], [0.08, 0.18, 0.28, 0.45])), 2),
             "pitch": [round(float(v)) for v in pitch],
             "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, rows, loud[a:b]) - loud[a:b].max())],
             "overtones": [0, -26],
             "loud": round(float(min(0, loud[a:b].max() - peak))),
         })
+    second_voice(power, width, low, high, hz, found)
     return found
+
+
+def second_voice(power: np.ndarray, width: float, low: int, high: int, hz: np.ndarray, found: list[dict]) -> None:
+    """Add to each note of `sweeps` the tones that sound along with it: peaks within 24 dB of the strongest one that are
+    at least 500 Hz from it, are no overtone of it and no echo of what was just sung, lasting 18 ms or more and holding a smooth course. Their
+    start and length are parts of the note's length, their loudness is relative to the note's."""
+    step, band = BIRD_HOP / BIRD_RATE, (int(low / width), int(high / width))
+    tracks: list[list[tuple[int, float, float]]] = []  # of (frame, Hz, dB)
+    loudest = power[:, band[0] : band[1]].max(1)
+    for i, row in enumerate(power):
+        inner = row[band[0] : band[1]]
+        main = inner.max()
+        before = slice(max(0, i - round(0.25 / step)), max(0, i - round(0.012 / step)))
+        past, sung = hz[before], loudest[before]
+        for k in np.flatnonzero((inner[1:-1] > inner[:-2]) & (inner[1:-1] >= inner[2:]) & (inner[1:-1] > main / 250)) + 1:
+            f = (band[0] + k) * width
+            if abs(f - hz[i]) < 500 or any(abs(f / hz[i] / n - 1) < 0.06 for n in (2, 3, 1 / 2, 1 / 3)) or np.any((np.abs(past - f) < 250) & (sung > 6 * inner[k])):  # an echo is 8 dB or more under it
+                continue
+            db = float(10 * np.log10(inner[k] + 1e-14))
+            open_ = [t for t in tracks if 0 < i - t[-1][0] <= 3 and abs(t[-1][1] - f) < 500]
+            if open_:
+                min(open_, key=lambda t: abs(t[-1][1] - f)).append((i, f, db))
+            else:
+                tracks.append([(i, f, db)])
+    for track in tracks:
+        at, f, db = np.array(track).T
+        # noise gives short pieces that jump about from frame to frame; a tone holds its course
+        if (at[-1] - at[0]) * step < 0.018 or not found or np.median(np.abs(np.diff(f, 2))) > 70:
+            continue
+        overlap = [min(at[-1] * step, n["at"] + n["seconds"]) - max(at[0] * step, n["at"]) for n in found]
+        note = found[int(np.argmax(overlap))]
+        under = db.max() - 10 * np.log10(power[int(note["at"] / step) : int((note["at"] + note["seconds"]) / step) + 1, band[0] : band[1]].max() + 1e-14)
+        if max(overlap) <= 0 or under < -24:
+            continue
+        x = np.linspace(at[0], at[-1], max(5, round((at[-1] - at[0]) * step * 200)))
+        note.setdefault("two", []).append({
+            "at": round(float((at[0] * step - note["at"]) / note["seconds"]), 2),
+            "length": round(float((at[-1] - at[0]) * step / note["seconds"]), 2),
+            "pitch": [round(float(v)) for v in np.interp(x, at, median_filter(f, 3))],
+            "level": [round(float(v)) for v in np.maximum(-30, np.interp(x, at, db) - db.max())],
+            "loud": round(float(min(0, under))),
+        })
 
 
 def phrase(folder: pathlib.Path, setup: tuple[int, int, int, int, float], number: int | str, ending: str, start: float, end: float, whole: bool = False, every: bool = False,
