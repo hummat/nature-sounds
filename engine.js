@@ -546,7 +546,7 @@ const LONG = 5000;
 
 /**
  * Sheets over a space, struck by rain. `touch`: the first contact, noise from the first pitch to one drawn from the range,
- * `hard` as loud. `body`: between which pitches the sheet rings, and `ring`: in how many seconds it loses 10 dB at 400 Hz,
+ * `hard` as loud, dying in about `snap` seconds. `body`: between which pitches the sheet rings, and `ring`: in how many seconds it loses 10 dB at 400 Hz,
  * sooner above. `air`: the space below that rings along, noise between two pitches that dies in about so many seconds.
  * `splash`: like `touch`, for the splashes after it. `tap`: the pitches of a faint drop further off. `near` and `far`: how
  * loud one drop of each is. How loud the parts are among each other is set by hand.
@@ -554,9 +554,10 @@ const LONG = 5000;
 const SHEETS = {
   // A roof of thin sheet metal over a room. Recording 239939: the drops that stand out are strongest between 300 and
   // 1250 Hz, where they take 40 to 80 ms to lose 10 dB, and much less time above.
-  metal: { touch: [500, [2500, 6000]], hard: 0.9, body: [300, 1400], ring: 0.05, air: [150, 450, 0.028], below: 0.45, splash: [700, [1500, 3500]], tap: [[300, 900], [2500, 9000]], near: 0.22, far: 0.06 },
-  // The roof of a car. Recordings 810478 and 79872: dull drops, strongest between 100 and 400 Hz, 30 to 90 ms long.
-  car: { touch: [200, [900, 3500]], hard: 0.5, body: [110, 600], ring: 0.03, air: [80, 320, 0.03], below: 1.1, splash: [350, [700, 2000]], tap: [[90, 300], [900, 6000]], near: 0.1, far: 0.015 },
+  metal: { touch: [500, [2500, 6000]], snap: [0.002, 0.005], hard: 0.9, body: [300, 1400], ring: 0.05, air: [150, 450, 0.028], below: 0.45, splash: [700, [1500, 3500]], tap: [[300, 900], [2500, 9000]], near: 0.22, far: 0.06 },
+  // The roof of a car. Single drops of recordings 810478 and 79872, each less the 50 ms before it: a tick of a few ms up to
+  // 3 to 8 kHz, then a body strongest between 200 and 700 Hz that takes 50 to 80 ms to lose 10 dB.
+  car: { touch: [500, [3500, 6000]], snap: [0.004, 0.008], hard: 0.85, body: [230, 1300], ring: 0.042, air: [180, 500, 0.03], below: 0.5, splash: [500, [1200, 2800]], tap: [[120, 400], [900, 6000]], near: 0.085, far: 0.015 },
 };
 
 /**
@@ -574,7 +575,7 @@ function sheet(rate, on, tone) {
       for (let i = 0; i < length; i++) out[from + i] += loud * grain[i];
       end = Math.max(end, from + length);
     };
-    add(0, on.hard, noise(on.touch, [0.002, 0.005], 0.0008));
+    add(0, on.hard, noise(on.touch, on.snap, 0.0008));
     const body = new Float32Array(LONG);
     for (let k = 0; k < 48; k++) { // dense enough that none stands out
       const f = tone * logUniform(on.body), decay = (1.15 / on.ring) * (f / 400) * logUniform([0.8, 1.4]);
