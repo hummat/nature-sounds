@@ -8,7 +8,7 @@ const RINGS = 512, SPAN = 29, ROWS = 10.75; // stars from the pole outwards; sec
 const SWEEP = 3.5, TURN = SWEEP / SPAN; // radians the sky turns in that time, a little more than half a turn; radians per second
 const CORE = 0.075; // distance of the highest tone from the pole, as a share of that of the lowest
 const HORIZON = 0.64, FLAT = 2.2; // shoreline from the top of the visible part; how much the lake squeezes what it mirrors
-const SHOWERS = 4, PETALS = 1500, FISH = 18;
+const SHOWERS = 4, PETALS = 460, FISH = 14, PADS = 34;
 
 /**
  * What is known about a star, in two rows of four:
@@ -73,12 +73,17 @@ void main() {
     if (score > best) { best = score; hue = tint[i].rgb; glow = bright * tint[i].a; }
   }
   glow *= smoothstep(-20., -1., p) * smoothstep(50., 47., p);
+  if (real > ${PAST - 1}.) { // the recording itself begins softly
+    float since = 0.;
+    for (float k = 1.; k <= 8.; k++) { float then = (mod(row - 5. * k, ${PAST}.) + .5) / ${PAST}.; since += step(.01, max(texture(past, vec2(.2, then)).a, max(texture(past, vec2(.5, then)).a, texture(past, vec2(.8, then)).a))) / 8.; }
+    glow *= since;
+  }
   color = vec4(hue * glow, glow);
 }`;
 
 /** What the sky and the water share. */
 const SCENE = `${COMMON}${STAR}
-uniform sampler2D trails, land, sight, stones, net;
+uniform sampler2D trails, land, sight, stones, net, leaves;
 uniform vec2 pole;     // in device pixels from the lower left
 uniform vec3 look;     // direction of the present, turn of the sky so far, row of the present in trails
 uniform vec4 frame;    // device pixels per CSS pixel; top of the land, its height, the shoreline: device pixels from the top
@@ -231,59 +236,60 @@ vec3 echoes(vec2 p, bool lake, out vec3 hue) {
   return sum * much;
 }
 
-/** The pond from above; p counts from the middle of the eddy, y upwards, in steps. */
+/** The pond from above; p counts from the middle of the eddy, y upwards, in steps. Three depths: bottom, what floats, and what the surface mirrors. */
 vec3 pond(vec2 p, float down) {
-  float far = length(p), y = down / size.y, drift = gusts.z, sun = 1. - .82 * cloud;
-  // the water is paler and calmer behind the title and the names beside the twig
-  vec2 twig = rotate(p, -look.x);
-  float names = step(2., head.x) * smoothstep(-130., -70., twig.y) * smoothstep(6., -6., twig.y) * smoothstep(0., 50., twig.x), calm_ = quiet(down) * (1. - .8 * names);
+  float far = length(p), y = down / size.y, drift = gusts.z, sun = 1. - .85 * cloud, page = step(2., head.x);
+  // behind the title, the buttons and the names beside the twig, the water mirrors nothing but bright sky
+  vec2 twig = rotate(p, -look.x), line_ = twig * big;
+  float names = smoothstep(-310., -130., line_.y) * smoothstep(80., -12., line_.y) * smoothstep(-130., 30., line_.x);
+  float upper = page * max(smoothstep(1.9, 1.05, max(gl_FragCoord.x / head.x * .8, down / head.y) / frame.x), smoothstep(150., 50., down / frame.x));
+  float plain = mix(.50 * max(names, smoothstep(.50, .0, y)), max(names, upper), page), heart = exp(-far * far / 42000.), busy = 1. - .85 * plain;
   // gusts are patches of ruffled water that run to the right
   float spot = .6 * swirl(p * vec2(.005, .008) - vec2(2. * drift, 0)).r + .4 * swirl(p * vec2(.014, .022) - vec2(5. * drift, 7)).g;
-  float gust = smoothstep(.62 - .42 * gusts.y, .90 - .38 * gusts.y, spot) * (.14 + .86 * gusts.y) * smoothstep(.5, 4., gusts.x) * mix(.35, 1., calm_);
-  vec2 r = rotate(p, -look.y); // turns with the eddy
-  vec4 slow = swirl(r * .017 + vec2(0, time * .06)), quick = swirl(p * vec2(.045, .065) - vec2(9. * drift, time * .3)), fine = gust > .01 ? swirl(p * vec2(.15, .24) - vec2(20. * drift, -time * .8)) : vec4(.5);
-  float phase = dot(p, vec2(.34, .10)) + 13. * swirl(p * vec2(.011, .018) - vec2(3. * drift, 0)).b - 5. * time, comb = sin(phase + 2. * fine.r), cross = sin(1.63 * phase - .25 * p.y + 3. * quick.b); // little waves, one behind the other
-  vec2 ripple = (quick.rg - .5) * (.06 + .020 * min(gusts.x, 8.) + .5 * gust) + (fine.rg - .5) * .25 * gust + vec2(comb, .5 * cross) * (.09 * gust), tilt = .55 * (slow.rg - .5) + ripple;
+  float gust = smoothstep(.62 - .42 * gusts.y, .90 - .38 * gusts.y, spot) * (.10 + .90 * gusts.y) * smoothstep(.5, 4., gusts.x) * busy;
+  vec4 slow = swirl(rotate(p, -look.y) * .011 + vec2(0, time * .03)), quick = swirl(p * vec2(.022, .034) - vec2(4. * drift, time * .14)); // the first turns with the eddy
+  float phase = dot(p, vec2(.30, .09)) + 13. * swirl(p * vec2(.011, .018) - vec2(3. * drift, 0)).b - 4. * time, comb = sin(phase + 2. * quick.r), cross = sin(1.63 * phase - .25 * p.y + 3. * quick.b); // little waves, one behind the other
+  vec2 tilt = .20 * (slow.rg - .5) + (quick.rg - .5) * (.05 + .012 * min(gusts.x, 8.) + .3 * gust) + vec2(comb, .5 * cross) * (.08 * gust);
   vec3 hue = vec3(0), ring = calling > 0 ? echoes(p, false, hue) : vec3(0), drop = gusts.w > .01 ? rings(p, 1. / frame.x / big) : vec3(0);
   tilt += 1.5 * ring.xy + .7 * drop.xy;
-  // the bottom falls off towards the middle; each tilt of the surface shifts what is seen of it
-  float depth = (.09 + .91 * exp(-far * far / 58000.)) * smoothstep(1.04, .74, y) + .10 * (swirl(p * .007 + 3.).r - .5);
-  vec2 under = p + tilt * (7. + 30. * depth);
-  vec3 ground_ = texture(stones, under / 820.).rgb, sand = vec3(1., .87, .73) * (.92 + .14 * ground_.g);
-  float bare = smoothstep(.50, .66, .62 * swirl(under * .0085 + 40.).g + .22 * swirl(under * .05).b + .24 * (1. - ground_.g) + .16 * (1. - depth) - .02); // drifts of sand fill the gaps first
-  ground_ = mix(ground_ * vec3(1.08, 1.02, .92), sand, .9 * bare);
-  // sunlight, bundled to a net by the waves, falls through the leaves of trees that the wind moves
-  vec2 to = under / 520. + .018 * slow.ba + .020 * ripple;
-  vec3 one = texture(net, to + time * vec2(.006, .004)).rgb, two = texture(net, rotate(to, 1.1) * 1.37 - time * vec2(.004, .007)).rgb, knot = .55 * (one + two) + 1.6 * one * two;
-  vec2 sway = vec2(14. * sin(time * .5) + 46. * gusts.y, 7. * sin(time * .37));
-  float leaves = .6 * swirl((p + sway) * .0078 + 11.).r + .4 * swirl((p + 1.6 * sway) * .024).g, open = mix(.30, 1., smoothstep(.34, .58, leaves));
-  vec3 lit = mix(vec3(.66, .70, .72), vec3(.60, .74, .84), cloud) + sun * open * (vec3(.26, .22, .13) + vec3(1.10, 1.04, .88) * knot * (.35 + .65 * smoothstep(0., .35, depth)) * (1. - .55 * gust) * mix(.4, 1., calm_));
-  vec3 c = ground_ * lit;
-  // the water takes the red first
-  float way = depth * 1.55;
-  c = c * exp(-way * vec3(1.25, .30, .20)) + vec3(.05, .40, .48) * (1. - exp(-way * .75)) * (.55 + .45 * open * sun);
-  c = mix(c, vec3(.80, .90, .88), .34 * (1. - calm_));
-  // what is heard dyes the light around its petals
+
+  // the bottom: stones in the shallows along the banks, hardly to be seen in the deep middle
+  float edge = min(min(gl_FragCoord.x, size.x - gl_FragCoord.x) / frame.x / big, (1. - y) * 420. + 20.);
+  float bank = smoothstep(150., 0., edge + 170. * (swirl(p * .0075 + 3.).r - .45)), depth = mix(.42 + .58 * exp(-far * far / 70000.), .06, bank);
+  vec2 under = p + tilt * (6. + 34. * depth);
+  vec3 stone = textureLod(stones, under / 700., 2.6 * depth).rgb;
+  float moss = smoothstep(.40, .66, .7 * swirl(under * .010 + 40.).g + .3 * swirl(under * .05).b);
+  stone *= mix(vec3(.80, .74, .58), vec3(.34, .46, .24), .85 * moss);
+  // the sun falls through gaps between the leaves, which the wind moves, and only there the waves bundle it to a net
+  vec2 sway = vec2(8. * sin(time * .22) + 16. * gusts.y, 5. * sin(time * .17));
+  float gaps = smoothstep(.47, .66, .16 * heart + .62 * swirl((p + sway) * .0062 + 11.).r + .38 * swirl((p + 1.6 * sway) * .019).g), lit = gaps * sun * busy;
+  vec3 knot = textureLod(net, under / 760. + .012 * slow.ba + time * vec2(.0022, .0015), 1.8).rgb;
+  vec3 c = stone * (vec3(.46, .56, .50) + lit * (vec3(.95, .82, .46) + vec3(1.7, 1.5, 1.05) * knot));
+  // the water swallows the red first, and is itself turquoise where the sun gets in
+  c = c * exp(-depth * vec3(2.9, .80, .95)) + mix(vec3(.010, .165, .165), vec3(.030, .50, .53), (.28 + .62 * gaps + .34 * heart) * (.45 + .55 * sun)) * (1. - exp(-depth * 1.9));
   float a = mod(atan(p.y, p.x) - look.x + .35, 6.2831853) - .35, ago = max(0., a) / ${TURN.toFixed(5)};
   vec4 dye = textureLod(trails, vec2(far * big / gap / ${RINGS}., (look.z - ago * ${ROWS} + .5) / ${PAST}.), 3.);
-  dye = vec4(deep(dye), dye.a * smoothstep(${SPAN}., ${SPAN * 0.35}, ago) * smoothstep(-22., 26., a * far) * calm_);
-  c = mix(c, c * (dye.rgb * 1.15 + .30), .75 * min(1., 1.3 * dye.a) * (.75 + .5 * slow.b));
-  // the surface: pale sky in it, more where it is ruffled, and the sun on slopes that face it
-  float face = dot(tilt, vec2(-.55, .83)), crests = .6 * comb + .4 * cross;
-  vec3 sky = mix(vec3(.90, .96, .97), vec3(.66, .73, .76), cloud) + SPARK * flash.y * .5;
-  c = mix(c, sky, clamp(.07 + .10 * (1. - open) + .16 * gust + .30 * face + .10 * cloud + .55 * flash.y, 0., .8));
-  c *= 1. + gust * (.10 * crests + .20 * max(0., crests) * max(0., crests) * smoothstep(.35, .8, quick.a));
-  c += (.50 * ring.z + 1.8 * (ring.x * -.55 + ring.y * .83)) * mix(vec3(1), hue / max(ring.z, .01), .45) * .8 + .42 * drop.z + .9 * dot(drop.xy, vec2(-.55, .83));
+  c += deep(dye) * dye.a * smoothstep(${SPAN}., ${SPAN * 0.3}, ago) * smoothstep(-22., 40., a * far) * .16; // what is heard gives the water a breath of its colour
+
+  // the surface: crowns of trees from the banks, and the sky between them. One sees more of it farther away, at the top
+  vec2 above = p + 48. * tilt + .2 * sway;
+  float crown = .6 * textureLod(leaves, above / 760., 2.).r + .4 * textureLod(leaves, above / 420., 3.).r, sky_ = .50 + 1.3 * (swirl(above * .0052 + 60.).b - .5) + .40 * (swirl(above * .017 + 30.).r - .5) + .50 * heart - .28 * smoothstep(170., 20., edge) + 1.2 * plain;
+  float open = smoothstep(-.20, .20, sky_ - crown), much = mix((.12 + .30 * smoothstep(.72, .05, y)) * (1. - .75 * heart), .86, plain);
+  vec3 heaven = mix(mix(vec3(.46, .76, .92), vec3(.86, .94, .95), smoothstep(.35, .75, swirl(above * .0045 + vec2(time * .006, 9.)).a)), vec3(.66, .73, .76), cloud);
+  heaven = mix(heaven, vec3(.80, .89, .89), .75 * plain);
+  c = mix(c * (1. - .42 * (1. - open)), heaven + SPARK * flash.y * .5, clamp(much * open + .25 * dot(tilt, vec2(-.55, .83)) + .5 * flash.y * open, 0., .9));
+  c *= 1. + gust * (.13 * (.6 * comb + .4 * cross) + .20 * max(0., comb) * smoothstep(.35, .8, quick.a));
+  c += ((.34 * ring.z + 1.3 * (ring.x * -.55 + ring.y * .83)) * mix(vec3(.85, 1., 1.), 1.3 * hue / max(ring.z, .01), .40) * .8 + .30 * drop.z + .6 * dot(drop.xy, vec2(-.55, .83))) * (1. - .6 * plain);
   // the middle of the eddy is a small dent
-  float dent = exp(-far * far / 90.); c *= 1. - .30 * dent * (1. + dot(p, vec2(-.05, .08))); c += .35 * sun * exp(-dot(p - vec2(2.5, -4.), p - vec2(2.5, -4.)) / 7.);
+  c *= 1. - .35 * exp(-far * far / 90.) * (1. + dot(p, vec2(-.05, .08)));
   // a twig hangs over the water: from it the petals fall
-  if (twig.x > 10. && abs(twig.y) < 40.) {
-    vec2 shade = rotate(p - vec2(9., -15.), -look.x);
-    float bow = 1.6 * sin(twig.x * .021) + .8 * sin(twig.x * .067 + 1.), thick = .55 + .0040 * twig.x, soft = .6 / frame.x / big;
-    c *= 1. - .30 * sun * open * smoothstep(14., 30., shade.x) * smoothstep(thick + 2.6, 0., abs(shade.y + 1.6 * sin(shade.x * .021)));
-    c = mix(c, mix(vec3(.20, .15, .11), vec3(.52, .42, .31), smoothstep(-thick, thick, twig.y - bow)), .92 * smoothstep(12., 16., twig.x) * smoothstep(thick + soft, thick - soft, abs(twig.y - bow)));
+  if (twig.x > 10. && abs(twig.y) < 50.) {
+    vec2 shade = rotate(p - vec2(14., -24.), -look.x);
+    float bow = 1.6 * sin(twig.x * .021) + .8 * sin(twig.x * .067 + 1.), thick = .6 + .0045 * twig.x, soft = .6 / frame.x / big;
+    c *= 1. - .30 * (.4 + .6 * lit) * smoothstep(14., 40., shade.x) * smoothstep(thick + 4., 0., abs(shade.y + 1.6 * sin(shade.x * .021)));
+    c = mix(c, mix(vec3(.13, .09, .07), vec3(.52, .41, .29), smoothstep(-thick, thick, twig.y - bow)), .95 * (1. - .65 * upper) * smoothstep(12., 16., twig.x) * smoothstep(thick + soft, thick - soft, abs(twig.y - bow)));
   }
-  return mix(c, ground, smoothstep(.86, 1., y + .03 * (slow.r - .5)));
+  return mix(c, ground, smoothstep(.84, 1., y + .03 * (slow.r - .5)));
 }
 
 /** The lake at night: below counts from the shoreline to 1 at the bottom. */
@@ -324,20 +330,27 @@ void main() {
   color = vec4(c + (hash(gl_FragCoord.xy + fract(time)) - .5) / 200., 1);
 }`;
 
-/** Petals, leaves, blossoms and fish, first their shadows on the bottom. */
+/** Petals, leaves, blossoms, water lilies and fish, first their shadows on the bottom. */
 const FLOATING = `#version 300 es
 layout(location = 0) in vec4 at;   // place in CSS pixels from the upper left, half its length, direction
 layout(location = 1) in vec4 dye;  // colour, how visible
 layout(location = 2) in vec4 kind; // shape, how deep it is (0 to 1), how high above the water, a random number
 uniform vec3 screen;               // width, height of the canvas in CSS pixels; device pixels per CSS pixel
+uniform vec2 middle;               // of the eddy, where it is deep
+uniform vec3 now;                  // direction of the twig, 1 if names stand beside it, where the water mirrors the sky and hides the bottom
 uniform vec2 shade;                // 1 for the shadows; steps in CSS pixels
 flat out vec4 tone, own;
 flat out vec2 way;
-flat out float dots;
+flat out float dots, blur;
 void main() {
   tone = dye; own = kind; way = vec2(cos(at.w), sin(at.w));
-  vec2 p = at.xy + shade.x * shade.y * vec2(9., 15.) * (1. - .75 * kind.y + 2.2 * kind.z);
-  dots = max(3., 2.2 * at.z * (1. + .7 * kind.z) * screen.z);
+  vec2 off = (at.xy - middle) / shade.y;
+  float deep = (.45 + .75 * exp(-dot(off, off) / 70000.)) * (1. - .7 * kind.y) + 1.6 * kind.z; // the farther down the bottom, the farther away and the softer the shadow
+  vec2 p = at.xy + shade.x * shade.y * vec2(15., 25.) * deep;
+  off = p - middle;
+  tone.a *= 1. - .85 * shade.x * now.z * smoothstep(-25., 5., off.x * now.y + off.y * now.x) * smoothstep(-60., 0., off.x * now.x - off.y * now.y);
+  blur = shade.x * min(.45, 5. * deep / at.z);
+  dots = max(3., 2.2 * at.z * (1. + .6 * kind.z + blur) * screen.z);
   gl_PointSize = dots;
   gl_Position = dye.a > .01 ? vec4(p.x / screen.x * 2. - 1., 1. - p.y / screen.y * 2., 0, 1) : vec4(2, 2, 0, 1);
 }`;
@@ -347,38 +360,50 @@ uniform vec2 shade;
 uniform vec4 light; // colour of the light, how clear the shadows are
 flat in vec4 tone, own;
 flat in vec2 way; // its direction
-flat in float dots;
+flat in float dots, blur;
 out vec4 color;
+/** A thin line, x in widths of it. */
+float vein(float x) { return max(0., 1. - abs(x)); }
 void main() {
-  vec2 p = (gl_PointCoord * 2. - 1.) * 1.1, q = vec2(dot(p, way), p.y * way.x - p.x * way.y);
-  if (dot(p, p) > 1.21) discard;
-  float d, tint = 1., pale = 0., t = clamp(q.x * .5 + .5, 0., 1.), edge = 2.2 / dots + .25 * own.y + .30 * shade.x; // distance from the rim, lightness, how white
-  if (own.x < .5) { // a petal: narrow where it grew, with a notch at the tip
-    d = abs(q.y + .10 * (own.w - .5) * sin(3. * t)) - 1.02 * pow(t, .75) * pow(1. - t, .36);
-    d = max(d, q.x - .84 + .22 * max(0., 1. - abs(q.y) * 5.));
-    pale = .48 * t * t; tint = .84 + .26 * t - .10 * exp(-q.y * q.y * 90.);
-  } else if (own.x < 1.5) { // a leaf with its middle rib
-    float bow = .16 * (own.w - .5) * (1. - q.x * q.x);
-    d = abs(q.y - bow) - (.30 + .12 * own.w) * pow(max(0., 4. * t * (1. - t)), .8);
-    tint = (q.y > bow ? 1.14 : .86) + .06 * sin(q.x * 22. - abs(q.y) * 16.); pale = .42 * smoothstep(.07, .0, abs(q.y - bow));
+  vec2 p = (gl_PointCoord * 2. - 1.) * 1.1 * (1. + blur), q = vec2(dot(p, way), p.y * way.x - p.x * way.y);
+  if (own.x > 4.5) q *= 1.25; // room for its soft outline
+  float t = clamp(q.x * .5 + .5, 0., 1.), edge = 2.2 / dots + .22 * own.y + blur, px = 2.2 / dots;
+  float d, tint = 1., pale = 0., curl = 0.; // distance from the rim, lightness, how white, how much it bends up to the light
+  if (own.x < .5) { // a petal like a little bowl: narrow where it grew, with a notch at the tip
+    float half_ = (.80 + .25 * own.w) * pow(t, .70) * pow(1. - t, .34), u = q.y + .16 * (own.w - .5) * sin(3. * t);
+    d = max(abs(u) - half_, q.x - .84 + .20 * max(0., 1. - abs(u) * 5.));
+    float v = u / max(half_, .05);
+    curl = -.55 * v * (.5 + t); tint = .78 + .30 * t; pale = .16 + .42 * t * t * smoothstep(1., .2, abs(v)) + .16 * vein(fract(v * 3.5) * 5. - 2.5) * t;
+  } else if (own.x < 1.5) { // a leaf with ribs, bent along the middle one
+    float u = q.y - .26 * (own.w - .5) * (1. - q.x * q.x), half_ = (.27 + .12 * fract(own.w * 7.)) * pow(max(0., 4. * t * (1. - t)), .75) * (1.15 - .35 * t);
+    d = min(abs(u) - half_, max(abs(u) - .022, abs(q.x + .96) - .10)); // and its stalk
+    float ribs = vein((fract(q.x * 4.2 - abs(u) * 3.4) - .5) * .24 / max(.05, 1.6 * px)) * smoothstep(0., .08, abs(u));
+    curl = (u > 0. ? .42 : -.34) * (.6 + .8 * abs(u) / max(half_, .05)); tint = .98 - .20 * smoothstep(-.10, .0, d); pale = .50 * vein(u / max(.035, px)) + .20 * ribs;
   } else if (own.x < 2.5) { // a round floating leaf with a cut
     float far = length(q), a = abs(atan(q.y, q.x));
-    d = max(far - .90, .17 - a * step(0., q.x)); tint = .88 + .16 * far; pale = .22 * smoothstep(.9, 1., abs(cos(a * 4.5))) * far;
-  } else if (own.x < 3.5) { // a blossom
-    float far = length(q), a = atan(q.y, q.x), lobe = abs(cos(2.5 * a));
-    d = far - .46 - .48 * pow(lobe, .55); tint = .72 + .34 * far + .12 * lobe; pale = .12 + .55 * smoothstep(.15, 1., far) * lobe;
-    if (far < .17) { tint = 1.1; pale = .75; }
+    d = max(far - .90 - .03 * sin(a * 5. + own.w * 9.), (.20 - a) * far);
+    float ribs = vein(sin(a * 7. + .5) * far / max(.10, 3.5 * px)) * smoothstep(.06, .3, far) * smoothstep(.95, .7, far);
+    tint = .84 + .20 * far + .10 * sin(own.w * 40. + 3. * q.x); pale = .20 * ribs + .22 * smoothstep(.10, .03, abs(far - .88)); curl = .30 * q.y * far;
+  } else if (own.x < 4.5) { // a blossom, or a water lily with more and slimmer petals in two rings
+    float lily = step(3.5, own.x), far = length(q), a = atan(q.y, q.x), lobe = abs(cos((2.5 + 2. * lily) * a)), back = abs(sin((2.5 + 2. * lily) * a));
+    float front = far - .30 - .50 * pow(lobe, mix(.5, .8, lily)), rear = far - .34 - .60 * pow(back, .7);
+    d = min(front, rear);
+    float top = smoothstep(px, -px, front);
+    tint = mix(.66, .80 + .30 * far, top) - .22 * smoothstep(.10, .0, front) * (1. - top); pale = mix(.10, .10 + .42 * smoothstep(.35, .85, far), top) + .10 * vein((lobe - 1.) * 9.) * top; curl = .22 * dot(p, vec2(-.55, -.83));
+    if (far < .17) { tint = 1.05 - 1.5 * far; pale = .55; }
   } else { // a fish, seen from above: the swing runs towards the tail
     float bend = .13 * (1. - t) * (1. - t) * sin(own.w + 2. * q.x), u = q.y - bend, body = .52 * pow(max(0., t - .12), .9) * pow(1. - t, .42);
-    float tail = .025 + .95 * max(0., .20 - t) * smoothstep(.0, .05, t - .12 + .5 * abs(u)), fin = .26 * smoothstep(.07, .0, abs(t - .66 + .8 * abs(q.y)));
-    d = abs(u) - max(max(body, tail), fin * .9); tint = .8 + 1.1 * smoothstep(.07, .0, abs(u)) * t; edge += .05;
+    float tail = .025 + .95 * max(0., .20 - t) * smoothstep(.0, .05, t - .12 + .5 * abs(u)), fin = .24 * smoothstep(.10, .0, abs(t - .62 + .5 * abs(u)));
+    d = max(abs(u) - max(max(body, tail), fin), abs(q.x) - .98); tint = .8 + 1.1 * smoothstep(.07, .0, abs(u)) * t; edge += .05;
   }
   float cover = smoothstep(edge, -edge, d) * tone.a;
-  if (shade.x > .5) { color = vec4(vec3(.01, .07, .08), 1) * cover * light.a * (1. - .5 * min(1., own.z)); return; }
-  // the sun stands at the upper left: that side is lit, and the rim shines
-  float lit = tint * (1. + .16 * dot(p, vec2(-.55, -.83))) + .22 * smoothstep(-.16, -.03, d) * step(own.x, 3.5) * (1. - own.y);
-  vec3 c = mix(tone.rgb * lit, vec3(1., .97, .90), pale * (1. - .6 * own.y)) * light.rgb;
-  color = vec4(mix(c, vec3(.16, .46, .46) * light.rgb, .62 * own.y), 1) * cover;
+  if (cover < .004) discard;
+  if (shade.x > .5) { color = vec4(vec3(.0, .025, .03), 1) * cover * light.a * (1. - .5 * min(1., own.z)); return; }
+  // the sun stands at the upper left: what bends towards it is bright, and the rim that touches the water shines
+  float up = dot(vec2(-way.y, way.x), vec2(-.55, -.83)), floats = step(own.x, 4.5) * (1. - own.y);
+  float shine = tint * (1. + curl * (own.x < 1.5 ? up : 1.)) + .20 * smoothstep(-2.5 * px, -.5 * px, d) * floats;
+  vec3 c = mix(tone.rgb * shine, vec3(1., .98, .90), clamp(pale, 0., 1.) * (1. - .6 * own.y)) * light.rgb;
+  color = vec4(mix(c, vec3(.03, .27, .27) * light.rgb, .70 * own.y), 1) * cover;
 }`;
 
 /** Random numbers that are the same every time. */
@@ -469,6 +494,23 @@ function pebbles(size) {
   return brush.canvas;
 }
 
+/** Leaves of a tree crown against the sky, each in its own grey: the higher the limit, the fewer of them are seen. The piece repeats. */
+function foliage(size) {
+  const brush = new OffscreenCanvas(size, size).getContext("2d"), chance = dice(31);
+  brush.fillStyle = "#777";
+  brush.fillRect(0, 0, size, size);
+  for (let n = 0; n < 2600; n++) {
+    const x = size * chance(), y = size * chance(), r = 7 + 9 * chance(), turn = 6.3 * chance(), grey = 255 * chance();
+    brush.fillStyle = `rgb(${grey} ${grey} ${grey})`;
+    for (const dx of x < r ? [0, size] : x > size - r ? [0, -size] : [0]) for (const dy of y < r ? [0, size] : y > size - r ? [0, -size] : [0]) {
+      brush.beginPath();
+      brush.ellipse(x + dx, y + dy, r, r * 0.45, turn, 0, 7);
+      brush.fill();
+    }
+  }
+  return brush.canvas;
+}
+
 /** Sunlight on the bottom under small waves: each ray is refracted, and where many meet it is bright. Blue is bent a little more than red. The piece repeats. */
 function caustics(size) {
   const chance = dice(5), waves = Array.from({ length: 16 }, () => { const a = 6.283 * chance(), k = 3 + 7 * chance(); return [Math.round(k * Math.cos(a)), Math.round(k * Math.sin(a)), 6.283 * chance()]; }).filter(([u, v]) => u || v);
@@ -494,12 +536,22 @@ class Drift {
     const { gl } = view, any = (from, to) => from + (to - from) * Math.random();
     this.view = view;
     this.pass = view.program(PETAL, { vertex: FLOATING });
-    this.data = new Float32Array(12 * (PETALS + FISH));
+    this.data = new Float32Array(12 * (PETALS + FISH + PADS + 2));
     this.petals = [];
     this.next = 0; // the oldest one, whose place the next one takes
     this.owed = new Map(); // parts of petals that a sound still has to drop
     this.seen = new WeakSet(); // calls whose blossom has fallen
     this.fish = Array.from({ length: FISH }, () => ({ x: any(-400, 300), y: any(-250, 250), way: any(0, 6.3), speed: 20, size: any(15, 25), beat: any(0, 6), seed: any(0, 99), dart: 0 }));
+    // water lilies grow in groups along both banks: steps from the side, height as a share of the picture
+    this.pads = [];
+    const chance = dice(12), groups = [[-1, 60, 0.80, 130], [-1, 10, 0.50, 60], [1, 50, 0.86, 120]];
+    for (let n = 0; n < 900 && this.pads.length < PADS; n++) {
+      const [side, x, y, wide] = groups[Math.floor(groups.length * chance() ** 1.4)], a = 6.3 * chance(), far = wide * Math.sqrt(chance()), size = (12 + 30 * chance() ** 1.5) * (1.15 - (0.5 * far) / wide);
+      const pad = { side, far: x + far * Math.cos(a), high: y + (0.7 * far * Math.sin(a)) / 600, size, turn: 6.3 * chance(), seed: chance(), lily: false, x: 0, y: 0, u: 0, v: 0 };
+      if (this.pads.every((o) => o.side !== side || Math.hypot(o.far - pad.far, 600 * (o.high - pad.high)) > 0.86 * (o.size + size))) this.pads.push(pad);
+    }
+    const bed = this.pads.filter((pad) => pad.side < 0 && pad.high < 0.8).sort((a, b) => b.size - a.size);
+    this.pads.push({ ...bed[0], size: 20, turn: 1, far: bed[0].far + 20, high: bed[0].high - 0.02, lily: true }, { ...bed[1], size: 14, turn: 2, far: bed[1].far + 14, high: bed[1].high + 0.01, lily: true });
     const shape = (this.shape = gl.createVertexArray()), buffer = (this.buffer = gl.createBuffer());
     gl.bindVertexArray(shape);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -509,11 +561,11 @@ class Drift {
   }
   /** One more petal at the pitch p (0 to 47), which fell some seconds ago. With reduced motion it comes and goes at one place, `rest` seconds behind now. */
   drop(layer, p, age, loud, whole = false) {
-    const call = loud > 0, shape = whole ? (layer.group === "animals" ? 2 : 3) : { wind: 1, storm: 1, fire: 1, animals: 2 }[layer.group] ?? 0;
+    const call = loud > 0, shape = whole ? (layer.group === "animals" ? 2 : 3) : { wind: 1, storm: 1, fire: 1 }[layer.group] ?? 0;
     this.petals[this.next] = {
-      layer, p, age, shape, rest: this.view.calm.matches && SPAN * 0.9 * Math.random(), turn: 6.3 * Math.random(), spin: 0.5 * (Math.random() - 0.5), seed: Math.random(), x: 0, y: 0, u: 0, v: 0,
-      ahead: 0.05 * (Math.random() - 0.5), size: whole ? 13 + 7 * loud : call ? 5.5 + 5 * loud * Math.random() : 3.8 + 4.2 * Math.random() ** 2 + (shape === 1 ? 3 : 0),
-      light: 0.9 + 0.35 * Math.random(), lasts: SPAN * (0.72 + 0.28 * Math.random()),
+      layer, p, age, shape, rest: this.view.calm.matches && SPAN * 0.9 * Math.random(), turn: 6.3 * Math.random(), spin: 0.35 * (Math.random() - 0.5), seed: Math.random(), x: 0, y: 0, u: 0, v: 0,
+      ahead: 0.05 * (Math.random() - 0.5), size: whole ? 19 + 9 * loud : call ? 6 + 5 * loud * Math.random() : 6.5 + 7 * Math.random() ** 2 + (shape === 1 ? 4 : 0),
+      pace: 0.78 + 0.40 * Math.random(), light: 0.75 + 0.5 * Math.random(), lasts: SPAN * (0.72 + 0.28 * Math.random()),
     };
     this.next = (this.next + 1) % PETALS;
   }
@@ -526,7 +578,7 @@ class Drift {
       if (top < 0.06) continue;
       // while nothing plays, those that call do so now and then
       if (single && view.alive < 0.5 && (((time - age) * 0.21 + layer.index * 0.37) % 1 + 1) % 1 > 0.35) continue;
-      const mean = layer.now.reduce((all, h) => all + h * h, 0) / POINTS, rate = layer.presence * (single ? 7 * top ** 2 : 5 + 75 * mean);
+      const mean = layer.now.reduce((all, h) => all + h * h, 0) / POINTS, rate = layer.presence * (single ? 2.5 * top ** 2 : 2 + 26 * mean);
       kinds.set(layer, { single, top, rate });
       sum += rate;
     }
@@ -551,28 +603,33 @@ class Drift {
       this.seen.add(call);
       if (call.age > 1) continue;
       // a pond full of frogs would cover the water
-      const many = calls.some((other) => other !== call && other.layer === call.layer && other.age < 1.2);
-      if (!many) this.drop(call.layer, call.at * (POINTS - 1), 0, call.loud, true);
-      for (let n = many ? 5 : 0; n < 2 + 6 * call.loud; n++) this.drop(call.layer, call.at * (POINTS - 1) + 3 * (Math.random() - 0.5), -0.5 * Math.random(), 0.3 + 0.7 * call.loud);
+      if (calls.some((other) => other !== call && other.layer.group === call.layer.group && other.age < 1.4)) { if (call.seed < 0.5) this.drop(call.layer, call.at * (POINTS - 1), 0, call.loud); continue; }
+      this.drop(call.layer, call.at * (POINTS - 1), 0, call.loud, true);
+      for (let n = 0; n < 1 + 4 * call.loud; n++) this.drop(call.layer, call.at * (POINTS - 1) + 3 * (Math.random() - 0.5), -0.5 * Math.random(), 0.3 + 0.7 * call.loud);
     }
     const waves = calls.map((call, n) => ({ x: fell[4 * n], y: -fell[4 * n + 1], front: 46 * call.age, push: 60 * (0.3 + 0.7 * call.loud) * Math.exp(-call.age * 0.6) })).filter(({ push }) => push > 2);
+    const push = (one, x, y, hold) => {
+      let ax = gust * 70 * (0.5 + 0.5 * Math.sin(x * 0.011 - time * 1.9 + y * 0.004)) + blow * 1.2, ay = -gust * 22 * Math.sin(y * 0.02 + time);
+      for (const wave of waves) {
+        const dx = x - wave.x, dy = y - wave.y, d = Math.hypot(dx, dy) || 1, off = (d - wave.front) / 14;
+        if (Math.abs(off) < 2) { const much = (wave.push * 4 * Math.exp(-off * off)) / d; ax += dx * much; ay += dy * much; }
+      }
+      const light = Math.min(1, 9 / one.size); // big ones are slow to move
+      one.u += (ax * light - hold * one.x - 1.5 * one.u) * gone;
+      one.v += (ay * light - hold * one.y - 1.5 * one.v) * gone;
+      one.x += one.u * gone;
+      one.y += one.v * gone;
+      one.turn += 0.012 * (one.u + one.v) * gone * (hold < 2);
+    };
     for (const one of petals) {
       one.age += gone;
       if (still || one.age < 0 || one.age > one.lasts) continue;
       one.turn += one.spin * gone;
-      const a = place.look + TURN * one.age + one.ahead, far = place.far(one.p) / place.big, x = far * Math.cos(a) + one.x, y = -far * Math.sin(a) + one.y;
-      let ax = gust * 95 * (0.5 + 0.5 * Math.sin(x * 0.011 - time * 1.9 + y * 0.004)) + blow * 1.2, ay = -gust * 22 * Math.sin(y * 0.02 + time);
-      for (const wave of waves) {
-        const dx = x - wave.x, dy = y - wave.y, d = Math.hypot(dx, dy) || 1, off = (d - wave.front) / 14;
-        if (Math.abs(off) < 2) { const push = (wave.push * 4 * Math.exp(-off * off)) / d; ax += dx * push; ay += dy * push; }
-      }
-      one.u += (ax - 1.1 * one.x - 1.5 * one.u) * gone;
-      one.v += (ay - 1.1 * one.y - 1.5 * one.v) * gone;
-      one.x += one.u * gone;
-      one.y += one.v * gone;
-      one.turn += 0.012 * (one.u + one.v) * gone;
+      const a = place.look + TURN * one.pace * one.age + one.ahead, far = place.far(one.p) / place.big, x = far * Math.cos(a) + one.x, y = -far * Math.sin(a) + one.y;
+      push(one, x, y, 1.1);
     }
     if (still) return;
+    for (const pad of this.pads) { const [x, y] = place.bank(pad); push(pad, (x - place.x) / place.big, (y - place.y) / place.big, 7); } // stalks hold them
     for (const f of fish) { // they wander, keep clear of the edges and dart away from what falls into the water
       const [left, right, top, bottom] = place.room;
       let wish = f.way + 0.9 * Math.sin(time * 0.31 + f.seed) * Math.sin(time * 0.17 + 2 * f.seed), scare = glow > 0.1 ? 0.6 : 0;
@@ -596,21 +653,26 @@ class Drift {
     if (!dusk) { this.away = true; return; }
     this.move(frame, place, fell);
     let n = 0;
-    const put = (...values) => data.set(values, 12 * n++), { title } = view;
-    const behind = (x, y) => 0.25 + 0.75 * Math.min(1, Math.max(0, (x - title.right) / 30, (y - title.bottom) / 30)); // paler under the title
-    for (const f of this.fish) put(place.x + f.x * big, place.y + f.y * big, f.size * big * 1.15, f.way, 0.13, 0.19, 0.17, 0.85 * dusk * clear * behind(place.x + f.x * big, place.y + f.y * big), 4, 0.2, 0, f.beat);
+    const put = (...values) => data.set(values, 12 * n++);
+    for (const f of this.fish) put(place.x + f.x * big, place.y + f.y * big, f.size * big * 1.45, f.way, 0.06, 0.12, 0.10, 0.92 * dusk * clear * (1 - 0.8 * place.plain(place.x + f.x * big, place.y + f.y * big, true)), 5, 0.3, 0, f.beat);
+    for (const pad of this.pads) {
+      const [x, y] = place.bank(pad), young = 0.8 + 0.5 * pad.seed, seen = Math.min(1, Math.max(0, (0.42 - night) / 0.3)) * Math.min(1, Math.max(0, (0.97 - y / view.bottom) / 0.1)); // gone before the trees come up, and where the water ends
+      put(x + pad.x * big, y + pad.y * big, pad.size * big, pad.turn, ...(pad.lily ? [1, 0.93, 0.90] : [0.20 * young + 0.05, 0.40 * young, 0.15 * young]), seen, pad.lily ? 4 : 2, 0, 0.02, pad.seed);
+    }
     for (const one of this.petals) {
       const { age, lasts, layer } = one;
       if (age < 0 || age > lasts) { put(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0); continue; }
-      const a = place.look + TURN * (one.rest || age) + one.ahead, far = place.far(one.p), air = one.rest ? 0 : Math.max(0, 1 - age / 0.7) ** 2, sink = Math.min(1, Math.max(0, age / lasts - 0.55) / 0.45);
-      const seen = Math.min(1, age / 0.18) * Math.min(1, 3 * (1 - sink)) * layer.presence * dusk, light = 1.2 * one.light;
+      const a = place.look + TURN * (one.rest || one.pace * age) + one.ahead, far = place.far(one.p), air = one.rest ? 0 : Math.max(0, 1 - age / 0.7) ** 2, sink = Math.min(1, Math.max(0, age / lasts - 0.55) / 0.45);
+      const seen = Math.min(1, age / 0.18) * Math.min(1, 3 * (1 - sink)) * layer.presence * dusk, light = 1.45 * one.light, white = one.shape === 3 || one.size > 18 ? 0.10 : 0.05;
       const x = place.x + far * Math.cos(a) + one.x * big, y = place.y - far * Math.sin(a) + one.y * big;
-      put(x, y, one.size * Math.sqrt(big) * place.fine * (1 - 0.15 * sink), one.turn, layer.color[0] * light, layer.color[1] * light, layer.color[2] * light, seen * (1 - 0.35 * sink) * behind(x, y), one.shape, sink, air, one.seed);
+      put(x, y, one.size * Math.sqrt(big) * place.fine * (1 - 0.15 * sink), one.turn, ...layer.color.map((part) => part * light * (1 - white) + white), seen * (1 - 0.35 * sink) * (1 - 0.75 * place.plain(x, y)), one.shape, sink, air, one.seed);
     }
     gl.useProgram(program);
     gl.uniform3f(u.screen, width, tall, scale);
+    gl.uniform2f(u.middle, place.x, place.y);
+    gl.uniform3f(u.now, Math.cos(place.look), Math.sin(place.look), view.bare ? 0 : 1);
     const day = (1 - 0.30 * cloud + 0.3 * glow) * (1 - 0.35 * night);
-    gl.uniform4f(u.light, day, day, day * (1 + 0.1 * night), 0.42 * (1 - 0.65 * cloud));
+    gl.uniform4f(u.light, day, day, day * (1 + 0.1 * night), 0.62 * (1 - 0.55 * cloud));
     gl.bindVertexArray(this.shape);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, 12 * n);
@@ -625,7 +687,7 @@ class Drift {
 PICTURES.trails = class {
   static label = "Star trails";
   constructor(view) {
-    const { gl } = view, samplers = { trails: 4, shapes: 5, land: 6, stars: 7, sight: 8, stones: 9, net: 10 };
+    const { gl } = view, samplers = { trails: 4, shapes: 5, land: 6, stars: 7, sight: 8, stones: 9, net: 10, leaves: 11 };
     Object.assign(this, { view, row: view.row, real: view.alive > 0.5 ? PAST : 0, flow: 0, turned: 0 });
     for (const layer of view.layers) layer.usual = layer.typical.indexOf(Math.max(...layer.typical)); // its loudest pitch on average
     this.paint = view.program(PAINT, { samplers });
@@ -665,6 +727,10 @@ PICTURES.trails = class {
     view.texture(10, { inner: gl.RGBA8, width: 512, tall: 512, across: gl.REPEAT, up: gl.REPEAT, data: caustics(512) });
     smaller(gl.LINEAR_MIPMAP_NEAREST, 4);
     gl.generateMipmap(gl.TEXTURE_2D);
+    view.texture(11, { inner: gl.RGBA8, width: 1, tall: 1, across: gl.REPEAT, up: gl.REPEAT });
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, foliage(512));
+    smaller(gl.LINEAR_MIPMAP_NEAREST, 5);
+    gl.generateMipmap(gl.TEXTURE_2D);
     this.drift = new Drift(view);
     this.swarm = new Swarm(view);
   }
@@ -687,6 +753,18 @@ PICTURES.trails = class {
   }
   /** Distance of a pitch (0 to 47) from the pole in CSS pixels. */
   far(p) { return this.reach * (CORE + (1 - CORE) * (1 - p / (POINTS - 1))); }
+
+  /** Where a water lily grows, in CSS pixels. */
+  bank({ side, far, high }) { return [side < 0 ? far * this.big : this.view.canvas.clientWidth - far * this.big, high * this.view.bottom]; }
+  /** 1 behind the title and the buttons at the top, if asked also beside the twig, where the names stand; as in the shader. */
+  plain(x, y, names = false) {
+    const { title, bare } = this.view;
+    if (bare) return 0;
+    const near = Math.max(0, 1 - Math.max(0, x - title.right, y - title.bottom) / 30, 1 - Math.max(0, y - 50) / 30);
+    if (!names) return near;
+    const c = Math.cos(this.look), s = Math.sin(this.look), dx = x - this.x, dy = y - this.y, along = dx * c - dy * s, beside = dx * s + dy * c;
+    return along > -10 && along < 1.2 * this.reach && beside > -6 && beside < 165 ? 1 : near;
+  }
 
   draw(frame) {
     const { view } = this, { gl, night, time } = view, { gone, width, W, H, scale, wind, calls, high } = frame, still = view.calm.matches;
@@ -713,7 +791,7 @@ PICTURES.trails = class {
       gl.uniform2f(u.pole, this.x * scale, H - this.y * scale);
       gl.uniform3f(u.look, this.look, this.turned, still ? 0 : newest);
       gl.uniform4f(u.frame, scale, line - this.land, this.land, line);
-      gl.uniform2f(u.head, Math.max(1, view.title.right), Math.max(1, view.title.bottom));
+      gl.uniform2f(u.head, view.bare ? 1 : Math.max(3, view.title.right), Math.max(1, view.title.bottom));
       gl.uniform1f(u.big, this.big);
       gl.uniform1f(u.flow, this.flow);
       gl.uniform4fv(u["turn[0]"], turns);
