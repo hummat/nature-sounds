@@ -16,7 +16,8 @@ function course(values, at) {
  *   constructor(view)  makes its programs and textures with `view.program` and `view.texture`, which are dropped with it
  *   resize(W, H)       optional: the canvas has a new size in device pixels
  *   draw(frame)        once per frame, see `View.draw`
- *   spot(layer)        where the name of a sound goes: { x, y } in CSS pixels, or nothing to hide it
+ *   spot(layer)        where the name of a sound goes: { x, y } in CSS pixels, or nothing to hide it; `faint: true` while
+ *                      the picture shows nothing of the sound
  */
 const PICTURES = {};
 
@@ -98,6 +99,19 @@ vec3 heaven(vec2 p, float wide, float edge) {
 }
 `;
 
+/** Whether two names touch while both move straight from one place to another in the same time. */
+function meet(a, b) {
+  let start = 0, end = 1;
+  for (const [axis, reach] of [["x", (a.wide + b.wide) / 2 - 10], ["y", 16]]) {
+    const gap = a.from[axis] - b.from[axis], way = a.to[axis] - b.to[axis] - gap;
+    if (!way) { if (Math.abs(gap) >= reach) return false; continue; }
+    const [first, last] = [(-reach - gap) / way, (reach - gap) / way].sort((p, q) => p - q);
+    start = Math.max(start, first);
+    end = Math.min(end, last);
+  }
+  return start < end;
+}
+
 class View {
   /** `layers`: name, label and colour ([r, g, b] from 0 to 1) of each sound in the order of the profiles; `typical`: dB at full level; `shown`: the first picture. */
   constructor(canvas, labels, layers, typical, shown) {
@@ -141,6 +155,7 @@ class View {
     this.picture = new PICTURES[this.shown](this);
     this.canvas.width = 0; // it still has to learn its size
     this.tagged = -1e9;
+    for (const layer of this.layers) layer.named = null; // where its name stands while it can be seen
   }
   /** Change to another picture: the old one fades away first. */
   show(name) {
@@ -385,21 +400,33 @@ class View {
     if (layer.label !== text) layer.tag.textContent = layer.label = text;
   }
 
-  /** Put the names where the picture wants them, without covering each other or the title. */
+  /**
+   * Put the names where the picture wants them, without covering each other or the title. They glide there; a name that
+   * would run into another one on its way fades out and comes back at its new place.
+   */
   tag(standing) {
     const width = this.canvas.clientWidth, placed = [];
-    for (const layer of this.layers) if (!standing.includes(layer)) layer.tag.style.opacity = 0;
+    const hide = (layer) => { layer.tag.style.opacity = 0; layer.named = null; };
+    for (const layer of this.layers) if (!standing.includes(layer)) hide(layer);
     for (const layer of [...standing].reverse()) {
       const spot = this.picture.spot(layer);
-      if (!spot) { layer.tag.style.opacity = 0; continue; }
+      if (!spot) { hide(layer); continue; }
       const wide = layer.label.length * 7.5 + 28, x = Math.min(width - wide / 2 - 8, Math.max(wide / 2 + 8, spot.x));
       let { y } = spot;
       const under = y < this.title.bottom + 8 && x - wide / 2 < this.title.right; // the title is in the way: the name moves below it
       if (under) y = this.title.bottom + 20;
       for (let turn = 0; turn < placed.length; turn++) for (const other of placed) if (Math.abs(other.x - x) < (other.wide + wide) / 2 && Math.abs(other.y - y) < 19) y = other.y + (under ? 19.5 : -19.5);
-      placed.push({ x, y, wide });
-      layer.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
-      layer.tag.style.opacity = layer.presence > 0.5 && y > 12 && !(y < this.title.bottom + 8 && x - wide / 2 < this.title.right) ? 1 : 0;
+      const here = { x, y }, before = layer.named, name = { x, y, wide, from: before ?? here, to: here };
+      const room = layer.presence > 0.5 && y > 12 && !(y < this.title.bottom + 8 && x - wide / 2 < this.title.right);
+      const free = room && (this.calm.matches || !placed.some((other) => other.shown && meet(name, other)));
+      placed.push(name);
+      name.shown = free;
+      if (!free) { hide(layer); continue; }
+      const { style } = layer.tag;
+      style.transition = before ? "" : "opacity .5s"; // what can't be seen needn't glide
+      style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+      style.opacity = spot.faint ? 0.6 : 1;
+      layer.named = here;
     }
   }
 }
