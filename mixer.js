@@ -41,7 +41,7 @@ function anyMix(free) {
   if (free.has("campfire") && chance(0.12) && !LAYERS.rain.some((layer) => mix[layer])) mix.campfire = near(0.3, 0.6);
   if (alone || chance(0.2)) mix.thunder = near(0.35, 0.75);
   const lightning = mix.thunder && near(0.4, 1);
-  return { ...mix, lightning, walls: 0, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
+  return { ...mix, lightning, strikes: near(-1, 1.6), distance: near(0, 4), power: near(0.2, 0.9), bangs: chance(0.25) ? near(0.1, 0.6) : 0, strength: near(0.1, 0.45), swing: near(1, 1.9), pace: near(-0.8, 0.8), spacing: near(5, 11), hoot: near(-9, 0), brightness: near(-0.65, 0.1), width: near(0.8, 1) };
 }
 
 /** Weather at some place and time, following on from `last` or unrelated to it. Everything runs from 0 to 1, except `hour`. */
@@ -274,7 +274,7 @@ function scene(w) {
     mountain: 0.9 * blow * (mountain + 0.5 * city), forest: blow * forest, // between houses the wind sounds much like among rocks
     creak: 0.6 * w.creak * forest, // the wind strength decides how often it creaks, down to not at all
     // in the city you stand at an open window above a street
-    street: 0.8 * pours * city * (0.4 + 0.6 * open), car: 0.5 * pours * city * w.car * (0.4 + 0.6 * open), window: 0.55 * pours * city * (0.5 + 0.5 * wind), walls: 0.4 * city,
+    street: 0.8 * pours * city * (0.4 + 0.6 * open), car: 0.5 * pours * city * w.car * (0.4 + 0.6 * open), window: 0.55 * pours * city * (0.5 + 0.5 * wind),
     // by design, not physics: light wind leaves a soft swell, strong wind makes the waves break
     swell: surf * (1 - 0.6 * sea), breakers: surf * (0.15 + 0.85 * sea), spacing: 5.5 + 5 * sea,
     distant: 0.6 * rain, drops: 0.75 * pours * (0.15 + 0.85 * open) * (1 - 0.6 * forest) * (1 - city), heavy: 0.6 * above(rain, 0.45, 1) * open * (1 - city),

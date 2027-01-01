@@ -9,6 +9,8 @@
 - Shaped noise tends to sound like wind, whatever it was meant to be. Listen to new waves, rain or thunder alone as well as in a preset. Thunder needs all three: when each piece of the bolt is heard comes from its shape, what the air swallows and how the ears hear it from papers, and hardness, claps and fading from recordings.
 - Before asking anyone to listen, look at the spectrogram of the new sound right above that of a recording. The score misses faults that the eye finds at once: a tail that stays equally loud, single tones on silence, exact repetition, weak overtones.
 - A version that scores worse than the old one doesn't go into a listening round without a reason. In the second round, all four such comparisons went the way of the score.
+- Every sound is only its own thing: no wind in the campfire, no rain bed under single drops. Mixing is up to the presets and the listener.
+- Before somebody compares a made sound with a real one, match both in pitch, tempo, density and loudness, and check what the recording really shows. Rain on a metal sill doesn't stand in for rain on glass.
 - Check the balance after changing a sound: wind easily covers the quieter ones. `BALANCE` in `engine.js` makes equal levels about equally loud.
 - `engine.weather` holds the wind and rain at the lake for the picture. A change to wind or rain has to keep it going: calm means a mirror.
 - `storm()` in `engine.js` keeps a strike that would overlap another one (`kind.ready`). Don't draw a new one instead: long ground strikes overlap more often, so redrawing leaves mostly lightning inside clouds.

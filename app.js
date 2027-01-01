@@ -11,7 +11,7 @@ const SECTIONS = {
   water: ["Water", [["swell", "Soft swell"], ["breakers", "Breakers"], ["spacing", "Spacing", 6.5, 4, 15, 0.1, (x) => `${x.toFixed(1)} s`], ["brook", "Brook"]]],
   rain: ["Rain", [["distant", "Distant rain"], ["drops", "Soft drops"], ["plinks", "On water"], ["heavy", "Heavy drops"], ["leaves", "On leaves"], ["tent", "On a tent"], ["roof", "On a roof"], ["metal", "On metal"], ["car", "On a car"], ["window", "On a window"], ["street", "On a street"]]],
   storm: ["Storm", [
-    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"], ["walls", "Echo off houses"],
+    ["thunder", "Thunder"], ["lightning", "Lightning"], ["power", "Strength", 0.5], ["bangs", "Loud bangs"],
     ["distance", "Distance", 2, -1.5, 4.3, 0.05, km], ["strikes", "Flashes", 1, -2, 3, 0.05, (x) => `${(2 ** x).toFixed(x < 2 ? 1 : 0)} per min`],
   ]],
   fire: ["Fire", [["campfire", "Campfire"]]],
@@ -312,7 +312,7 @@ const presets = Object.entries(PRESETS).map(([name, values]) => {
     mixing.auto.value = "off"; // or the preset wouldn't last
     path = undefined;
     for (const section of controls.querySelectorAll("section:not(#group-overall)")) turn(section, true);
-    const mix = { ...Object.fromEntries([...LAYERS, "lightning", "walls"].map((layer) => [layer, 0])), ...BASE, ...values };
+    const mix = { ...Object.fromEntries([...LAYERS, "lightning"].map((layer) => [layer, 0])), ...BASE, ...values };
     for (const [key, value] of Object.entries(mix)) set(key, value);
     if (playing) apply({ preset: true, fade: 2 });
     else start({ preset: true, fade: 0.01 });
