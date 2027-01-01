@@ -20,7 +20,7 @@
 
 - After a change in `engine.js` or `model.json`, run `node profiles.mjs && node build.mjs`. For everything else, `node build.mjs` is enough.
 - `site/index.html` has to work when opened from disk, offline after one visit, in Chromium and Firefox, from 320 px width, and by day and night.
-- No backticks in comments inside the shader strings in `view.js`. They end the string and break the page.
+- No backticks in comments inside the shader strings in `view.js` and `pictures/`. They end the string and break the page.
 - Moving a slider locks it, and random mixes must not touch locked settings. A new slider has to follow that too.
 - `README.md` and the page say what the app does now, in plain words: no "I" or "we", no history, no em dashes.
 

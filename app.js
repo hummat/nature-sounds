@@ -324,11 +324,27 @@ const presets = Object.entries(PRESETS).map(([name, values]) => {
 let own = false; // is this a mix of one's own?
 const mark = (chosen) => { own = !chosen; for (const { button } of presets) button.ariaPressed = button === chosen; };
 
-// ---- landscape ----
+// ---- picture ----
+const TURN = 10; // minutes until the next picture when they take turns
+for (const [name, { label }] of Object.entries(PICTURES)) $("picture").append(new Option(label, name));
+$("picture").append(new Option(`Another one every ${TURN} minutes`, "turns"));
+if (recall("picture")) $("picture").value = recall("picture");
+if (!$("picture").value) $("picture").value = "lake"; // what was chosen is gone
+/** The chosen picture, or one that isn't shown now. */
+function choice(shown) {
+  const { value } = $("picture"), others = Object.keys(PICTURES).filter((name) => name !== shown);
+  return value === "turns" ? others[Math.floor(Math.random() * others.length)] : value;
+}
+$("picture").addEventListener("input", (e) => {
+  e.stopPropagation(); // the sound stays as it is
+  remember("picture", $("picture").value);
+  view.show(choice(view.shown));
+});
+setInterval(() => { if ($("picture").value === "turns" && !document.hidden) view.show(choice(view.shown)); }, TURN * 60e3);
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 const labels = Object.fromEntries(Object.values(SECTIONS).flatMap(([, rows]) => rows.map(([name, label]) => [name, label])));
-const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal", car: "Rain on a car", window: "Rain on a window", street: "Rain on a street" }[name] ?? labels[name], color: [0, 0, 0], steady: STEADY.includes(name) })), PROFILES);
+const view = new View($("view"), $("tags"), LAYERS.map((name) => ({ name, group: groupOf(name), label: { original: "Wind", open: "Open wind", mountain: "Mountain wind", forest: "Forest wind", plinks: "Rain on water", leaves: "Rain on leaves", tent: "Rain on a tent", roof: "Rain on a roof", metal: "Rain on metal", car: "Rain on a car", window: "Rain on a window", street: "Rain on a street" }[name] ?? labels[name], color: [0, 0, 0], steady: STEADY.includes(name) })), PROFILES, choice());
 
 const behind = new Behind({ box: $("behind"), map: $("map"), spectrum: $("spectrum"), spotted: $("spotted"), layers: view.layers });
 function look(values) {

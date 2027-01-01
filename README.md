@@ -80,7 +80,8 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | `player.js` | computes the sound ahead of time in the background, so that slow phones don't stutter |
 | `presets.js` | the presets |
 | `page.html`, `style.css`, `app.js` | the page and its controls |
-| `view.js` | the landscape |
+| `view.js` | what all pictures share: the sounds at each pitch, lightning and names |
+| `pictures/` | the pictures to choose from, one file each |
 | `map.js` | the pictures under "Behind the sound" |
 | `profiles.json` | typical loudness of each sound per pitch, shown before you press play; `node profiles.mjs` recreates it |
 | `font.woff2` | [National Park](https://github.com/google/fonts/tree/main/ofl/nationalpark), under the license in `font-license.txt` |

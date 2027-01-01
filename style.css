@@ -21,7 +21,7 @@ svg.solid { fill: currentColor; stroke: none; }
 
 #scene { position: fixed; inset: 0 0 auto; height: calc(100svh - 4.5rem); z-index: 2; overflow: hidden; cursor: pointer; background: linear-gradient(#081018, #1d3a44 55%, var(--ground)); }
 [data-theme=day] #scene { background: linear-gradient(#7ba5b2, #f0dcb8 60%, var(--ground)); }
-#view, #tags { position: absolute; inset: 0 0 auto; width: 100%; height: 100svh; }
+#view, #tags { position: absolute; inset: 0 0 auto; width: 100%; height: 100svh; transition: opacity .7s; }
 #tags span { position: absolute; left: 0; top: 0; font-size: .875rem; font-weight: 600; line-height: 1.2; white-space: nowrap; color: var(--text); opacity: 0; transition: transform .9s ease-out, opacity .5s; text-shadow: 0 0 .35rem rgb(var(--veil)), 0 0 .7rem rgb(var(--veil) / .8), 0 0 1.2rem rgb(var(--veil) / .7); }
 
 #tags span::before { content: ""; display: inline-block; width: .55rem; height: .55rem; margin-right: .35rem; border-radius: 50%; background: var(--hue); }
@@ -182,4 +182,4 @@ audio { display: block; width: 100%; max-width: 24rem; margin: .5rem 0; }
 }
 @media (max-width: 350px) { .choice span { padding: 0 .25rem; font-size: .875rem; } .main { min-width: 44px; } .main span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (max-height: 480px) { :root { --low: 0px; } }
-@media (prefers-reduced-motion: reduce) { *, #tags span { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, #view, #tags, #tags span { transition: none !important; } }
