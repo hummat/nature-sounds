@@ -3746,9 +3746,9 @@ class Engine {
       for (const syllable of phrase) {
         const sung = this.chirp(call, name, place, syllable, {
           wait: 0.002 + at + syllable.at * goose.long * uniform(0.95, 1.05), shift, stretch: goose.long * uniform(0.9, 1.12),
-          // to save time there is no echo (up in the open sky there is nothing to throw the calls back) and, on headphones,
-          // no filtering for the two ears: the flock is only panned
-          rough: [0.2, 700], wet: 0, plain: true, variant: goose.colour,
+          // as much echo as in the recordings, where a call ends quickly but never in silence; to save time there is no
+          // filtering for the two ears on headphones: the flock is only panned
+          rough: [0.2, 700], wet: 0.25, plain: true, variant: goose.colour,
         }, Honk);
         sung.note.loud *= loud;
         first ??= sung;
