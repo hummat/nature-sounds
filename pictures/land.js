@@ -6,8 +6,6 @@ const RIDGES = 13, STEP = 2.4; // seconds from one ridge to the next
 const FINE = 384, ASIDE = 0.4; // points of a crest, and how far it goes on beside the picture on both sides, in widths of the picture
 const STEADY = 0.66, CALL = 0.72; // share of the height for land and for calls
 const COLUMNS = 192; // into which the picture is cut to find out what can be seen
-const TWIGS = 2048, TREE = 0.024; // points of the row of trees, height of a tree in front in heights of the picture
-const WOOD = 1024, ROWS = 36, HIGH = ROWS / 1.8; // a piece of wood that repeats: points across, rows of trees, height in trees
 const GROUPS = ["storm", "wind", "rain", "water", "fire", "birds", "animals"], CALLS = 5; // from the sixth on they are calls
 const KINDS = GROUPS.length;
 const PATCH = 64; // points of the mist around the names, across and down
@@ -137,7 +135,7 @@ void main() {
   vec3 dark = hue * mix(.42, .23 - .12 * storm, night), bright = mix(hue * 1.12 + vec3(.16, .10, .01), hue * (.62 - .24 * storm) + vec3(.015, .03, .045), night);
   vec3 body = mix(dark, bright, lit);
   float fine = tree / ${TREE}, crowns = .38; // trees are seen one by one only in front
-  if (fine > .35) { crowns = mix(.38, textureLod(wood, vec2(x, deep / tree / ${HIGH}.), lod - ${Math.log2(TWIGS / WOOD)}.).r, smoothstep(.35, .8, fine)); body *= .58 + 1.1 * crowns; }
+  if (fine > .35) { crowns = mix(.38, textureLod(wood, vec2(x, deep / tree / ${DEPTH}.), lod - ${Math.log2(TWIGS / WOOD)}.).r, smoothstep(.35, .8, fine)); body *= .58 + 1.1 * crowns; }
   body += mix(hue, vec3(1., .93, .8), .35) * mix(.20, .30 + .45 * storm, night) * exp(-max(below, 0.) / (.006 + .012 * tall)) * (.35 + .65 * lit) * (1. + call); // rim of light
   body = mix(body, mix(hue, vec3(1), .12) * mix(1.05, .72, night), .25 * call);
   // moonlight through the clouds, and its shine on wet trees
@@ -187,13 +185,13 @@ PICTURES.land = class {
     gl.vertexAttribPointer(0, 1, gl.FLOAT, false, 0, 0);
     this.heights = buffers[0][1];
     view.made.push(() => { gl.deleteVertexArray(shape); for (const [, buffer] of buffers) gl.deleteBuffer(buffer); });
-    const twigs = this.trees(), smaller = () => { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); };
+    const twigs = conifers(), smaller = () => { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); };
     view.texture(4, { inner: gl.RGBA16F, width: FINE, tall: RIDGES, data: new Float32Array(4 * FINE * RIDGES) });
     view.texture(5, { inner: gl.RGBA8, width: POINTS, tall: 2 * RIDGES, data: new Uint8Array(8 * POINTS * RIDGES) });
     view.texture(6, { inner: gl.R8, width: TWIGS, tall: 1, across: gl.REPEAT, data: Uint8Array.from(twigs.high, (v) => 255 * v) });
     smaller();
     view.texture(7, { inner: gl.RGBA16F, width: FINE, tall: SOUNDS / 4 });
-    view.texture(8, { inner: gl.R8, width: WOOD, tall: WOOD / 2, across: gl.REPEAT, up: gl.REPEAT, data: this.wood(twigs) });
+    view.texture(8, { inner: gl.R8, width: WOOD, tall: WOOD / 2, across: gl.REPEAT, up: gl.REPEAT, data: woods(twigs) });
     smaller();
     view.texture(9, { inner: gl.RGBA8, width: GRAIN, tall: GRAIN, across: gl.REPEAT, up: gl.REPEAT, data: this.relief() });
     view.texture(10, { inner: gl.R8, width: PATCH, tall: PATCH });
@@ -201,44 +199,8 @@ PICTURES.land = class {
     // front to back; `heights`: 48 for each group of sounds
     this.ridges = Array.from({ length: RIDGES }, (_, row) => ({ row, heights: new Float32Array(POINTS * KINDS), ground: new Float32Array(2 * FINE), line: new Float32Array(FINE) }));
   }
-  /** A row of conifers that goes on at its other end: how high it is, how light the tree is. */
-  trees() {
-    const high = new Float32Array(TWIGS).fill(0.22), light = new Float32Array(TWIGS).fill(0.5);
-    for (let at = 0; at < TWIGS; at += 7 + 13 * Math.random()) {
-      const tall = 0.4 + 0.6 * Math.random(), shade = Math.random(), half = TWIGS * TREE * (0.13 + 0.09 * Math.random()) * (0.5 + 0.5 * tall);
-      for (let d = -Math.ceil(half); d <= half; d++) {
-        const t = 1 - Math.abs(d) / half, n = (Math.round(at) + d + TWIGS) % TWIGS, h = Math.min(1, tall * (t + 0.05 * Math.sin(t * 30)));
-        if (h > high[n]) { high[n] = h; light[n] = shade; }
-      }
-    }
-    return { high, light };
-  }
-  /** Rows of trees from above, each before the last: light at the top of a tree, dark between them. */
-  wood({ high, light }) {
-    const tall = WOOD / 2, dots = new Uint8Array(WOOD * tall), moved = Array.from({ length: ROWS }, () => Math.floor(TWIGS * Math.random())), size = moved.map(() => 0.75 + 0.5 * Math.random());
-    for (let y = 0; y < tall; y++) for (let x = 0; x < WOOD; x++) {
-      const at = ((y + 0.5) / tall) * ROWS;
-      let into = 0, n = 0;
-      for (let row = Math.floor(at) + 2; row > at - 1; row--) {
-        const r = row % ROWS;
-        n = (x * (TWIGS / WOOD) + moved[r]) % TWIGS;
-        into = (at - row) / 1.8 + high[n] * size[r];
-        if (into > 0) break;
-      }
-      dots[y * WOOD + x] = 175 * Math.exp(-2.6 * Math.max(0, into)) * (0.55 + 0.9 * light[n]);
-    }
-    return dots;
-  }
   /** Smooth random patterns that repeat: light from the right on spurs, patches, mist in two sizes. */
   relief() {
-    const pattern = (cells, tall = cells) => {
-      const knots = Float32Array.from({ length: cells * tall }, () => Math.random()), ease = (t) => t * t * (3 - 2 * t);
-      return (x, y) => {
-        x = ((x % 1) + 1) % 1 * cells; y = ((y % 1) + 1) % 1 * tall;
-        const i = Math.floor(x) % cells, j = Math.floor(y) % tall, u = ease(x % 1), v = ease(y % 1), at = (i, j) => knots[(j % tall) * cells + (i % cells)];
-        return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
-      };
-    };
     const [bend, broad, small, patch, mist, mists, wisps] = [[5], [8], [21, 16], [5], [8], [17], [19]].map((cells) => pattern(...cells)), dots = new Uint8Array(4 * GRAIN * GRAIN);
     for (let n = 0; n < GRAIN * GRAIN; n++) {
       const y = Math.floor(n / GRAIN) / GRAIN, x = (n % GRAIN) / GRAIN, w = x + 0.16 * bend(x, y);

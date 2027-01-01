@@ -7,7 +7,7 @@ const FINE = 512, TREES = 96, SHOWERS = 7;
 const LAKE = `
 uniform float waves, trees;
 uniform float stand[${SOUNDS}]; // 0 far to 1 near
-uniform sampler2D heights, wood, sight, usual;
+uniform sampler2D heights, wood, sight, usual, twigs, forests, slopes;
 uniform vec4 lake;          // wind speed in m/s, how much of it is a gust (0 to 1), roughness from rain, how far the wind has pushed the water
 uniform vec2 shower;        // share of places hit by a drop, how much the drops differ in size (mm)
 uniform vec4 turn[${SHOWERS}]; // drops fall in turns, each time on a shifted grid: shift, age (0 to 1), number
@@ -21,13 +21,6 @@ float billow(vec2 p) {
   const mat2 turn = mat2(1.6, 1.2, -1.2, 1.6);
   float sum = .5 * swirl(p).r; p = turn * p; sum += .27 * swirl(p).g; p = turn * p; sum += .15 * swirl(p).b;
   return sum + .08 * swirl(turn * p).a;
-}
-/** Folded rock: 0 on the back of a spur, more in the gullies; fine is how much small detail it has. */
-float crag(vec2 p, float fine) {
-  const mat2 turn = mat2(1.7, .9, -.9, 1.7);
-  p = mat2(.85, .53, -.53, .85) * p; // or folds would stand upright along the grid
-  float sum = abs(swirl(p).r - .5); p = turn * p; sum += .5 * abs(swirl(p).g - .5);
-  return fine > 0. ? sum + fine * abs(swirl(turn * p).b - .5) : sum;
 }
 
 vec3 sky(float y) {
@@ -108,21 +101,26 @@ vec3 land(vec2 p, float blur) {
   // ridges, from the near one to the far one, until nothing shines through any more
   vec3 c = vec3(0); float open = 1.;
   for (int i = count - 1; i >= 0 && open > .01; i--) {
-    vec4 rise = texture(heights, vec2((p.x * ${FINE - 1}. + .5) / ${FINE}., (float(i) + .5) / ${SOUNDS}.)); // smooth crest, rough crest, loudness
-    float inside = smoothstep(-edge, edge, rise.g - y) * smoothstep(0., .25, tint[i].a) * smoothstep(0., .09, rise.b); // no land where the sound is silent
+    vec4 rise = texture(heights, vec2((p.x * ${FINE - 1}. + .5) / ${FINE}., (float(i) + .5) / ${SOUNDS}.)); // smooth crest, rough crest, loudness, how far the whole ridge is lifted
+    float near = stand[i], k = float(i), tree = mix(.009, .0145, near), top = rise.g - y;
+    if (top < -tree) continue;
+    // firs stand on the crest and all over the slope; they move with the ridge as a whole
+    vec2 at = vec2(q.x + .377 * k, rise.a - y);
+    float across = ${TREE} / tree, lod = max(0., log2(${WOOD}. * across * edge) - .7);
+    if (top < edge) top += tree * smoothstep(.02, .07, rise.r) * textureLod(twigs, vec2(at.x * across, .5), lod + 1.).r;
+    float inside = smoothstep(-edge, edge, top) * smoothstep(0., .25, tint[i].a) * smoothstep(0., .02, rise.r); // no land where the sound is silent
     if (inside <= 0.) continue;
-    float near = stand[i], down = max(0., rise.r - y), h = rise.b, k = float(i);
+    vec4 rock = textureLod(slopes, vec2(at.x + (mod(k, 2.) * 1.3 - .65) * at.y, at.y) * .9 + .37 * k, 0.); // spurs run obliquely
+    float down = max(0., rise.r - y), h = rise.b, firs = textureLod(forests, vec2(at.x * across, (at.y + .05 * rock.b) / tree / ${DEPTH}.), lod).r;
     vec3 hue = tint[i].rgb;
-    // spurs run down from the crest; what faces the sun or the moon is lit, clouds soften it
-    vec2 spur = vec2(q.x * 10. + k * 11. + 1.5 * swirl(vec2(q.x * 3.1 + k * 7., down * 3.1)).b - down * sin(k * 2. + q.x * 3.), down * 4.6 + k * 5.);
-    float fine = .28 - .28 * smoothstep(.08, .22, down); // the mist hides it farther down
-    float relief = crag(spur + vec2(.16 * side, -.12), fine) - crag(spur, fine);
+    // what faces the sun or the moon is lit, the whole flank and the spurs on it; clouds soften it
     float lean = 4. * (rise.r - texture(heights, vec2(p.x + .02 * side, (k + .5) / ${SOUNDS}.)).r);
-    float lit = mix(smoothstep(-.34, .46, 1.5 * relief + lean), .45, .55 * cloud);
+    float relief = side * (rock.r - .5) + .5 * (rock.g - .5), lit = mix(clamp(.44 + .30 * lean / (1. + abs(lean)) + 1.4 * relief, 0., 1.), .45, .35 * cloud);
     vec3 body = mix(mix(hue * vec3(.50, .54, .62), mix(hue * 1.15, shine, .26), lit), hue * mix(vec3(.13, .16, .21), vec3(.72), lit), night);
+    body *= (1.12 - .28 * rock.b) * mix(1., .40 + 1.45 * firs, (.8 + .2 * near) * (.5 + .5 * smoothstep(.22, .50, rock.b))); // the wood has clearings
     // farther ridges are paler, and mist stands in the valleys, more of it in the rain
-    body = mix(body, haze, .32 * (1. - near) + .60 * (1. - .35 * near) * smoothstep(.02, .36 - .14 * cloud, down + .10 * relief));
-    body += mix(hue, shine, .45) * mix(.26 + .24 * cloud, .34 + .32 * cloud, night) * exp(-down * 38.) * (.35 + .65 * lit) * smoothstep(0., .5, h); // light along the crest
+    body = mix(body, mix(haze, hue, .16 - .08 * night), .30 * (1. - near) + .54 * (1. - .35 * near) * smoothstep(.04, .42 - .14 * cloud, down + .16 * (rock.a - .5)));
+    body += mix(hue, shine, .45) * mix(.26 + .24 * cloud, .34 + .32 * cloud, night) * exp(-max(0., top) * 45.) * (.35 + .65 * lit) * smoothstep(0., .5, h); // light along the crest
     float off = (p.x - flash.x) * wide;
     body += SPARK * flash.y * exp(-down * 18.) * exp(-off * off * mix(6., 1., flash.w)) * .55; // lightning behind it
     c += open * inside * body;
@@ -272,14 +270,14 @@ function rolling(x, seed) {
 PICTURES.lake = class {
   static label = "Mountain lake";
   constructor(view) {
-    const { gl } = view, samplers = { heights: 4, wood: 5, sight: 6, usual: 7 };
+    const { gl } = view, samplers = { heights: 4, wood: 5, sight: 6, usual: 7, twigs: 8, forests: 9, slopes: 10 };
     Object.assign(this, { view, drift: 0, row: view.row });
     this.passes = [LAND, WATER].map((fragment) => view.program(fragment, { samplers }));
-    this.crests = new Float32Array(4 * FINE * SOUNDS); // smooth crest, rough crest, loudness, unused
+    this.crests = new Float32Array(4 * FINE * SOUNDS); // smooth crest, rough crest, loudness, how far the ridge is lifted
     this.wood = new Float32Array(TREES);
     this.spread = Float32Array.from({ length: TREES }, (_, n) => 0.55 + 0.6 * (Math.sin(n * 12.9898) * 43758.5453 % 1 + 1) % 1);
     this.lasting = Float32Array.from(view.power, height); // how high every pitch was on average in the last seconds
-    for (const layer of view.layers) Object.assign(layer, { foot: 0, depth: 0 });
+    for (const layer of view.layers) Object.assign(layer, { foot: 0, depth: 0, lift: 0 });
     view.texture(4, { inner: gl.RGBA16F, width: FINE, tall: SOUNDS });
     view.texture(5, { inner: gl.R16F, width: TREES, tall: 1, filter: gl.NEAREST });
     // the land as the lake sees it, with smaller and smaller copies for blurred reflections
@@ -293,6 +291,27 @@ PICTURES.lake = class {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // what to take off the heights in past; a new lake takes the sounds of now for the usual ones
     view.texture(7, { inner: gl.R8, width: POINTS, tall: PAST, up: gl.REPEAT, data: Uint8Array.from({ length: POINTS * PAST }, (_, n) => this.hidden(n % POINTS, 1)) });
+    const row = conifers(), smaller = () => { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D); };
+    view.texture(8, { inner: gl.R8, width: TWIGS, tall: 1, across: gl.REPEAT, data: Uint8Array.from(row.high, (v) => 255 * v) });
+    smaller();
+    view.texture(9, { inner: gl.R8, width: WOOD, tall: WOOD / 2, across: gl.REPEAT, up: gl.REPEAT, data: woods(row) });
+    smaller();
+    view.texture(10, { inner: gl.RGBA8, width: GRAIN, tall: GRAIN, across: gl.REPEAT, up: gl.REPEAT, data: this.slopes() });
+  }
+  /** A piece of mountains that repeats: how much it rises to the left and upwards, patches, mist. */
+  slopes() {
+    const [bend, sway, broad, small, tiny, patch, mist] = [[3], [4], [3, 2], [7, 5], [15, 11], [6], [7]].map((cells) => pattern(...cells)), high = new Float32Array(GRAIN * GRAIN), dots = new Uint8Array(4 * GRAIN * GRAIN);
+    const spur = (v) => 1 - Math.abs(2 * v - 1);
+    for (let n = 0; n < GRAIN * GRAIN; n++) {
+      const x = (n % GRAIN) / GRAIN, y = Math.floor(n / GRAIN) / GRAIN, u = x + 0.22 * bend(x, y) + 0.05 * tiny(y, x), v = y + 0.22 * sway(x, y), first = spur(broad(u, v)), second = spur(small(u, v));
+      high[n] = first + first * second * (0.55 + 0.45 * spur(tiny(u, v))); // spurs branch off from bigger ones
+    }
+    for (let n = 0; n < GRAIN * GRAIN; n++) {
+      const x = n % GRAIN, y = n - x, left = high[y + ((x + 2) % GRAIN)] - high[y + ((x + GRAIN - 2) % GRAIN)], up = high[(n + 2 * GRAIN) % high.length] - high[(n + high.length - 2 * GRAIN) % high.length];
+      dots.set([left, up].map((rise) => 255 * Math.min(1, Math.max(0, 0.5 - 1.8 * rise))), 4 * n);
+      dots.set([patch, mist].map((some) => 255 * some(x / GRAIN, y / GRAIN / GRAIN)), 4 * n + 2);
+    }
+    return dots;
   }
   resize(W, H) {
     const { gl } = this.view;
@@ -309,7 +328,7 @@ PICTURES.lake = class {
       layer.foot += (foot - layer.foot) * settle;
       layer.depth += (near - layer.depth) * settle;
       layer.start = 4 * FINE * n;
-      this.rise(layer);
+      this.rise(layer, toward);
     });
     const trees = Math.min(TREES, Math.max(30, Math.round(width / 17)));
     for (let n = 0; n < trees; n++) {
@@ -371,24 +390,45 @@ PICTURES.lake = class {
     }).flat();
     return { lake: [speed, Math.min(1, Math.max(0, (speed - usual) / (1.5 + 0.6 * usual))), 0.0006 * fall, this.drift], turns };
   }
-  /** The crest of a ridge: a curve through the loudness of its pitches on rolling land, plus some rock. */
-  rise({ foot, presence, now, ground, start }) {
-    const { crests, view: { room } } = this;
+  /** The crest of a ridge: a curve through the loudness of its pitches on rolling land, with a foot that runs out on both sides, plus some rock. */
+  rise(layer, toward) {
+    const { foot, presence, now, ground, start } = layer, { crests, view: { room } } = this, last = start + 4 * (FINE - 1);
     for (let i = 0; i < FINE; i++) {
-      const h = presence * Math.max(0, course(now, (i / (FINE - 1)) * (POINTS - 1))), up = Math.min(1, h / 0.3), grown = up * up * (3 - 2 * up);
-      const smooth = foot * (0.1 + 0.9 * grown) + ground[2 * i] * (0.3 + 0.7 * grown) + h * room, n = start + 4 * i;
-      crests[n] = smooth;
-      crests[n + 1] = smooth + ground[2 * i + 1] * (0.3 + 1.6 * h);
+      const h = presence * Math.max(0, course(now, (i / (FINE - 1)) * (POINTS - 1))), up = Math.min(1, h / 0.3), n = start + 4 * i;
+      crests[n] = (foot + ground[4 * i]) * up * up * (3 - 2 * up) + h * room;
       crests[n + 2] = h;
     }
+    for (const way of [4, -4]) for (let n = way > 0 ? start + 4 : last - 4; n >= start && n <= last; n += way) {
+      const fall = ground[n - start + 3];
+      crests[n] = Math.max(crests[n], crests[n - way] * fall);
+      crests[n + 2] = Math.max(crests[n + 2], crests[n + 2 - way] * fall);
+    }
+    let sum = 0, squares = 0;
+    for (let i = 0; i < FINE; i++) {
+      const n = start + 4 * i, smooth = crests[n];
+      crests[n + 1] = smooth * (1 + ground[4 * i + 2]) + ground[4 * i + 1] * Math.min(1, 8 * smooth);
+      sum += smooth;
+      squares += smooth * smooth;
+    }
+    layer.lift += ((sum && squares / sum) - layer.lift) * toward(1.2); // slowly, or the woods would tremble
+    for (let n = start + 3; n <= last + 3; n += 4) crests[n] = layer.lift;
   }
   /** The land itself keeps its shape on every screen width. */
   terrain(wide) {
+    this.across = wide;
+    const jag = (x, seed) => Math.abs(2 * rolling(x, seed) - 1);
     for (const layer of this.view.layers) {
-      layer.ground = Float32Array.from({ length: 2 * FINE }, (_, n) => {
-        const x = ((n >> 1) / FINE) * wide, seed = layer.index;
-        return n % 2 ? 0.010 * (rolling(60 * x, seed) - 0.5) + 0.006 * (rolling(170 * x, seed + 50) - 0.5) : 0.022 * rolling(3.1 * x, seed + 7) + 0.010 * rolling(9 * x, seed + 20);
-      });
+      const seed = layer.index;
+      layer.ground = new Float32Array(4 * FINE);
+      for (let i = 0; i < FINE; i++) {
+        const x = (i / FINE) * wide;
+        layer.ground.set([
+          0.022 * rolling(3.1 * x, seed + 7) + 0.010 * rolling(9 * x, seed + 20), // hills
+          0.008 * (rolling(60 * x, seed) - 0.5), // rock
+          0.12 * (rolling(4.3 * x, seed + 60) - 0.5) + 0.07 - 0.17 * jag(7 * x, seed + 30) * rolling(5 * x, seed + 70) - 0.13 * jag(19 * x, seed + 40) * rolling(11 * x, seed + 80), // peaks, as a share of the height
+          Math.exp((-9 * (0.6 + 1.5 * rolling(15 * x, seed + 90) ** 2) * wide) / FINE), // what is left of a height one step farther on
+        ], 4 * i);
+      }
     }
   }
   /** The names stand on the highest point of their ridge; while a sound is silent and has none, they wait faintly where they were. */
