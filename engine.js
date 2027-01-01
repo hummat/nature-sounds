@@ -1605,7 +1605,7 @@ const BIRDS = {
   // a quiet chatter that runs up into full flute notes, never the same twice; sung a bit lower than measured
   blackcap: {
     places: [[0.3, 14, 4], [-0.65, 45, 7]], bout: [[50, 180], [30, 100]], answer: 0.2, second: 2.5,
-    types: [300, 500], strophes: [1, 1], pause: [2.5, 7], tune: 0.6, shift: -1.5, voice: { rough: [0.15, 300], wet: 0.12, fade: 0.006 },
+    types: [300, 500], strophes: [1, 1], pause: [2.5, 7], tune: 0.6, shift: -1.5, voice: { rough: [0.15, 300], wet: 0.55, fade: 0.006 },
     stages: [{ repeats: [1, 1] }],
   },
   // a hedge and a gutter, each with a group of its own
@@ -3545,7 +3545,7 @@ class Engine {
       const place = { ...group, members: undefined, x: group.x + member.dx, y: group.y + member.dy, z: group.z + member.dz };
       const gaps = all ? [0.2, 0.6] : [0.3, 1.4], effort = uniform(0.45, 1);
       for (let at = uniform(0.002, all ? 0.3 : seconds / 2); at < seconds;) {
-        const more = { wait: at, shift: member.pitch * 0.89 * uniform(0.95, 1.05), stretch: uniform(0.85, 1.2), loud: 0.9 * effort * uniform(0.7, 1), bright: 0, wet: 0.12 };
+        const more = { wait: at, shift: member.pitch * 0.89 * uniform(0.95, 1.05), stretch: uniform(0.85, 1.2), loud: 0.9 * effort * uniform(0.7, 1), bright: 0, wet: 0.25 };
         for (const line of own.lines) {
           // each line is a band, some wider than others: as wide and as noisy as in the recordings
           const sung = this.chirp(call, name, place, smear(line, uniform(0.02, 0.08)), { ...more, wait: more.wait + line.at * more.stretch, loud: more.loud * uniform(0.75, 1.15), fade: 0.004, rough: [0.5 * uniform(0.7, 1.3), 450] });
