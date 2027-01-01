@@ -32,7 +32,7 @@ const PRESETS = {
   "Dawn chorus": { original: 0.4, forest: 0.2, thrush: 0.35, blackbirds: 0.3, greattit: 0.15, chaffinch: 0.15, strength: 0.12, brightness: -0.35 },
   "Under the roof": { roof: 0.6, distant: 0.3, plinks: 0.3, creak: 0.6, dove: 0.25, original: 0.35, brightness: -0.35 },
   "Gale in the pines": { forest: 0.6, creak: 1, open: 0.2, raven: 0.35, distant: 0.15, strength: 0.5, swing: 1.8, brightness: -0.35 },
-  "Autumn garden": { robin: 0.35, crane: 0.25, raven: 0.25, original: 0.3, forest: 0.2, strength: 0.16, brightness: -0.35 },
+  "Autumn garden": { robin: 0.35, crane: 0.25, geese: 0.18, raven: 0.25, original: 0.3, forest: 0.2, strength: 0.16, brightness: -0.35 },
   "Calm bay": { swell: 0.6, breakers: 0.2, gulls: 0.45, swift: 0.2, original: 0.35, strength: 0.15, spacing: 7.5, brightness: -0.35 },
   "Forest morning": { forest: 0.7, original: 0.3, blackbirds: 0.25, cuckoo: 0.3, pigeon: 0.4, woodpecker: 0.4, strength: 0.15 },
   "Summer storm": { thunder: 1, lightning: 1, distance: 0.6, strikes: 2.5, power: 0.85, drops: 0.33, heavy: 0.35, leaves: 0.3, distant: 0.32, forest: 0.25, strength: 0.4, swing: 1, brightness: -0.35 },
