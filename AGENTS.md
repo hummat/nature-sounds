@@ -22,6 +22,7 @@
 - After a change in `engine.js` or `model.json`, run `node profiles.mjs && node build.mjs`. For everything else, `node build.mjs` is enough.
 - `site/index.html` has to work when opened from disk, offline after one visit, in Chromium and Firefox, from 320 px width, and by day and night.
 - No backticks in comments inside the shader strings in `view.js` and `pictures/`. They end the string and break the page.
+- Every picture keeps its rules by day and at night: one colour per kind of sound, pitch in one direction, louder is clearly more. Day and night are different scenes in the same geometry. Gusts and single calls come from `view.js` (`frame.calls`, `frame.gust`, the uniforms `gusts` and `calls`), so that sound and picture move together. None may need more than 1.1 times the lake's time per frame.
 - Moving a slider locks it, and random mixes must not touch locked settings. A new slider has to follow that too.
 - `README.md` and the page say what the app does now, in plain words: no "I" or "we", no history, no em dashes.
 

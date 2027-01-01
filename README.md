@@ -38,13 +38,13 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **In front or all around:** sounds come from the front, from around you or from everywhere. Around you are the woods, the animals, the wind and the rain. Rain on a roof or a tent comes from above, and the brook runs past. Waves, whales and everything else in the water stay ahead, as on a beach. With "Everywhere", they are all around you too.
 
-**The picture** shows what you hear: which sounds play, how high or low each one is, and how loud. Choose one under "You see", or let the page show another one every 10 minutes:
+**The picture** shows what you hear: which sounds play, how high or low each one is, and how loud. Gusts, rain, lightning and single calls move through it while you hear them. By day, each picture is a different scene than at night. Choose one under "You see", or let the page show another one every 10 minutes:
 
-- **Mountain lake:** every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix. The lake holds the calls and gusts of the last half minute. Without wind it's a mirror, and a storm covers it with dark waves and white crests. Rain draws rings on it, more and bigger ones the harder it falls.
-- **Northern lights:** every sound is a curtain of light, again from low on the left to high on the right. It gets taller and brighter where the sound is louder.
-- **Receding land:** the nearest ridge is what you hear now. The ridges behind it are older, up to half a minute at the horizon, so you can watch a cuckoo's call move away as a row of peaks.
-- **Star trails:** high tones circle close to the pole star, low ones far out. The line from the pole star outwards is now, and the trails turn away from it. By day, this is an old star chart.
-- **Halo:** every sound is a ring around the moon or the sun. Low tones are at its left end and high ones at its right end, and louder ones shine further outwards.
+- **Mountain lake:** every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix. The lake holds the calls and gusts of the last half minute. Without wind it's a mirror, and a storm covers it with dark waves and white crests. Rain draws rings on it, more and bigger ones the harder it falls. By day, sunbeams come through the mist and birds fly by; at night, the crests glow and fireflies come out.
+- **Northern lights:** every sound is a curtain, again from low on the left to high on the right, and it gets taller and brighter where the sound is louder. At night these are northern lights over a fjord in the snow, by day sunlit rain over a meadow in flower.
+- **Receding land:** the nearest ridge is what you hear now. The ridges behind it are older, up to half a minute at the horizon. By day, a cuckoo's call moves away through the fog as a row of coloured peaks. At night every call is a light that wanders off to the horizon.
+- **Star trails:** high tones circle close to the middle, low ones far out. The line leading outwards is now, and the past turns away from it. At night these are star trails above a lake, and calls flare up like meteors. By day you look down into a pond, where each sound drops petals or leaves that drift around and sink.
+- **Halo:** every sound is a ring around the sun or the moon. Low tones are at its left end and high ones at its right end, and louder ones shine further outwards. The waves below bring in the sound of the last half minute, and at night plankton makes them glow.
 
 **Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place (coast, forest, mountains, a pond or a city street), a time of day and the weather, and then follows a few rules: strong wind makes the waves break, most birds sing where, when and in which season they do in Central Europe, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
 
@@ -88,7 +88,8 @@ Then open `site/index.html`. A push to `main` publishes the same folder, unless 
 | `player.js` | computes the sound ahead of time in the background, so that slow phones don't stutter |
 | `presets.js` | the presets |
 | `page.html`, `style.css`, `app.js` | the page and its controls |
-| `view.js` | what all pictures share: the sounds at each pitch, lightning and names |
+| `view.js` | what all pictures share: the sounds at each pitch, gusts, single calls, lightning and names |
+| `swarm.js` | birds, seeds and fireflies, which several pictures share |
 | `pictures/` | the pictures to choose from, one file each |
 | `map.js` | the pictures under "Behind the sound" |
 | `profiles.json` | typical loudness of each sound per pitch, shown before you press play; `node profiles.mjs` recreates it |
