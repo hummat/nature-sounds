@@ -54,7 +54,7 @@ function weather(last) {
     distance = last.distance + (coming ? -1 : 1) * uniform(0.8, 1.9);
     if (distance < FAR) storm = clamp(last.storm + near(-0.2, 0.2), 0.3, 1);
     distance = clamp(distance, -0.7, FAR);
-  } else if (chance(0.12 + 0.2 * warm)) {
+  } else if (chance((0.12 + 0.2 * warm) * (last ? 0.25 : 1))) { // one that drifts by stays for several mixes, so it may come only rarely
     storm = near(0.3, 1);
     if (!last) { coming = chance(0.5); distance = uniform(-0.5, 3.8); }
   }
