@@ -59,7 +59,7 @@ class Swarm {
   }
 
   /** The flock roams through its box, turns to where a bird calls and bursts apart at lightning. */
-  fly({ gone, calls, level, rain, gust, shine: [spot, glow], width }, tall) {
+  fly({ gone, calls, level, rain, gust, shine: [spot, glow], width }, tall, corner) {
     const { birds, view } = this, { time } = view, wide = width / tall, many = Math.min(1, 2.2 * level("birds")) * (1 - 0.8 * rain) * (1 - view.night) * view.alive;
     const song = calls.findLast((call) => call.layer.group === "birds" && call.age < 4);
     const goal = song && song.age < 2.5 ? { x: song.at, y: 0.35 + 0.3 * song.seed } : { x: 0.5 + 0.46 * Math.sin(time * 0.13 + 1) * Math.cos(time * 0.047), y: 0.45 + 0.30 * Math.sin(time * 0.19) };
@@ -81,6 +81,7 @@ class Swarm {
       ax += (will * gx) / far + 0.10 * gust; ay += (will * gy) / far;
       if (glow > 0.05) { const dx = (b.x - spot) * wide, away = Math.hypot(dx, b.y) + 0.1; ax += (2.5 * glow * dx) / away; ay += (1.2 * glow * (b.y - 0.1)) / away; }
       if (b.y < 0.1) ay += 2 * (0.1 - b.y); else if (b.y > 0.85) ay -= 3 * (b.y - 0.85);
+      if (b.x < corner.x && b.y < corner.y) { ax += 1.2; ay += 0.8; } // around the title
       b.u += ax * gone; b.v += ay * gone;
       const speed = Math.hypot(b.u, b.v) || 1e-3, want = Math.min(0.34, Math.max(0.15, speed)) * b.pace;
       b.u *= want / speed; b.v *= (0.985 * want) / speed;
@@ -104,21 +105,24 @@ class Swarm {
         if (age < 1.5 + seconds && Math.abs(off) < 0.07) s.phase += (1 - (s.phase % 1)) * Math.min(1, gone * 9 * (0.5 + loud));
       }
       const t = s.phase % 1; // up quickly, down slowly
-      s.lit = (t < 0.06 ? t / 0.06 : Math.exp(-(t - 0.06) * 4.5)) * (1 - 0.95 * rain) * (1 - 0.6 * Math.min(1, 1.6 * wind));
+      s.lit = (t < 0.06 ? t / 0.06 : Math.exp(-(t - 0.06) * 4.5)) * Math.max(0, 1 - 2.5 * rain) * (1 - 0.6 * Math.min(1, 1.6 * wind));
     }
   }
   /**
    * Move them on and draw them. `sky` and `ground`: top and bottom of the room for birds and for seeds or fireflies, in CSS
    * pixels; `mirror`: a waterline and how clearly it mirrors them; `feather`, `seed` and `glow`: colours; `size`: of a bird.
    */
-  draw(frame, { sky, ground, mirror: [line, clear] = [0, 0], feather = [0.10, 0.16, 0.18], seed = [1, 0.96, 0.84], glow = [0.78, 0.95, 0.30], size = 11 }) {
-    const { view, data, pass: { program, uniforms: u } } = this, { gl, night } = view, { width, tall, scale, rain } = frame;
-    if (!view.calm.matches) { this.fly(frame, sky[1] - sky[0]); this.drift(frame, ground[1] - ground[0]); }
+  draw(frame, { sky: [top, low], ground, mirror: [line, clear] = [0, 0], feather = [0.10, 0.16, 0.18], seed = [1, 0.96, 0.84], glow = [0.78, 0.95, 0.30], size = 11 }) {
+    const { view, data, pass: { program, uniforms: u } } = this, { gl, night, title } = view, { width, tall, scale, rain } = frame;
+    if (title.right > 0.7 * width) top = Math.min(low - 60, Math.max(top, title.bottom + 12)); // no room beside it
+    const room = low - top, corner = { x: (title.right + 24) / width, y: (title.bottom + 16 - top) / room };
+    if (!view.calm.matches) { this.fly(frame, room, corner); this.drift(frame, ground[1] - ground[0]); }
     let n = 0;
     const put = (...values) => data.set(values, 8 * n++), small = Math.min(1, 0.55 + width / 2400);
     for (const b of this.birds) {
       const far = 0.7 + 0.6 * b.y; // the higher the farther
-      put(b.x * width, sky[0] + b.y * (sky[1] - sky[0]), size * 1.6 * small * b.size * far, Math.max(-0.5, Math.min(0.5, b.v * 2 * Math.sign(b.u))), 0.25 + 0.75 * Math.sin(b.beat), b.here * (0.55 + 0.35 * b.y) * (1 - night), 1, 1 + 0.5 * (1 - b.y));
+      const inside = Math.min(corner.x - b.x, (corner.y - b.y) * room / width), shown = b.here * Math.min(1, Math.max(0, 1 - 30 * inside)); // behind the title they vanish
+      put(b.x * width, top + b.y * room, size * 1.6 * small * b.size * far, Math.max(-0.5, Math.min(0.5, b.v * 2 * Math.sign(b.u))), 0.25 + 0.75 * Math.sin(b.beat), shown * (0.55 + 0.35 * b.y) * (1 - night), 1, 1 + 0.5 * (1 - b.y));
     }
     for (const s of this.specks) {
       const near = 0.4 + 0.6 * s.y, bright = 0.45 + 0.35 * Math.sin(s.seed * 7 + view.time * 1.3);
