@@ -1453,16 +1453,16 @@ class Strike {
 }
 
 /** The mixable layers of each sound; every layer has its own level from 0 to 1. */
-const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal", "car", "window", "street"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "bittern", "eagleowl", "hoopoe", "geese", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals", "bellied", "snipe", "stork", "dove", "blackcap", "sparrows", "jackdaws"], brook: ["brook"], fire: ["campfire"] };
+const LAYERS = { wind: ["original", "open", "mountain", "forest", "creak"], waves: ["swell", "breakers"], rain: ["distant", "drops", "plinks", "heavy", "leaves", "tent", "roof", "metal", "car", "window", "street"], storm: ["thunder"], animals: ["blackbirds", "cuckoo", "pigeon", "woodpecker", "loon", "owl", "raven", "gulls", "greattit", "chaffinch", "thrush", "chiffchaff", "oriole", "swift", "crane", "curlew", "nightjar", "nightingale", "robin", "wren", "skylark", "bittern", "eagleowl", "hoopoe", "geese", "crickets", "frogs", "toads", "wolves", "cowbells", "bees", "whales", "seals", "bellied", "stork", "dove", "blackcap", "sparrows"], brook: ["brook"], fire: ["campfire"] };
 /** Makes equal levels about equally loud to the ear, in dB. It includes how far away each sound usually is. */
 const BALANCE = {
   original: -6, open: -3, mountain: -7, forest: -4, swell: -3, breakers: -6.5, distant: 0, drops: 3.5, plinks: 5.5, heavy: 2.4, leaves: 3.5, tent: 6, roof: 3.7, metal: -2.6, car: 6, window: 6,
   thunder: 15, blackbirds: -6, cuckoo: 3, pigeon: -6.9, woodpecker: 2, loon: -1.7, owl: -4, crickets: -22.8, frogs: -12.7, wolves: 5,
   raven: 0.5, gulls: -7.6, toads: -9.5, cowbells: -8, bees: -21.5, whales: 3.5,
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
-  deer: 1.5, seals: 3.8, bellied: -9, snipe: -4, stork: 2, bittern: 7, eagleowl: 4, hoopoe: 0, geese: 4,
+  deer: 1.5, seals: 3.8, bellied: -9, stork: 2, bittern: 7, eagleowl: 4, hoopoe: 0, geese: 4,
   brook: 2.8, campfire: 13.5, creak: 10, street: 3.5,
-  dove: -7, blackcap: -4, sparrows: -6, jackdaws: -4,
+  dove: -7, blackcap: -4, sparrows: -6,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -1565,8 +1565,6 @@ const BIRDS = {
   swift: { sing: "screamingParty", places: [[0, 18, 12]], bout: [[30, 100], [20, 90]], pause: [3, 18], shift: -4 },
   crane: { sing: "flock", places: [[0, 200, 130]], bout: [[200, 500], [60, 200]] },
   nightjar: { sing: "churr", places: [[-0.45, 90, 5], [0.65, 170, 8]], bout: [[60, 200], [20, 90]] },
-  // circles high over its marsh and dives again and again, about every ten seconds (set by hand)
-  snipe: { sing: "display", places: [[0.1, 45, 40]], bout: [[60, 180], [40, 150]], pause: [4, 11] },
   // on a nest on a roof, and another one farther off
   stork: { sing: "clatter", places: [[0.35, 35, 10], [-0.6, 100, 12]], bout: [[60, 200], [50, 200]], pause: [8, 35], answer: 0.35 },
   // on roofs and aerials
@@ -1579,7 +1577,6 @@ const BIRDS = {
   },
   // a hedge and a gutter, each with a group of its own
   sparrows: { sing: "chatter", places: [[0.45, 9, 1.5], [-0.55, 16, 4]], bout: [[40, 150], [20, 90]] },
-  jackdaws: { sing: "roofFlock", places: [[0, 25, 14]], bout: [[40, 120], [30, 120]], pause: [2, 12] },
   // heard over kilometres: far off in the reeds, and on a cliff with the female farther off
   bittern: { sing: "booming", places: [[0.35, 400, 0.5]], bout: [[60, 200], [30, 120]] },
   eagleowl: { sing: "hooting", places: [[-0.4, 350, 30], [0.6, 550, 25]], bout: [[100, 300], [60, 240]] },
@@ -2129,75 +2126,6 @@ class Churr {
       block[i] += strength * smoothstep(Math.min(1, at / rise)) * left * left * (1 + 0.5 * breath[i]) * sine(phase);
     }
     Object.assign(this, { age, at, span, next, phase: phase - Math.floor(phase), step, slope, strength });
-    return true;
-  }
-}
-
-/** Overtones of a snipe's drumming, from the drumming tone upwards, in dB; after the recordings, the upper ones set lower here. */
-const FLUTTER = [0, -11, -10, -19, -21, -28].map((db) => 10 ** (db / 20));
-
-/**
- * One dive of a drumming snipe. The two outer tail feathers, spread out, flutter like flags in the air rushing past, and
- * the faster the bird flies, the higher and louder they hum (van Casteren et al. 2010). The bird trembles its wings as it
- * dives, which shades the tail about eleven times a second, so that the hum bleats: in each beat the pitch arches and the
- * loudness swells and falls. Recorded dives last 1.3 to 2.4 s, begin near 260 to 320 Hz and rise by about a sixth, with
- * 9.5 to 13 beats a second. `path(seconds)` is where the bird is, `pitch` the hum at full speed.
- */
-class Drumming {
-  constructor({ wait = 0, loud, pitch, length, path }) {
-    Object.assign(this, {
-      wait, loud, pitch, length, path, place: path(0), age: 0, phase: 0, beat: Math.random(), pace: uniform(10, 12.5), strength: 1,
-      arch: uniform(0.07, 0.11), dip: uniform(0.28, 0.44), peak: uniform(0.55, 0.75), now: 0, step: 0, low: 0,
-    });
-  }
-  play(block, rate) {
-    if (!this.waver) { // no two beats and no two overtones stay alike
-      const dt = block.length / rate;
-      this.waver = FLUTTER.map(() => new Smooth(0.15, dt));
-      this.levels = new Float64Array(FLUTTER.length);
-      this.breath = new Breath(rate, 180);
-      this.air = new Breath(rate, 700);
-    }
-    let i = 0;
-    if (this.wait > 0) {
-      i = Math.min(block.length, Math.ceil(this.wait * rate));
-      this.wait -= i / rate;
-      if (i === block.length) return true;
-    }
-    const { waver, levels, peak } = this, breath = this.breath.next(), air = this.air.next();
-    const tones = waver.map((w, n) => FLUTTER[n] * 10 ** ((3 * clamp(w.next(), -2, 1.5)) / 20));
-    while (i < block.length) {
-      const u = this.age / rate / this.length;
-      if (u >= 1) return false;
-      const size = Math.min(16, block.length - i), until = i + size;
-      this.beat += (this.pace * (1 + 0.12 * u) * size) / rate;
-      if (this.beat >= 1) { // a new beat of the wings, never quite like the last
-        this.beat -= 1;
-        this.strength = uniform(0.75, 1.1);
-        this.pace *= uniform(0.96, 1.04);
-        this.pace = clamp(this.pace, 9.5, 13);
-      }
-      // the speed rises as it dives and falls as it pulls out, and with it pitch and loudness
-      const speed = u < peak ? smoothstep(u / peak) : 1 - 0.55 * smoothstep((u - peak) / (1 - peak));
-      const wing = sine(0.5 * this.beat);
-      const goal = this.pitch * (0.82 + 0.18 * speed) * (1 + this.arch * (wing - 0.64)) / rate;
-      const level = this.loud * speed * Math.sqrt(speed) * smoothstep(Math.min(1, 6 * u, 5 * (1 - u))) * (this.dip + (1 - this.dip) * wing * wing * this.strength);
-      const from = this.now, climb = (level - from) / size, glide = (goal - (this.step || goal)) / size;
-      let { phase } = this, step = this.step || goal, loud = from;
-      for (let n = 0; n < levels.length; n++) levels[n] = tones[n];
-      for (; i < until; i++) {
-        phase += (step += glide);
-        loud += climb;
-        // the fluttering vanes hum unsteadily, and the air rustles past them
-        this.low += 0.04 * (air[i] - this.low);
-        block[i] += loud * (overtones(levels, phase) * (1 + 0.55 * breath[i]) + 0.14 * (air[i] - this.low));
-      }
-      this.phase = phase - Math.floor(phase);
-      this.step = step;
-      this.now = loud;
-      this.age += size;
-    }
-    this.place = this.path(this.age / rate);
     return true;
   }
 }
@@ -3567,48 +3495,6 @@ class Engine {
     state.wait = logUniform([0.4, 6]);
   }
 
-  /**
-   * A few jackdaws on and over the roofs: they call "chack" in bursts of 2 to 4, one bird answering the other, with
-   * faint ones from further back between them; now and then a longer "kyow". Mostly the flock is on its way past, at
-   * about 9 m/s. Pitched half a semitone down, set by hand.
-   */
-  roofFlock(name, state, { call, tell }) {
-    const def = BIRDS[name], [[, far, z]] = def.places, calls = this.measured.jackdaws;
-    const long = calls.filter((c) => c.seconds >= 0.06), short = calls.filter((c) => c.seconds < 0.06);
-    const flying = Math.random() < 0.65, seconds = flying ? uniform(9, 18) : uniform(4, 10);
-    const way = Math.random() < 0.5 ? -1 : 1, speed = uniform(7, 11), closest = far * uniform(0.6, 1.5), height = z * uniform(0.7, 1.4);
-    const group = { x: flying ? -way * Math.min(60, (speed * seconds) / 2) : uniform(-18, 18), y: closest, z: height, behind: Math.random() < 0.5, up: true };
-    const birds = Array.from({ length: flying ? count([4, 8]) : count([2, 4]) }, () => ({
-      dx: uniform(-12, 12), dy: uniform(-8, 8), dz: uniform(-3, 3), pitch: 0.97 * uniform(0.93, 1.07), chack: any(short), kyow: any(long),
-    }));
-    let first, last = -1;
-    const say = (start, loud) => {
-      let n = Math.floor((birds.length - 1) * Math.random());
-      if (n >= last) n++;
-      const bird = birds[(last = n % birds.length)], kyow = Math.random() < 0.22, own = kyow ? bird.kyow : bird.chack;
-      const made = mixNote(own, kinship(own, kyow ? long : short));
-      const more = {
-        wait: start, shift: bird.pitch * uniform(0.94, 1.06), stretch: kyow ? uniform(1.3, 1.7) : uniform(1.2, 1.6),
-        loud: 1.6 * loud, bright: 0, rough: [0.45, 220], air: [0.08, 900, 2600], fade: 0.016, wet: 0.03,
-      };
-      const sung = flying
-        ? this.chirp(call, name, group, made, { ...more, path: (t) => ({ x: clamp(way * speed * (start + t - seconds / 2) + bird.dx, -60, 60), y: closest + bird.dy, z: height + bird.dz }) }, Passing)
-        : this.chirp(call, name, { ...group, x: group.x + bird.dx / 3, y: group.y + bird.dy / 3 }, made, more);
-      first ??= sung;
-    };
-    for (let at = uniform(0.002, 0.3); at < seconds; at += logUniform([0.4, 1.6])) {
-      for (let times = count([2, 4]); times > 0 && at < seconds; times--) {
-        say(at, uniform(0.55, 1));
-        if (Math.random() < 0.35) say(at + uniform(0.08, 0.2), uniform(0.12, 0.3));
-        at += uniform(0.18, 0.4);
-      }
-    }
-    state.birds = [group];
-    state.busy = seconds;
-    if (first) tell(first, seconds);
-    state.wait = logUniform(def.pause);
-  }
-
   /** Keep the flock of `state` flying on; once it has passed, the next one takes a while. */
   soar(state) {
     const flight = state.flight, [flock] = state.birds;
@@ -3870,25 +3756,6 @@ class Engine {
   }
 
   /**
-   * One dive of a snipe on its way round its patch of sky: it climbs unheard, turns over and comes down fast, about 25
-   * degrees steep, so that the drumming comes closer, passes and leaves.
-   */
-  display(name, state, { call, tell }) {
-    const def = BIRDS[name], [[pan, far, z]] = def.places;
-    state.angle = (state.angle ?? uniform(0, 2 * Math.PI)) + uniform(1.2, 2.4);
-    const centre = spot(pan, far, z), radius = uniform(15, 40), length = uniform(1.9, 2.8);
-    const from = { x: centre.x + radius * Math.cos(state.angle), y: Math.max(10, centre.y + radius * Math.sin(state.angle)), z: centre.z * uniform(0.85, 1.3) };
-    const heading = state.angle + Math.PI / 2 + uniform(-0.4, 0.4), dive = uniform(9, 14);
-    const path = (t) => ({ x: from.x + 14 * Math.cos(heading) * t, y: from.y + 14 * Math.sin(heading) * t, z: from.z - (dive * t * t) / length, behind: false });
-    const bird = path(0);
-    state.birds = [bird];
-    const drummed = call(name, bird, { wait: 0.002, pitch: 340 * uniform(0.93, 1.08), length, loud: 1.2 * uniform(0.75, 1), path, wet: 0.08 }, Drumming);
-    tell(drummed, length);
-    state.busy = length;
-    state.wait = logUniform(def.pause);
-  }
-
-  /**
    * One stork clatters its bill, now and then together with its mate on the nest. In the recordings a bout starts with
    * about 7 claps a second, speeds up to 10 to 18, wavers and slows down again, so evenly that neighbouring claps differ by
    * a few percent only. A clap rings for a few milliseconds in the bill and the bone (1.8 to 3.3 kHz) and in the pouch of
@@ -4117,7 +3984,7 @@ class Engine {
     const { crickets, cuckoo, pigeon, loon, woodpecker, frogs, owl, wolves, raven, gulls, toads, cowbells, bees, whales, bellied } = this.volume, { brightness, lively } = this.params;
     // `wet` of a note is how much its surroundings throw back: open grass little, rock, forest and water much
     const call = (layer, animal, note, Voice = Note) => {
-      const from = way(this.at(animal)), moving = Voice === Bee || Voice === Passing || Voice === Drumming, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
+      const from = way(this.at(animal)), moving = Voice === Bee || Voice === Passing, gain = moving ? 1 : from.gain * from.through(note.pitch); // a moving one gets its distance as it plays
       const loud = gain * (note.pitch / 1500) ** (brightness / 2) * note.loud;
       const voice = {
         layer, pan: from.pan, turn: from.turn, wet: (note.wet ?? 0.4) * from.echo, send: note.water ? kind.over : kind.send,

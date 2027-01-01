@@ -17,8 +17,8 @@ const SECTIONS = {
   fire: ["Fire", [["campfire", "Campfire"]]],
   birds: ["Birds", [ // by name
     ["bittern", "Bittern"], ["blackbirds", "Blackbirds"], ["blackcap", "Blackcap"], ["chaffinch", "Chaffinch"], ["chiffchaff", "Chiffchaff"], ["dove", "Collared doves"], ["crane", "Cranes"], ["cuckoo", "Cuckoo"], ["curlew", "Curlew"],
-    ["eagleowl", "Eagle owl"], ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["geese", "Greylag geese"], ["gulls", "Gulls"], ["hoopoe", "Hoopoe"], ["sparrows", "House sparrows"], ["jackdaws", "Jackdaws"], ["loon", "Loon"], ["nightingale", "Nightingale"], ["nightjar", "Nightjar"], ["raven", "Raven"],
-    ["robin", "Robin"], ["skylark", "Skylark"], ["snipe", "Snipe"], ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["stork", "White storks"], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"], ["wren", "Wren"],
+    ["eagleowl", "Eagle owl"], ["oriole", "Golden oriole"], ["greattit", "Great tit"], ["geese", "Greylag geese"], ["gulls", "Gulls"], ["hoopoe", "Hoopoe"], ["sparrows", "House sparrows"], ["loon", "Loon"], ["nightingale", "Nightingale"], ["nightjar", "Nightjar"], ["raven", "Raven"],
+    ["robin", "Robin"], ["skylark", "Skylark"], ["thrush", "Song thrush"], ["swift", "Swifts"], ["owl", "Tawny owl"], ["hoot", "Owl pitch", -6, -12, 3, 0.1], ["stork", "White storks"], ["pigeon", "Wood pigeon"], ["woodpecker", "Woodpecker"], ["wren", "Wren"],
   ]],
   animals: ["Animals", [["crickets", "Crickets"], ["frogs", "Frogs"], ["toads", "Midwife toads"], ["bellied", "Fire-bellied toads"], ["wolves", "Wolves"], ["cowbells", "Cow bells"], ["bees", "Bumblebee"], ["whales", "Whales"], ["seals", "Grey seals"]]],
   overall: ["Overall", [["volume", "Volume", 0.7], ["background", "Background noise", 0.5], ["strength", "Wind and water strength", 0.25, 0, 0.8], ["swing", "Ebb and swell", 1.4, 0, 2], ["pace", "Pace", 0, -1.5, 1.5], ["brightness", "Brightness", -0.25, -1, 1], ["width", "Stereo width", 1]]],

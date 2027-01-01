@@ -97,8 +97,8 @@ const HOMES = {
   swift: ["coast", 19, 6], crane: ["pond", 8, 3], curlew: ["pond", 7, 4], nightjar: ["forest", 23, 6],
   nightingale: ["pond", 1, 5], robin: ["forest", 7, 4], wren: ["forest", 7, 4], skylark: ["coast", 10, 5],
   seals: ["coast", 8],
-  bellied: ["pond", 22], snipe: ["pond", 20, 4], stork: ["pond", 12, 6],
-  dove: ["city", 8, 5], blackcap: ["forest", 7, 5], sparrows: ["city", 9, 5], jackdaws: ["city", 18, 10],
+  bellied: ["pond", 22], stork: ["pond", 12, 6],
+  dove: ["city", 8, 5], blackcap: ["forest", 7, 5], sparrows: ["city", 9, 5],
   bittern: ["pond", 5, 5], eagleowl: ["mountain", 20, 2], hoopoe: ["pond", 9, 5], geese: ["pond", 17, 10],
 };
 /**
@@ -173,18 +173,12 @@ const HABITS = {
     hours: (h) => Math.max(above(h, SUNSET - 1, SUNSET + 1), 1 - above(h, SUNRISE - 2, SUNRISE - 1.3)),
   },
   owl: { level: 0.5, often: 0.55, months: [[1, 12]], lull: [[6, 7]], place: { forest: 1, pond: 0.3, city: 0.2 }, hours: (h) => 1 - above(h, 5, 7) * (1 - above(h, 19, 21)), rain: 0.25 },
-  // drumming over its marsh, most at dusk and after sunrise (hours and months set by hand)
-  snipe: {
-    level: 0.4, often: 0.45, months: [[4, 6]], place: { pond: 1, coast: 0.3, mountain: 0.2 }, rain: 0.4,
-    hours: (h) => Math.max(around(h, SUNSET, 1.3), 0.6 * around(h, SUNRISE, 1)),
-  },
   // on its nest by day, from arrival to the young flying (set by hand)
   stork: { level: 0.4, often: 0.4, months: [[3, 8]], place: { pond: 1, coast: 0.3, mountain: 0.1 }, hours: daily(0, 0.8, 0.8, 0), rain: 0.5 },
   // birds of towns and villages; their places, hours and months are set by hand
   dove: { level: 0.4, often: 0.5, months: [[3, 10]], place: { coast: 0.4, pond: 0.25, forest: 0.1, city: 1 }, hours: daily(20, 0.8, 0.7, 0), rain: 0.6 },
   blackcap: { level: 0.4, often: 0.6, months: [[4, 7]], place: { forest: 1, pond: 0.8, mountain: 0.4, coast: 0.3, city: 0.5 }, hours: daily(40, 0.7, 0.5, 0), rain: 0.5 },
   sparrows: { level: 0.3, often: 0.5, months: [[1, 12]], place: { coast: 0.5, pond: 0.3, mountain: 0.2, city: 1 }, hours: daily(0, 0.7, 0.9, -10), rain: 0.6 },
-  jackdaws: { level: 0.35, often: 0.45, months: [[1, 12]], place: { coast: 0.4, pond: 0.3, mountain: 0.3, forest: 0.15, city: 0.9 }, hours: daily(20, 0.6, 1, 20), rain: 0.7, wind: [0.6, 0.95] },
   bittern: { // booms in spring, most around dawn, dusk and at night, now and then by day
     level: 0.45, often: 0.35, months: [[3, 6]], place: { pond: 1, coast: 0.2 }, rain: 0.5, wind: [0.4, 0.75],
     hours: (h) => Math.max(0.3, around(h, SUNRISE, 2), around(h, SUNSET + 0.5, 2), 1 - above(h, 3, 4)),
