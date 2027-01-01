@@ -559,36 +559,21 @@ function struck(rate, on, { contact }, tone, longest = N + HOP) {
 const LONG = 5000;
 
 /**
- * Makes a drop `size` mm across hitting wet asphalt or stone, after near drops of recordings in wet alleys and courtyards: a
- * faint first touch, a splash from about 0.7 to 5 kHz that swells within a few ms and trails off over 30 to 60 ms, and
- * the small droplets it throws up, which land one by one. The energy is spread over that time: a needle of a few ms would
- * make the limiter pull everything else down. `tone` shifts the pitches. The upper edges are set lower than recorded, by
- * hand, so that many drops don't hiss.
+ * Makes a drop hitting wet asphalt or stone: only the splash is heard, nothing under it rings. A click of about 1 ms and the
+ * water behind it, which dies away evenly within a few ms, now and then 20 (drops cut out of recordings 149236, 149237 and
+ * 169521: 0.5 ms to the peak, 10 dB down after 2 to 4 ms, one in ten after 13). The upper edge is drawn for each drop from
+ * `edges`, so that together they fall about 3 dB per octave, as those streets do. `click` is how strong the click is beside
+ * the water (set by hand): weaker for drops far off, which the way blurs. `low` is its lower edge: the drops that stand out
+ * there have next to nothing below 1 kHz, what is heard lower comes from the many far off.
  */
-function splashing(rate, { contact, size }, tone) {
+function splash(rate, low, edges, click) {
   return () => {
-    const out = new Float32Array(Math.ceil(0.07 * rate));
-    const add = (at, loud, grain) => {
-      for (let i = 0, from = Math.round(at * rate); i < grain.length && from + i < out.length; i++) out[from + i] += loud * grain[i];
-    };
-    add(0, 0.15, unit(splat(rate, 900, tone * Math.min(5000, 1.3 / contact), contact * uniform(1.5, 3), 0.0006)));
-    // the water thrown up, and what trickles on
-    const thrown = () => [tone * logUniform([400, 1100]), tone * logUniform([4000, 8000])];
-    add(0.0005, 1, unit(splat(rate, ...thrown(), 0.005 * Math.sqrt(size) * logUniform([0.8, 1.4]), 0.003)));
-    add(0.003, uniform(0.3, 0.55), unit(splat(rate, ...thrown(), uniform(0.008, 0.015), 0.005)));
-    for (let n = Math.floor(uniform(2, 4 + 2 * size)); n > 0; n--) {
-      add(uniform(0.008, 0.055), logUniform([0.08, 0.35]), unit(splat(rate, 1800, tone * logUniform([4500, 9000]), uniform(0.0004, 0.0012), 0.0002)));
-    }
-    // nothing solid rings here, so no thump: 12 dB per octave below 150 Hz
-    const pole = 1 - Math.exp((-2 * Math.PI * 150) / rate);
-    for (let n = 0; n < 2; n++) for (let i = 0, low = 0; i < out.length; i++) out[i] -= low += pole * (out[i] - low);
+    const high = logUniform(edges);
+    const out = unit(splat(rate, low, high, logUniform([0.002, 0.009]), 0.0006)), touch = unit(splat(rate, low, high, logUniform([0.0004, 0.0012]), 0.00015));
+    const loud = click * logUniform([0.6, 1.6]);
+    for (let i = 0; i < touch.length && i < out.length; i++) out[i] += loud * touch[i];
     return unit(out);
   };
-}
-
-/** Makes a faint drop further off on wet paving: only the splash is left of it. */
-function patter(rate, tone) {
-  return () => unit(splat(rate, tone * logUniform([300, 1000]), tone * logUniform([2000, 4500]), logUniform([0.0025, 0.007]), 0.0015));
 }
 
 /**
@@ -3016,12 +3001,11 @@ class Engine {
     rain.faint = Object.fromEntries(Object.entries(HIT).filter(([, { faint }]) => faint).map(([name, on]) => [name, DROPS.slice(0, 2).map((d) => [0.75, 1.5].map((tone) => new Bank(struck(this.rate, { ...on, snap: on.snap / 2, spray: undefined }, d, tone, HALF), 30, on.renew)))]));
     rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
     rain.thuds = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.panel, DROPS[3], tone, LONG), 24, HIT.panel.renew));
-    rain.paved = [0.75, 1.3].map((tone) => DROPS.map((d) => new Bank(splashing(this.rate, d, tone), 40)));
+    // on a street: far, middle and near drops; the farther off, the duller
+    rain.paved = [[170, 2000, 13000, 0.2], [800, 2500, 18000, 1], [1500, 3500, 18000, 0.9]].map(([low, from, to, click]) => [0.75, 1.3].map((tone) => new Bank(splash(this.rate, low, [tone * from, tone * to], click), 60)));
     rain.sill = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.sill, DRIP, tone, LONG), 24, HIT.sill.renew));
     rain.thud = 0; // seconds until the next one on the metal roof
     rain.blow = new Gusts(); // on the window
-    rain.puddles = new Bank(babble(this.rate, [0.0024, 0.0048]), 40); // bubbles that ring at 700 to 1400 Hz
-    rain.patter = [0.75, 1.3].map((tone) => new Bank(patter(this.rate, tone), 60));
     rain.plunks = DROPS.map((d, c) => c > 1 && new Bank(plunk(this.rate, d.size), 40));
     // the noise of the countless drops further off, scaled so that its share of the power holds for any pitches
     rain.beds = Object.fromEntries(Object.entries(HIT).filter(([, { bed }]) => bed).map(([name, { bed: [from, to, share] }]) => {
@@ -5117,24 +5101,16 @@ class Engine {
     }
     this.tapInto("street");
     if (street > AUDIBLE) {
-      // Wet asphalt and paving. How many drops stand out and by how much is set by hand within what recordings show (3 to 30
-      // a second more than 8 dB over the rest). A heavier rain mostly brings more drops, so each grows only half as fast as
-      // for the other layers, by hand: else the heaviest drops would reach the limiter.
-      const swell = Math.sqrt(loud);
-      for (let c = 0; c < DROPS.length; c++) {
-        const bank = [kind.paved[0][c], kind.paved[1][c]], near = Math.min([7, 5, 3, 1.2][c], 8 * flux[c]), more = Math.min([10, 6, 2, 0][c], 40 * flux[c]);
-        // Each drop about as loud as the others of its size, the big ones only a little louder, set by hand: by their energy
-        // the few biggest would be needles far over the rest.
-        const one = [0.75, 0.9, 1, 1.1][c] * street * swell;
-        both(bank, near, 0.033 * one * Math.sqrt(near), "street", 0.5); // the nearest
-        both(bank, more, 0.01 * one * Math.sqrt(more), "street", 0.55); // more along the street
+      // Wet asphalt and paving heard from a window: many faint drops, fewer nearer ones and now and then one close by, each
+      // a short splash of its own and nothing else. Recordings 149237 and 169521 have 9 to 12 drops a second that stand out,
+      // 3 of them by more than 12 dB; the rates and loudness that give this are set by hand. A heavier rain mostly brings more
+      // drops, so each grows only half as fast as for the other layers, by hand: else the heaviest would reach the limiter.
+      const swell = street * Math.sqrt(loud), wet = Math.sqrt(mm / 3);
+      const tiers = [[Math.min(700, 500 * wet), 0.0042, 0.25], [Math.min(8, 4.5 * wet), 0.012, 0.5], [Math.min(3, 1.6 * wet), 0.03, 0.4]];
+      for (let t = 0; t < tiers.length; t++) {
+        const [rate, one, variety] = tiers[t];
+        both(kind.paved[t], rate, one * swell * Math.sqrt(rate), "street", variety);
       }
-      // Faint drops further off, each on its own: as even noise they would sound like wind.
-      const faint = Math.min(120, 30 + 5 * mm);
-      both(kind.patter, faint, 0.009 * street * swell * Math.sqrt(faint), "street", 0.6);
-      // puddles: here and there a drop pulls a bubble under
-      const { el, around } = where("street"), plips = Math.min(2, 0.07 * mm);
-      this.scatter(kind.puddles, plips, 0.018 * street * swell * Math.sqrt(plips), { pan: 0, width: 0.8, el, around }, 0.4, 0.05);
     }
 
     // Leaves hold water and let it fall in big drops, so those start later than the rain and go on when it eases.

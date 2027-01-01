@@ -18,7 +18,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Waves** come in groups, a few bigger ones and then smaller ones again. Each one swells, crashes and runs back, while the foam bursts and gurgles between the stones. Farther along the beach, other waves break at their own times, so the sea never falls quiet in between.
 
-**Rain on a street** is heard from a window above it. On wet asphalt and paving every drop splashes and throws up a few small droplets. The nearest ones stand out with air between them, many faint ones sound farther off, and in puddles a few drops leave a low plip.
+**Rain on a street** is heard from a window above it. On wet asphalt and paving every drop gives a splash of a few thousandths of a second. Most fall far off and sound faint, and only a few close ones stand out.
 
 **Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds, sheet metal rings for a moment, the steel of a parked car gives short dull pocks and a window soft taps, with gusts, and now and then a drop on the sill. On water, bigger drops pull bubbles under, and those ring too.
 
