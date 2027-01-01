@@ -423,7 +423,7 @@ class View {
     const rain = this.ease("rain", Math.min(1, 1.1 * level("rain")), toward(1.2)), wind = this.ease("wind", level("wind") * this.strength, toward(1.2));
     const cloud = this.ease("cloud", Math.min(1, 0.10 + 0.55 * level("rain") + 0.75 * level("thunder")), toward(1.2));
     this.picture.draw({ standing, now, gone, toward, width, tall, W, H, scale, high: Math.min(tall, this.bottom) * scale, wind, rain: this.calm.matches ? 0 : rain, cloud, level, shine: this.shine(now) });
-    if (now - this.tagged > 900) { this.tagged = now; this.tag(standing); }
+    if (now - this.tagged > 900) { this.tagged = now; this.tag(this.bare ? [] : standing); }
     this.pace(gone);
   }
   /** Fewer pixels when the device can't keep up. */
