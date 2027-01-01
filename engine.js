@@ -1495,7 +1495,7 @@ const BALANCE = {
   greattit: -2.5, chaffinch: -3, thrush: -3.8, chiffchaff: 1, oriole: 5, swift: -4.3, crane: 4.5, curlew: -0.5, nightjar: 0.5, nightingale: -2.5, robin: -5, wren: -2, skylark: 1,
   deer: 1.5, seals: 3.8, bellied: -9, stork: 2, bittern: 7, eagleowl: 4, hoopoe: 0, geese: 4,
   brook: 2.8, campfire: 13.5, creak: 10, street: 3.5,
-  dove: -7, blackcap: -4, sparrows: -6,
+  dove: -7, blackcap: -2.5, sparrows: -5.5,
 };
 /** What the measured head adds to a sound in front or takes from it, made up for with headphones, in dB on top of `BALANCE`. */
 const WORN = { swell: -1.2, breakers: -1.2, greattit: -3.2, chaffinch: -2.6, thrush: -3, chiffchaff: -3.6, swift: -3.5, curlew: -1.7, nightjar: -1.7, nightingale: -2, robin: -3.4, wren: -2.8, skylark: -2.5, crickets: -1.9, leaves: -1, metal: 1, campfire: 2 };
@@ -1604,7 +1604,7 @@ const BIRDS = {
   dove: { sing: "cooing", places: [[-0.5, 16, 8], [0.55, 45, 10], [0.15, 90, 9]], bout: [[40, 150], [30, 120]], answer: 0.25, pause: [7, 35] },
   // a quiet chatter that runs up into full flute notes, never the same twice; sung a bit lower than measured
   blackcap: {
-    places: [[0.3, 14, 4], [-0.65, 45, 7]], bout: [[50, 180], [30, 100]], answer: 0.2,
+    places: [[0.3, 14, 4], [-0.65, 45, 7]], bout: [[50, 180], [30, 100]], answer: 0.2, second: 2.5,
     types: [300, 500], strophes: [1, 1], pause: [2.5, 7], tune: 0.6, shift: -1.5, voice: { rough: [0.15, 300], wet: 0.12, fade: 0.006 },
     stages: [{ repeats: [1, 1] }],
   },
@@ -1616,6 +1616,15 @@ const BIRDS = {
   hoopoe: { sing: "hooping", places: [[0.45, 40, 8], [-0.7, 130, 12]], bout: [[40, 150], [25, 100]], answer: 0.3 },
   geese: { sing: "skein", places: [[0, 90, 70]], bout: [[200, 500], [60, 200]] },
 };
+/**
+ * `line` of a sparrow's chirp, going on for `tail` seconds more while it dies away unevenly: recorded chirps smear off
+ * over some 40 ms and do not stop at once.
+ */
+function smear(line, tail) {
+  const n = Math.max(2, Math.round((tail * line.pitch.length) / line.seconds)), last = Math.min(line.level.at(-1), -8);
+  const fade = Array.from({ length: n }, (_, i) => (i + 1) / n);
+  return { overtones: [0], seconds: line.seconds + tail, pitch: [...line.pitch, ...fade.map(() => line.pitch.at(-1))], level: [...line.level, ...fade.map((u) => last - 22 * u + uniform(-3, 3))] };
+}
 /** Points of a note's curves that are compared. */
 const COMPARED = 8;
 
@@ -1704,7 +1713,7 @@ function mixNote(note, { partner, weight, shift, range, stretch }) {
   const level = note.level.map((db, i) => db + weight * (softer[i] - soft[i]));
   const top = Math.max(...level);
   return {
-    at: note.at, loud: note.loud,
+    at: note.at, loud: note.loud, two: note.two, grain: note.grain,
     seconds: note.seconds * (partner.seconds / note.seconds) ** weight * stretch,
     pitch: own.map((p, i) => 2 ** ((height + full * mixed[i] + p - coarse[i]) / 12)),
     level: level.map((db) => db - top),
@@ -3423,9 +3432,17 @@ class Engine {
     const { notes, seconds } = this.strophe(name, bird);
     let first;
     for (const { at, note, semitones, stretch, loud } of notes) {
-      const sung = this.chirp(call, name, bird, note, { wait: 0.002 + at, shift: bird.pitch * 2 ** (semitones / 12), stretch, ...def.voice });
+      // where the recorded note buzzes, this one does too
+      const voice = note.grain ? { ...def.voice, rough: [note.grain, 300] } : def.voice;
+      const sung = this.chirp(call, name, bird, note, { wait: 0.002 + at, shift: bird.pitch * 2 ** (semitones / 12), stretch, ...voice });
       sung.note.loud *= loud;
       first ??= sung;
+      // the other half of the voice box, on its own course; where it starts and how long it lasts are parts of the note
+      for (const tone of note.two ?? []) {
+        // `second` times as loud as traced, set by hand: as recorded they are all but lost in the room
+        const along = { seconds: note.seconds * tone.length, pitch: tone.pitch, level: tone.level, overtones: [0], loud: (note.loud ?? 0) + tone.loud + 20 * Math.log10(def.second) };
+        this.chirp(call, name, bird, along, { wait: 0.002 + at + tone.at * note.seconds * stretch, shift: bird.pitch * 2 ** (semitones / 12), stretch, ...def.voice }).note.loud *= loud;
+      }
     }
     state.busy = seconds;
     if (first) tell(first, seconds);
@@ -3512,7 +3529,7 @@ class Engine {
   /**
    * A few house sparrows close together. Each has a chirp of its own, which it says again and again at uneven moments
    * (0.3 to 1.4 s apart), now and then twice in a hurry, and changes after a while. Seldom all of them chatter for a
-   * moment. A chirp is a handful of lines with courses of their own, each roughened into a band. Pitched 2 semitones
+   * moment. A chirp is a handful of lines with courses of their own, each roughened into a band that smears off. Pitched 2 semitones
    * down, set by hand, so that they don't pierce.
    */
   chatter(name, state, { call, tell }) {
@@ -3528,9 +3545,10 @@ class Engine {
       const place = { ...group, members: undefined, x: group.x + member.dx, y: group.y + member.dy, z: group.z + member.dz };
       const gaps = all ? [0.2, 0.6] : [0.3, 1.4], effort = uniform(0.45, 1);
       for (let at = uniform(0.002, all ? 0.3 : seconds / 2); at < seconds;) {
-        const more = { wait: at, shift: member.pitch * 0.89 * uniform(0.95, 1.05), stretch: uniform(0.85, 1.2), loud: 0.9 * effort * uniform(0.7, 1), bright: 0, rough: [0.3, 300], wet: 0.12 };
+        const more = { wait: at, shift: member.pitch * 0.89 * uniform(0.95, 1.05), stretch: uniform(0.85, 1.2), loud: 0.9 * effort * uniform(0.7, 1), bright: 0, wet: 0.12 };
         for (const line of own.lines) {
-          const sung = this.chirp(call, name, place, { ...line, overtones: [0] }, { ...more, wait: more.wait + line.at * more.stretch, loud: more.loud * uniform(0.75, 1.15), fade: 0.004 });
+          // each line is a band, some wider than others: as wide and as noisy as in the recordings
+          const sung = this.chirp(call, name, place, smear(line, uniform(0.02, 0.08)), { ...more, wait: more.wait + line.at * more.stretch, loud: more.loud * uniform(0.75, 1.15), fade: 0.004, rough: [0.5 * uniform(0.7, 1.3), 450] });
           first ??= sung;
         }
         at += Math.random() < 0.15 ? uniform(0.2, 0.26) : logUniform(gaps);
