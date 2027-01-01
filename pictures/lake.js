@@ -6,6 +6,7 @@ const FINE = 512, TREES = 96, SHOWERS = 7;
 /** Two passes: LAND is everything above the shoreline, WATER puts it on the screen and mirrors it in the lake. */
 const LAKE = `
 uniform float waves, trees;
+uniform float scale;        // of firs, spurs and crest: 1, and smaller on a narrow screen
 uniform float stand[${SOUNDS}]; // 0 far to 1 near
 uniform sampler2D heights, wood, sight, usual, twigs, forests, slopes;
 uniform vec4 lake;          // wind speed in m/s, how much of it is a gust (0 to 1), roughness from rain, how far the wind has pushed the water
@@ -102,7 +103,7 @@ vec3 land(vec2 p, float blur) {
   vec3 c = vec3(0); float open = 1.;
   for (int i = count - 1; i >= 0 && open > .01; i--) {
     vec4 rise = texture(heights, vec2((p.x * ${FINE - 1}. + .5) / ${FINE}., (float(i) + .5) / ${SOUNDS}.)); // smooth crest, rough crest, loudness, how far the whole ridge is lifted
-    float near = stand[i], k = float(i), tree = mix(.009, .0145, near), top = rise.g - y;
+    float near = stand[i], k = float(i), tree = scale * mix(.009, .0145, near), top = rise.g - y;
     if (top < -tree) continue;
     // firs stand on the crest and all over the slope; they move with the ridge as a whole
     vec2 at = vec2(q.x + .377 * k, rise.a - y);
@@ -110,7 +111,7 @@ vec3 land(vec2 p, float blur) {
     if (top < edge) top += tree * smoothstep(.02, .07, rise.r) * textureLod(twigs, vec2(at.x * across, .5), lod + 1.).r;
     float inside = smoothstep(-edge, edge, top) * smoothstep(0., .25, tint[i].a) * smoothstep(0., .02, rise.r); // no land where the sound is silent
     if (inside <= 0.) continue;
-    vec4 rock = textureLod(slopes, vec2(at.x + (mod(k, 2.) * 1.3 - .65) * at.y, at.y) * .9 + .37 * k, 0.); // spurs run obliquely
+    vec4 rock = textureLod(slopes, vec2(at.x + (mod(k, 2.) * 1.3 - .65) * at.y, at.y) * (.9 / scale) + .37 * k, 0.); // spurs run obliquely
     float down = max(0., rise.r - y), h = rise.b, firs = textureLod(forests, vec2(at.x * across, (at.y + .05 * rock.b) / tree / ${DEPTH}.), lod).r;
     vec3 hue = tint[i].rgb;
     // what faces the sun or the moon is lit, the whole flank and the spurs on it; clouds soften it
@@ -321,7 +322,7 @@ PICTURES.lake = class {
 
   draw(frame) {
     const { view, wood, spread } = this, { gl, mix } = view, { standing, toward, gone, width, tall, H, high, level } = frame;
-    if (this.wide !== width) { this.wide = width; this.terrain(width / (0.57 * tall)); }
+    if (this.wide !== width) { this.wide = width; this.scale = width > 600 ? 1 : 0.5; this.terrain(width / (0.57 * tall)); }
     standing.forEach((layer, n) => {
       const near = standing.length > 1 ? n / (standing.length - 1) : 0.6, foot = 0.05 + (width < 700 ? 0.14 : 0.24) * (1 - near) * Math.min(1, standing.length / 5);
       const settle = layer.presence < 0.1 ? 1 : toward(0.5);
@@ -347,6 +348,7 @@ PICTURES.lake = class {
       view.common(pass, frame);
       gl.uniform1f(u.waves, surf);
       gl.uniform1f(u.trees, trees);
+      gl.uniform1f(u.scale, this.scale);
       gl.uniform4f(u.lake, ...lake);
       gl.uniform2f(u.shower, ...this.shower);
       gl.uniform4fv(u["turn[0]"], turns);
@@ -392,7 +394,8 @@ PICTURES.lake = class {
   }
   /** The crest of a ridge: a curve through the loudness of its pitches on rolling land, with a foot that runs out on both sides, plus some rock. */
   rise(layer, toward) {
-    const { foot, presence, now, ground, start } = layer, { crests, view: { room } } = this, last = start + 4 * (FINE - 1);
+    const { foot, presence, now, ground, start } = layer, { crests, view } = this, last = start + 4 * (FINE - 1);
+    const room = view.room * (layer.group === "rain" && this.scale < 1 ? 0.7 : 1); // on a narrow screen rain would hide the wind
     for (let i = 0; i < FINE; i++) {
       const h = presence * Math.max(0, course(now, (i / (FINE - 1)) * (POINTS - 1))), up = Math.min(1, h / 0.3), n = start + 4 * i;
       crests[n] = (foot + ground[4 * i]) * up * up * (3 - 2 * up) + h * room;
@@ -413,19 +416,19 @@ PICTURES.lake = class {
     layer.lift += ((sum && squares / sum) - layer.lift) * toward(1.2); // slowly, or the woods would tremble
     for (let n = start + 3; n <= last + 3; n += 4) crests[n] = layer.lift;
   }
-  /** The land itself keeps its shape on every screen width. */
+  /** The land itself keeps its shape on every screen width; a narrow screen squeezes the curves of the sounds to domes, so its crests are finer and more rugged. */
   terrain(wide) {
-    this.across = wide;
+    const { scale } = this, rugged = 1.5 - 0.5 * scale;
     const jag = (x, seed) => Math.abs(2 * rolling(x, seed) - 1);
     for (const layer of this.view.layers) {
       const seed = layer.index;
       layer.ground = new Float32Array(4 * FINE);
       for (let i = 0; i < FINE; i++) {
-        const x = (i / FINE) * wide;
+        const x = ((i / FINE) * wide) / scale + 8 * (1 - scale); // a narrow screen shows another section, without needles
         layer.ground.set([
           0.022 * rolling(3.1 * x, seed + 7) + 0.010 * rolling(9 * x, seed + 20), // hills
           0.008 * (rolling(60 * x, seed) - 0.5), // rock
-          0.12 * (rolling(4.3 * x, seed + 60) - 0.5) + 0.07 - 0.17 * jag(7 * x, seed + 30) * rolling(5 * x, seed + 70) - 0.13 * jag(19 * x, seed + 40) * rolling(11 * x, seed + 80), // peaks, as a share of the height
+          rugged * (0.12 * (rolling(4.3 * x, seed + 60) - 0.5) + 0.07 - 0.17 * jag(7 * x, seed + 30) * rolling(5 * x, seed + 70) - 0.13 * jag(19 * x, seed + 40) * rolling(11 * x, seed + 80)), // peaks, as a share of the height
           Math.exp((-9 * (0.6 + 1.5 * rolling(15 * x, seed + 90) ** 2) * wide) / FINE), // what is left of a height one step farther on
         ], 4 * i);
       }
