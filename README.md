@@ -38,13 +38,19 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **In front or all around:** sounds come from the front, from around you or from everywhere. Around you are the woods, the animals, the wind and the rain. Rain on a roof or a tent comes from above, and the brook runs past. Waves, whales and everything else in the water stay ahead, as on a beach. With "Everywhere", they are all around you too.
 
-**The landscape** shows what you hear. Every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix, and the lake holds the last half minute. Wind roughens the lake: it's a mirror when it's calm, and gusts darken it in patches. Rain draws rings on it, more and bigger ones the harder it falls.
+**The picture** shows what you hear: which sounds play, how high or low each one is, and how loud. Choose one under "You see", or let the page show another one every 10 minutes:
+
+- **Mountain lake:** every hill is one sound, with its low tones on the left and its high tones on the right. The trees on the shore are the finished mix. The lake holds the calls and gusts of the last half minute. Without wind it's a mirror, and a storm covers it with dark waves and white crests. Rain draws rings on it, more and bigger ones the harder it falls.
+- **Northern lights:** every sound is a curtain of light, again from low on the left to high on the right. It gets taller and brighter where the sound is louder.
+- **Receding land:** the nearest ridge is what you hear now. The ridges behind it are older, up to half a minute at the horizon, so you can watch a cuckoo's call move away as a row of peaks.
+- **Star trails:** high tones circle close to the pole star, low ones far out. The line from the pole star outwards is now, and the trails turn away from it. By day, this is an old star chart.
+- **Halo:** every sound is a ring around the moon or the sun. Low tones are at its left end and high ones at its right end, and louder ones shine further outwards.
 
 **Random mixes** come in two flavours. "Anything" throws any sounds together. "Realistic" makes up a place (coast, forest, mountains, a pond or a city street), a time of day and the weather, and then follows a few rules: strong wind makes the waves break, most birds sing where, when and in which season they do in Central Europe, and thunderstorms bring heavy rain and silence the animals. These rules are simplified and partly guesswork, though.
 
 ## Usage
 
-- Pick a preset, like "Evening lake" or "Summer storm". A click on the landscape starts and stops the sound.
+- Pick a preset, like "Evening lake" or "Summer storm". A click on the picture starts and stops the sound.
 - Press "Random mix" for something new. The button next to it opens the rules, and closes them again: which sounds may be combined, whether the mix changes on its own, and what it may change.
 - Below the presets are the settings for everything at once. "Background noise" sets how loud everything without a pause is compared with the rest: wind, distant rain, a brook and the surf further off. Pull it to the left for single sounds with quiet between them, or to the right to cover noise around you. Presets and random mixes leave it alone.
 - The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers".

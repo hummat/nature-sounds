@@ -12,8 +12,9 @@ const PATCH = 64; // points of the mist around the names, across and down
 
 /** Sun, moon and air. */
 const LIGHT = `${COMMON}
-vec2 lowSun(float wide) { return vec2(.74 * wide, mix(.17, -.3, night)); }
-vec2 lowMoon(float wide) { return vec2(.77 * wide, mix(-.3, wide < 1.2 ? .2 : .32, night)); } // on a phone below the title
+uniform vec2 lamps;          // heights of the sun by day and the moon by night
+vec2 lowSun(float wide) { return vec2(.74 * wide, mix(lamps.x, -.3, night)); }
+vec2 lowMoon(float wide) { return vec2(.77 * wide, mix(-.3, lamps.y, night)); }
 uniform float skyline;       // height of the horizon; heights count from 0 at the bottom to 1 at the top of the visible part
 /** The air is cool and takes its warmth from the sun, or a pale light from the moon. */
 vec3 airAt(vec2 p) {
@@ -402,12 +403,16 @@ PICTURES.land = class {
     gl.clearColor(...view.ground, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    const thick = Math.min(1, Math.max(0, (frame.cloud - 0.3) / 0.45)), moon = (width / view.bottom / view.shore < 1.2 ? 0.2 : 0.32) * view.night - 0.3 * (1 - view.night); // as in lowMoon
+    // on a phone, sun and moon stay below the title
+    const free = view.title.right > 0.7 * width ? (1 - (view.title.bottom + 24) / view.bottom - skyline + 0.05) / view.shore : 1;
+    const lamps = [Math.min(0.17, free), Math.min(width / view.bottom / view.shore < 1.2 ? 0.2 : 0.32, free)];
+    const thick = Math.min(1, Math.max(0, (frame.cloud - 0.3) / 0.45)), moon = lamps[1] * view.night - 0.3 * (1 - view.night); // as in lowMoon
     const beam = [view.night * thick * thick * (3 - 2 * thick), skyline - 0.05 + view.shore * moon, 0.42 + 0.22 * Math.sin(view.time * 0.03)];
     this.passes.forEach((pass, n) => {
       const { uniforms: u } = pass;
       view.common(pass, frame);
       gl.uniform1f(u.skyline, skyline - 0.05); // where the last ridge dissolves
+      gl.uniform2f(u.lamps, ...lamps);
       gl.uniform1f(u.low, foot);
       gl.uniform3f(u.beam, ...beam);
       if (n) {
