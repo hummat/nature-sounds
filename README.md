@@ -51,7 +51,8 @@ Everything you hear is calculated on your device from random numbers and a bit o
 ## Usage
 
 - Pick a preset, like "Evening lake" or "Summer storm". A click on the picture starts and stops the sound.
-- The button with the four corners at the top fills the screen with the picture alone, without names or buttons, and keeps the screen on. Swipe left or right for another scene and up or down for another picture, or use the arrow keys. Touch the picture to see what plays and how to get back. A second touch stops the sound.
+- Swipe left or right over the picture for the next preset or the one before. At the top of the page, pull down for another picture. With a mouse, drag in any of the four directions.
+- The button with the four corners at the top fills the screen with the picture alone, without names or buttons, and keeps the screen on. The browser's own full screen (F11 on most computers) does the same. Here, swipe up or down for another picture, or use the arrow keys for presets and pictures. Touch the picture to see what plays and how to get back. A second touch stops the sound.
 - Press "Random mix" for something new. The button next to it opens the rules, and closes them again: which sounds may be combined, whether the mix changes on its own, and what it may change.
 - Below the presets are the settings for everything at once. "Background noise" sets how loud everything without a pause is compared with the rest: wind, distant rain, a brook and the surf further off. Pull it to the left for single sounds with quiet between them, or to the right to cover noise around you. Presets and random mixes leave it alone.
 - The sound is made for headphones, so that every sound comes from its own direction. Listening without them? Choose "Loudspeakers".

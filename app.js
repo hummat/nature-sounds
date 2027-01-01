@@ -459,7 +459,8 @@ addEventListener("scroll", () => { if (!playing) small(); }, { passive: true });
 const toggle = () => (playing ? stop() : start());
 $("play").addEventListener("click", toggle);
 // so does the picture, unless the click hits a link or button on it or only ends the selection of some text
-for (const place of [$("scene"), document.querySelector(".hero")]) place.addEventListener("click", ({ target }) => { if (!view.bare && !target.closest("a, button") && getSelection().isCollapsed) toggle(); });
+const places = [$("scene"), document.querySelector(".hero")];
+for (const place of places) place.addEventListener("click", ({ target }) => { if (!view.bare && !swiped && !target.closest("a, button") && getSelection().isCollapsed) toggle(); });
 $("random").addEventListener("click", () => { mark(); return playing ? apply({ shuffle: true, fade: 2 }) : start({ shuffle: true, fade: 0.01 }); });
 for (const { section } of heads) {
   section.querySelector(".power").addEventListener("click", () => { turn(section, section.classList.contains("off")); apply(); });
@@ -479,10 +480,11 @@ $("mix").addEventListener("input", () => { path = undefined; if (mixing.auto.val
 $("mix").addEventListener("submit", (e) => e.preventDefault());
 $("timer").addEventListener("change", setTimer);
 
-// ---- full screen ----
-// Nothing but the picture. A swipe sideways brings another scene, one up or down another picture, and so do the arrow keys.
+// ---- swipes and full screen ----
+// A swipe sideways over the picture brings another scene, one up or down another picture. In full screen there is nothing
+// but the picture, and the arrow keys do the same.
 const page = document.documentElement, pictured = () => PICTURES[view.shown].label;
-let calming, touch, lit;
+let calming, touch, swiped = false, pull, lit;
 /** Tell for a moment what plays, with `line` below it, and show the way back. */
 function stir(line = playing ? pictured() : `Stopped. ${coarse ? "Tap" : "Click"} to play.`) {
   $("here").textContent = presets.find(({ button }) => button.ariaPressed === "true")?.button.textContent ?? "Your mix";
@@ -498,14 +500,16 @@ async function keepLit() {
   if (view.bare) lit = lock;
   else lock?.release();
 }
+const reveal = () => presets.find(({ button }) => button.ariaPressed === "true")?.button.scrollIntoView({ block: "nearest", inline: "center" });
 function immerse(on) {
+  if (on === Boolean(view.bare)) return;
   view.bare = on;
   view.tagged = 0; // the names go or come back at once
   page.classList.toggle("full", on);
   if (on) { stir(); keepLit(); return; }
   clearTimeout(calming);
   lit?.release();
-  presets.find(({ button }) => button.ariaPressed === "true")?.button.scrollIntoView({ block: "nearest", inline: "center" });
+  reveal();
 }
 const leave = () => (document.fullscreenElement ? document.exitFullscreen() : immerse(false));
 /** Go to the next scene or picture, or to the one before if `by` is -1. */
@@ -517,6 +521,7 @@ function turnTo(what, by) {
     if ($("picture").value !== "turns") { $("picture").value = name; remember("picture", name); }
     view.show(name);
   }
+  if (!view.bare) return reveal();
   $("how").hidden = true;
   remember("swiped", "yes");
   stir(pictured());
@@ -528,6 +533,7 @@ $("enter").addEventListener("click", async () => {
 });
 $("leave").addEventListener("click", leave);
 document.addEventListener("fullscreenchange", () => immerse(Boolean(document.fullscreenElement)));
+matchMedia("(display-mode: fullscreen)").addEventListener("change", ({ matches }) => immerse(matches)); // the browser's own full screen, like F11
 document.addEventListener("visibilitychange", keepLit);
 addEventListener("keydown", (e) => {
   if (!view.bare || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -542,14 +548,32 @@ function tap() {
   toggle();
   stir(line);
 }
-$("scene").addEventListener("pointerdown", ({ clientX: x, clientY: y, isPrimary }) => { touch = view.bare && isPrimary ? { x, y, calm: page.classList.contains("calm") } : undefined; });
-$("scene").addEventListener("pointercancel", () => { touch = undefined; });
+const onPicture = ({ target }) => !target.closest("a, button, .presets");
+for (const place of places) {
+  place.addEventListener("pointerdown", (e) => {
+    swiped = false;
+    touch = e.isPrimary && e.button === 0 && onPicture(e) ? { x: e.clientX, y: e.clientY, calm: page.classList.contains("calm") } : undefined;
+  });
+  // On the page, a finger going up or down scrolls. Only at the very top there is nothing further up, so pulling down
+  // there brings another picture. Pointer events end as soon as the browser takes over, touch events don't.
+  place.addEventListener("touchstart", (e) => {
+    const [{ clientX: x, clientY: y }] = e.touches;
+    pull = !view.bare && e.touches.length === 1 && scrollY <= 0 && onPicture(e) ? { x, y } : undefined;
+  }, { passive: true });
+}
+addEventListener("touchend", ({ changedTouches: [end] }) => {
+  if (pull && scrollY <= 0 && end.clientY - pull.y > Math.max(80, 2 * Math.abs(end.clientX - pull.x))) turnTo("picture", -1);
+  pull = undefined;
+}, { passive: true });
 $("scene").addEventListener("pointermove", (e) => { if (view.bare && e.pointerType === "mouse" && (e.movementX || e.movementY)) stir(); });
-$("scene").addEventListener("pointerup", (e) => {
+addEventListener("pointercancel", () => { touch = undefined; });
+addEventListener("pointerup", (e) => {
   if (!touch) return;
   const x = e.clientX - touch.x, y = e.clientY - touch.y, { calm } = touch;
   touch = undefined;
-  if (Math.hypot(x, y) > 40) Math.abs(x) > Math.abs(y) ? turnTo("scene", x < 0 ? 1 : -1) : turnTo("picture", y < 0 ? 1 : -1);
+  swiped = Math.hypot(x, y) > 40;
+  if (swiped && getSelection().isCollapsed) Math.abs(x) > Math.abs(y) ? turnTo("scene", x < 0 ? 1 : -1) : turnTo("picture", y < 0 ? 1 : -1);
+  else if (!view.bare || swiped) return; // a tap on the page is a click, see above
   else if (playing && calm && e.pointerType !== "mouse") stir("Tap again to stop."); // so that nobody stops it by accident
   else tap();
 });

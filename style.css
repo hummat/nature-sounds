@@ -10,7 +10,7 @@
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html { scroll-padding: calc(var(--low) + 5.5rem) 0 2rem; background: var(--ground); }
+html { scroll-padding: calc(var(--low) + 5.5rem) 0 2rem; background: var(--ground); overscroll-behavior-y: contain; } /* pulling down brings another picture instead of loading the page again */
 body { margin: 0; background: var(--ground); color: var(--text); font: 400 1rem/1.45 "National Park", system-ui, sans-serif; transition: background-color 1.2s, color .6s; -webkit-tap-highlight-color: transparent; }
 h1, h2, p { margin: 0; }
 a { color: inherit; text-underline-offset: .2em; }
@@ -30,7 +30,7 @@ svg.solid { fill: currentColor; stroke: none; }
 .full, .full body { overflow: hidden; overscroll-behavior: none; }
 .full main { visibility: hidden; }
 .full #view { height: 115dvh; }
-.full #scene { touch-action: none; user-select: none; }
+.full #scene { touch-action: none; }
 .full.calm #scene { cursor: none; }
 #alone { display: none; position: fixed; inset: 0; z-index: 5; flex-direction: column; justify-content: flex-end; align-items: center; padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(2.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); text-align: center; text-shadow: 0 0 .25rem rgb(var(--veil)), 0 0 1rem rgb(var(--veil) / .9); pointer-events: none; transition: opacity .6s; }
 .full #alone { display: flex; }
@@ -42,6 +42,8 @@ svg.solid { fill: currentColor; stroke: none; }
 #line { font-weight: 600; }
 #how { max-width: 24rem; margin-top: .75rem; }
 
+#scene, .hero { touch-action: pan-y pinch-zoom; user-select: none; }
+.title > * { user-select: text; }
 .hero { position: relative; cursor: pointer; z-index: 3; display: flex; flex-direction: column; height: calc(100svh - 4.5rem); min-height: 26rem; }
 header { display: flex; justify-content: space-between; align-items: center; padding: .75rem clamp(1rem, 3vw, 2.5rem); }
 nav { display: flex; gap: .25rem clamp(.75rem, 2vw, 1.75rem); margin-left: -.5rem; }
