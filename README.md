@@ -20,7 +20,7 @@ Everything you hear is calculated on your device from random numbers and a bit o
 
 **Rain on a street** is heard from a window above it. On wet asphalt and paving every drop splashes and throws up a few small droplets. The nearest ones stand out with air between them, many faint ones sound farther off, and in puddles a few drops leave a low plip.
 
-**Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds, sheet metal rings for a moment, the steel of a parked car gives short dull pocks and a window soft taps, with gusts, and now and then a drop on the sill. On water, bigger drops pull bubbles under, and those ring too.
+**Rain** starts with how much falls in an hour. Heavy rain has bigger drops, which fall faster and sound deeper. It also matters what they hit: a tent thuds, a sheet metal roof sounds low and hollow from the space under it, the steel of a parked car gives short dull pocks and a window soft taps, with gusts, and now and then a drop on the sill. On water, bigger drops pull bubbles under, and those ring too.
 
 **Creaking trees** are two trunks or boughs that sway at their own pace and rub on each other. The wood sticks, then gives way in small sharp jumps: a few of them are heard as single clicks, many as a rattle or a groan with all its overtones, and one creak goes from one to the other. How fast the jumps come follows a creak traced in a recording, and how loud they are a mix of two. A gust brings one to three creaks, then the wood is quiet for a while, and in calm air it says nothing. The high squeaks of the recordings are lowered.
 
