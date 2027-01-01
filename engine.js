@@ -462,9 +462,6 @@ const HIT = {
   roof: { gain: 0.225, knock: 0.42, fade: 10, board: plate(0.6, 1.5, 0.022, 1e10, 500), heard: [180, 1200], loss: 0.12, body: 0.9, bed: [200, 1400, 1.8] },
   metal: { gain: 0.181, knock: 0.48, fade: 7, board: plate(0.5, 0.4, 0.0006, 2e11, 7850), heard: [500, 7000], ring: 0.028, body: 1.5, snap: 0.9, faint: 5, renew: 0.003 },
   leaves: { gain: 0.178, knock: 1.1, fade: 8, board: plate(0.08, 0.05, 0.00025, 1e9, 900), sizes: [0.7, 1.4], heard: [300, 3000], loss: 0.3, body: 0.6, bed: [500, 3500, 3] },
-  // A big drop moves the whole panel of the metal roof: a low thud that barely rings, 60 to 100 ms long, with a splash or
-  // two after it. Recording 239939 has such thuds between 250 and 700 Hz; how hard they knock and ring is set by ear.
-  panel: { knock: 0.45, fade: 24, attack: 0.001, spray: [1, 3], span: 0.06, board: plate(0.9, 0.7, 0.0006, 2e11, 7850), heard: [250, 700], ring: 0.02, body: 1.6, snap: 0.6, renew: 0.01 },
   // The thin, curved, damped steel of a car's roof and bonnet: a dull pock with hardly any ring. Single drops in recordings
   // 516044, 810478 and 79872 are strongest between 160 and 1250 Hz, with a short sharp first touch, and gone in 10 to 40 ms.
   car: { gain: 0.2, knock: 0.7, fade: 12, board: plate(0.9, 0.7, 0.0008, 2e11, 7850), heard: [130, 1500], ring: 0.014, body: 1.8, snap: 0.28, click: [3000, 7000], faint: 1.2, renew: 0.01 },
@@ -555,7 +552,7 @@ function struck(rate, on, { contact }, tone, longest = N + HOP) {
   };
 }
 
-/** Samples of the longest grain, about 110 ms: the thuds of the metal roof and the drops on a window and its sill. */
+/** Samples of the longest grain, about 110 ms: the drops on a window and its sill. */
 const LONG = 5000;
 
 /**
@@ -3074,10 +3071,8 @@ class Engine {
     // the faint ones further off are cut short: they come by the hundred, and their tails are lost among one another
     rain.faint = Object.fromEntries(Object.entries(HIT).filter(([, { faint }]) => faint).map(([name, on]) => [name, DROPS.slice(0, 2).map((d) => [0.75, 1.5].map((tone) => new Bank(struck(this.rate, { ...on, snap: on.snap / 2, spray: undefined }, d, tone, HALF), 30, on.renew)))]));
     rain.drips = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.leaves, DRIP, tone), 30));
-    rain.thuds = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.panel, DROPS[3], tone, LONG), 24, HIT.panel.renew));
     rain.paved = [0.75, 1.3].map((tone) => DROPS.map((d) => new Bank(splashing(this.rate, d, tone), 40)));
     rain.sill = [0.75, 1.5].map((tone) => new Bank(struck(this.rate, HIT.sill, DRIP, tone, LONG), 24, HIT.sill.renew));
-    rain.thud = 0; // seconds until the next one on the metal roof
     rain.blow = new Gusts(); // on the window
     rain.puddles = new Bank(babble(this.rate, [0.0024, 0.0048]), 40); // bubbles that ring at 700 to 1400 Hz
     rain.patter = [0.75, 1.3].map((tone) => new Bank(patter(this.rate, tone), 60));
@@ -5262,22 +5257,9 @@ class Engine {
       if (level <= AUDIBLE) continue;
       this.tapInto(layer);
       const gain = HIT[layer].gain * level * (layer === "leaves" ? loud : onSheets), { faint } = HIT[layer];
-      // On the metal roof fewer and louder ones than would fall, so that the taps stay apart. They stay a little under
-      // what they would be, to leave room for the thuds (set by ear).
-      if (faint) scattered(layer, [300, 90], 0.55 * faint * gain);
+      if (faint) scattered(layer, [600, 200], faint * gain); // the countless drops further off, small and faint each
       else bed(kind.beds[layer], gain, layer);
-      fall(layer, layer, 0.3, faint ? [6, 4, 1.8, 0.6] : [18, 14, 8, 3], faint ? 1.1 * gain : gain); // those close by stand out
-      if (layer === "metal") {
-        // Big drops move the whole panel, 1.1 to 1.8 times a second in anything more than drizzle (recording 239939 has
-        // about 1.5 that stand out). They come at uneven gaps, but never so far apart that they seem to be gone. How loud
-        // they are is set by ear.
-        const thuds = Math.min(1.8, 1.1 + 0.03 * flux[3]);
-        if (mm > 1.5 && (kind.thud -= this.dt) <= 0) {
-          kind.thud = uniform(0.3, 1.7) / thuds;
-          const from = { pan: 0, width: 0.95, ...where(layer) };
-          this.scatter(kind.thuds[Math.random() < bright ? 1 : 0], 1.0001 / this.dt, (1.5 * gain) / Math.sqrt(this.dt), from, 0.35);
-        }
-      }
+      fall(layer, layer, 0.3, faint ? [6, 5, 3, 1] : [18, 14, 8, 3], faint ? 1.5 * gain : gain); // those close by stand out
     }
     const { car, window: pane } = this.volume;
     if (car > AUDIBLE) { // parked a few metres away
@@ -5371,12 +5353,11 @@ class Engine {
 
   /**
    * A version of `bank` as the two ears hear it from `turn`. These are filtered one by one while they are needed, up to three
-   * of each direction; until the first one of a direction is done, one from elsewhere stands in. The first one of a bank does
-   * not wait for its turn, or rare drops like the thuds of the metal roof would be silent while others are filtered.
+   * of each direction; until the first one of a direction is done, one from elsewhere stands in.
    */
   heardFrom(bank, turn) {
     const list = ((bank.heard ??= [])[turn] ??= []), full = list.length >= Math.min(3, bank.grains.length);
-    if (this.spare && (this.rest <= 0 || !bank.last) && (!list.length || Math.random() < (full ? bank.renew : 0.2))) {
+    if (this.spare && this.rest <= 0 && (!list.length || Math.random() < (full ? bank.renew : 0.2))) {
       this.spare = false;
       list[full ? Math.floor(Math.random() * list.length) : list.length] = bank.last = this.through(bank.pick(), turn);
     }
