@@ -1893,15 +1893,29 @@ class Call {
  * of the measured syllable (see `honkTables`), and the voice glides from one to the next, at the measured pitch with its
  * jumps. Where the syllable is rough, every other period is softer and noise comes in. `variant` picks the colour of the
  * voice. This costs a fraction of what `Call` would with 22 overtones.
+ *
+ * The measured courses end 20 dB below the loudest part, where the rest of the flock and the echo hide what the voice does.
+ * Starting and stopping there sounds like a microphone being switched, so the courses are carried on down to `HUSH` dB: up
+ * in `HONK_RISE` steps of 10 ms and away in `HONK_FALL`, the pitch going on as it went and the colour staying.
  */
 class Honk {
   constructor({ call, wait, loud, shift, stretch, rough, variant }) {
     const bend = uniform(-0.04, 0.04), arch = uniform(-0.03, 0.03), last = call.pitch.length - 1;
-    this.pitch = Float32Array.from(call.pitch, (f, n) => f * shift * (1 + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last)));
-    this.level = Float32Array.from(call.level, (db) => 10 ** ((db + uniform(-1.5, 1.5)) / 20));
+    const points = HONK_RISE + call.pitch.length + HONK_FALL;
+    this.pitch = new Float32Array(points);
+    this.level = new Float32Array(points);
+    // how the pitch moves at the two ends, per step
+    const into = (call.pitch[Math.min(3, last)] - call.pitch[0]) / 3, out = (call.pitch[last] - call.pitch[Math.max(0, last - 3)]) / 3;
+    for (let i = 0; i < points; i++) {
+      const own = i - HONK_RISE, n = clamp(own, 0, last), beyond = own - n;
+      const f = call.pitch[n] * clamp(1 + (beyond * (beyond < 0 ? into : out)) / call.pitch[n], 0.94, 1.06);
+      const share = beyond < 0 ? -beyond / HONK_RISE : beyond / HONK_FALL;
+      this.pitch[i] = f * shift * (1 + bend * (n / last - 0.5) + arch * Math.sin((Math.PI * n) / last));
+      this.level[i] = 10 ** ((call.level[n] + (HUSH - call.level[n]) * share + uniform(-1.5, 1.5)) / 20);
+    }
     this.tables = honkTables(call, variant);
     Object.assign(this, {
-      wait, loud: loud * 10 ** (call.loud / 20), length: call.seconds * stretch, rough: call.rough, noise: rough,
+      wait, loud: loud * 10 ** (call.loud / 20), length: (call.seconds + (HONK_RISE + HONK_FALL) / 100) * stretch, own: last, rough: call.rough, noise: rough,
       warp: uniform(0.85, 1.2), split: uniform(0.2, 0.55), wobble: uniform(0.004, 0.015), rate: uniform(11, 24), turn: Math.random(), age: 0, phase: 0, drift: 0, now: 0,
     });
   }
@@ -1913,12 +1927,12 @@ class Honk {
     }
     if (i === block.length) return true;
     this.breath ??= new Breath(rate, this.noise[1]);
-    const { pitch, level, tables, rough, split, length } = this, breath = this.breath.next(), size = HONK - 1;
+    const { pitch, level, tables, rough, split, length, own } = this, breath = this.breath.next(), size = HONK - 1;
     while (i < block.length) {
       const seconds = this.age / rate, u = seconds / length;
       if (u >= 1) return false;
       const at = u * (pitch.length - 1), k = Math.min(pitch.length - 2, Math.floor(at)), x = at - k;
-      const f = u ** this.warp * (tables.length - 1), j = Math.min(tables.length - 1, Math.floor(f)), y = f - j;
+      const f = clamp((at - HONK_RISE) / own, 0, 1) ** this.warp * (tables.length - 1), j = Math.min(tables.length - 1, Math.floor(f)), y = f - j;
       const a = tables[j], b = tables[Math.min(tables.length - 1, j + 1)], harsh = rough[j];
       // the pitch is never quite still
       this.drift = 0.8 * this.drift + uniform(-0.006, 0.006);
@@ -1942,6 +1956,7 @@ class Honk {
 }
 
 const HONK = 512; // samples of one period in the tables of `Honk`
+const HONK_RISE = 3, HONK_FALL = 7, HUSH = -40;
 // How much louder or softer each overtone is in three geese, in dB; the last one is far off, where the air has taken some of
 // the highs. Set by hand.
 const GOOSE_COLOURS = [
@@ -3714,7 +3729,8 @@ class Engine {
   /**
    * A skein of greylag geese passes over, coming, overhead and gone: four or five birds close by and a few
    * more calling faintly from farther off, each with its own pitch, colour of voice, way of calling and pace. They answer
-   * each other, and while the flock is there one of them is always calling. Their calls of one to three syllables are
+   * each other, often before the other one has finished. Behind them is the rest of the flock, too far to tell apart, whose
+   * calls run into a soft murmur that does not stop while the flock is there. The calls of one to three syllables are
    * measured ones, each sung a little differently.
    */
   skein(name, state, { call, tell }) {
@@ -3722,42 +3738,45 @@ class Engine {
     const [[, far, z]] = BIRDS[name].places;
     if (!state.flight) {
       const way = Math.random() < 0.5 ? -1 : 1, x = -way * uniform(180, 320), speed = way * uniform(13, 18), near = count([4, 5]);
-      const members = Array.from({ length: near + count([3, 4]) }, (_, n) => {
-        const off = n >= near;
-        return {
-          // how far away, as a multiple of the flock's distance: all in one direction, so that the ears have little to do
-          range: off ? uniform(2, 3.2) : uniform(0.85, 1.2),
-          voice: uniform(0.88, 1.13), colour: off ? 2 : n % 2, long: uniform(0.9, 1.12), loud: off ? uniform(0.2, 0.4) : uniform(0.55, 1),
-          off, own: [any(calls), any(calls), any(calls)], every: off ? uniform(7, 13) : uniform(5.5, 10), next: uniform(0, 3.5),
-        };
+      const goose = (off, colour, range, loud, every) => ({
+        // how far away, as a multiple of the flock's distance: all in one direction, so that the ears have little to do
+        off, colour, range, loud, every, voice: uniform(0.88, 1.13), long: uniform(0.9, 1.12), own: [any(calls), any(calls), any(calls)], next: uniform(0, 3),
       });
-      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members, heard: 0, close: [] };
+      const members = Array.from({ length: near + count([3, 4]) }, (_, n) =>
+        n < near ? goose(false, n % 2, uniform(0.85, 1.2), uniform(0.55, 1), uniform(5, 9.5)) : goose(true, 2, uniform(2, 3.2), uniform(0.2, 0.4), uniform(6, 12)));
+      const crowd = Array.from({ length: 12 }, () => goose(true, 2, uniform(3, 5), uniform(0.02, 0.05), 0));
+      state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members, crowd, murmur: 0, heard: 0, close: [] };
       state.birds = [{ x, y: far * uniform(0.5, 1.6), z: z * uniform(0.7, 1.3), behind: way > 0 }];
     }
     const { flight } = state, [flock] = state.birds, window = 0.5;
     flight.close = flight.close.filter((end) => end > flight.t);
-    const sing = (goose, at) => {
+    const sing = (goose, at, wet) => {
       const phrase = any(goose.own);
       const place = { x: (flock.x + flight.speed * at) * goose.range, y: flock.y * goose.range, z: flock.z * goose.range, behind: flock.behind };
       // coming it sounds higher, going lower
       const closing = (-place.x * flight.speed) / Math.hypot(place.x, place.y, place.z);
       const shift = goose.voice * uniform(0.96, 1.04) * (SPEED / (SPEED - closing)), loud = goose.loud * uniform(0.6, 1);
+      // one pace for the whole call, so that syllables which follow without a break stay joined
+      const pace = goose.long * uniform(0.95, 1.08);
       let first;
       for (const syllable of phrase) {
         const sung = this.chirp(call, name, place, syllable, {
-          wait: 0.002 + at + syllable.at * goose.long * uniform(0.95, 1.05), shift, stretch: goose.long * uniform(0.9, 1.12),
           // as much echo as in the recordings, where a call ends quickly but never in silence; to save time there is no
           // filtering for the two ears on headphones: the flock is only panned
-          rough: [0.2, 700], wet: 0.25, plain: true, variant: goose.colour,
+          wait: 0.002 + at + syllable.at * pace, shift, stretch: pace * uniform(0.97, 1.05), rough: [0.2, 700], wet, plain: true, variant: goose.colour,
         }, Honk);
         sung.note.loud *= loud;
         first ??= sung;
       }
-      const end = flight.t + at + (phrase.at(-1).at + phrase.at(-1).seconds) * goose.long;
+      const seconds = (phrase.at(-1).at + phrase.at(-1).seconds) * pace;
+      return { first, seconds };
+    };
+    const answer = (goose, at) => {
+      const { first, seconds } = sing(goose, at, 0.25), end = flight.t + at + seconds;
       flight.heard = Math.max(flight.heard, end);
       if (!goose.off) {
         flight.close.push(end);
-        tell(first, end - flight.t - at);
+        tell(first, seconds);
       }
       goose.next = flight.t + at + goose.every * uniform(0.6, 1.5);
     };
@@ -3765,16 +3784,21 @@ class Engine {
       if (goose.next >= flight.t + window) continue;
       const at = Math.max(0, goose.next - flight.t);
       // never more than two of the near ones at once, as a crowd of voices turns into one rough buzz
-      if (!goose.off && flight.close.length >= 2) { goose.next += uniform(0.4, 0.9); continue; }
-      sing(goose, at);
+      if (!goose.off && flight.close.length >= 2) { goose.next += uniform(0.2, 0.6); continue; }
+      answer(goose, at);
       // another one often answers at once
       const other = any(flight.members);
-      if (other !== goose && Math.random() < 0.15) other.next = Math.min(other.next, flight.t + at + uniform(0.3, 0.7));
+      if (other !== goose && Math.random() < 0.25) other.next = Math.min(other.next, flight.t + at + uniform(0.2, 0.6));
     }
-    // if nobody else does, one calls after a short rest, so that the flock is never silent for long
+    // if nobody else does, one calls as the last one ends
     while (flight.heard < flight.t + window) {
       const goose = any(flight.members.filter((g) => g.off || flight.close.length < 2));
-      sing(goose, Math.max(0, flight.heard - flight.t + uniform(0.35, 0.95)));
+      answer(goose, Math.max(0, flight.heard - flight.t + uniform(0.1, 0.65)));
+    }
+    // the rest of the flock: so far off that much of what arrives is echo
+    while (flight.murmur < flight.t + window) {
+      sing(any(flight.crowd), Math.max(0, flight.murmur - flight.t), 0.5);
+      flight.murmur += uniform(0.15, 0.45);
     }
     state.busy = window - this.dt / 2;
     state.wait = 0;
