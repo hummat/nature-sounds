@@ -1911,6 +1911,9 @@ const GOOSE_COLOURS = [
   [0, 0, 0, 0, 0, 0, 0, -1, -2, -3, -4, -6, -8, -10, -12, -14, -16, -18, -20, -22, -24, -26],
 ];
 const HONK_TABLES = new Map();
+// Where each overtone starts, as a share of the table's table of sines: scattered over half a turn, so that a period is no
+// sharp pulse, which buzzes. Set by hand (the fractional parts of n² times the golden ratio).
+const HONK_PHASES = Array.from({ length: 22 }, (_, n) => Math.floor((((n + 1) ** 2 * 0.618034) % 1) * 2048));
 
 /** The periods of the measured goose syllable `call` in colour `variant`, one per 20 ms, all equally strong. */
 function honkTables(call, variant) {
@@ -1918,10 +1921,20 @@ function honkTables(call, variant) {
   if (!colours) HONK_TABLES.set(call, (colours = []));
   return (colours[variant] ??= call.frames.map((frame) => {
     // the fundamental of a goose is weak: in windy recordings, what is measured there is mostly wind
-    const levels = frame.map((db, k) => 10 ** ((Math.min(db, k ? 0 : -24) + GOOSE_COLOURS[variant][k]) / 20));
+    // The strong overtones stand out a little more than measured over windows of 23 ms, as in single honks, and those
+    // above about 2.5 kHz are 2 dB softer, set by hand.
+    const levels = frame.map((db, k) => {
+      const sharp = db + 0.5 * (db - (frame[Math.max(0, k - 1)] + db + frame[Math.min(frame.length - 1, k + 1)]) / 3);
+      return 10 ** ((Math.min(sharp, k ? 3 : -24) + GOOSE_COLOURS[variant][k] - (k > 9 ? 2 : 0)) / 20);
+    });
     const power = Math.sqrt(levels.reduce((sum, v) => sum + v * v, 0));
     for (let k = 0; k < levels.length; k++) levels[k] *= 0.8 / power;
-    return Float32Array.from({ length: HONK }, (_, i) => overtones(levels, i / HONK));
+    const table = new Float32Array(HONK);
+    for (let k = 0; k < levels.length; k++) {
+      const level = levels[k], step = ((k + 1) * 4096) / HONK;
+      for (let i = 0, at = HONK_PHASES[k]; i < HONK; i++, at += step) table[i] += level * SINE[at & 4095];
+    }
+    return table;
   }));
 }
 
@@ -3712,7 +3725,8 @@ class Engine {
 
   /**
    * An eagle owl calls "oo-hu" every few seconds. Now and then the female, higher and less even, answers for a while.
-   * Each hoot is made new from measured ones.
+   * Each hoot is made new from measured ones. The males of four recordings call at 380 to 430 Hz, the females of two at
+   * about 470 to 525.
    */
   hooting(name, state, { call, tell }) {
     const [male, female] = state.birds;
@@ -3724,7 +3738,7 @@ class Engine {
       tell(sung, sung.note.length);
       return wait + sung.note.length;
     };
-    let end = hoot(male, 0, this.measured.eagleowl, 360, uniform(0.85, 1.05));
+    let end = hoot(male, 0, this.measured.eagleowl, 405, uniform(0.85, 1.05));
     if (state.duet ? Math.random() < 0.8 : Math.random() < 0.04) end = hoot(female, end + uniform(1, 3.5), this.measured.eagleowlher, 485, 0.75);
     state.busy = end;
     state.wait = logUniform([5.5, 10]);
@@ -3776,7 +3790,7 @@ class Engine {
           // how far away, as a multiple of the flock's distance: all in one direction, so that the ears have little to do
           range: off ? uniform(2, 3.2) : uniform(0.85, 1.2),
           voice: uniform(0.88, 1.13), colour: off ? 2 : n % 2, long: uniform(0.9, 1.12), loud: off ? uniform(0.2, 0.4) : uniform(0.55, 1),
-          off, own: [any(calls), any(calls), any(calls)], every: off ? uniform(3, 7) : uniform(2.5, 5), next: uniform(0, 2.5),
+          off, own: [any(calls), any(calls), any(calls)], every: off ? uniform(7, 13) : uniform(5.5, 10), next: uniform(0, 3.5),
         };
       });
       state.flight = { t: 0, x, speed, seconds: (2 * Math.abs(x)) / Math.abs(speed), members, heard: 0, close: [] };
@@ -3796,7 +3810,7 @@ class Engine {
           wait: 0.002 + at + syllable.at * goose.long * uniform(0.95, 1.05), shift, stretch: goose.long * uniform(0.9, 1.12),
           // to save time there is no echo (up in the open sky there is nothing to throw the calls back) and, on headphones,
           // no filtering for the two ears: the flock is only panned
-          rough: [0.1, 700], wet: 0, plain: true, variant: goose.colour,
+          rough: [0.2, 700], wet: 0, plain: true, variant: goose.colour,
         }, Honk);
         sung.note.loud *= loud;
         first ??= sung;
@@ -3812,16 +3826,17 @@ class Engine {
     for (const goose of flight.members) {
       if (goose.next >= flight.t + window) continue;
       const at = Math.max(0, goose.next - flight.t);
-      // never more than three of the near ones at once, which saves time
-      if (!goose.off && flight.close.length >= 3) { goose.next += uniform(0.4, 0.9); continue; }
+      // never more than two of the near ones at once, as a crowd of voices turns into one rough buzz
+      if (!goose.off && flight.close.length >= 2) { goose.next += uniform(0.4, 0.9); continue; }
       sing(goose, at);
       // another one often answers at once
       const other = any(flight.members);
-      if (other !== goose && Math.random() < 0.3) other.next = Math.min(other.next, flight.t + at + uniform(0.15, 0.5));
+      if (other !== goose && Math.random() < 0.15) other.next = Math.min(other.next, flight.t + at + uniform(0.3, 0.7));
     }
+    // if nobody else does, one calls after a short rest, so that the flock is never silent for long
     while (flight.heard < flight.t + window) {
-      const goose = any(flight.members.filter((g) => g.off || flight.close.length < 3));
-      sing(goose, Math.max(0, flight.heard - flight.t + uniform(-0.1, 0.35)));
+      const goose = any(flight.members.filter((g) => g.off || flight.close.length < 2));
+      sing(goose, Math.max(0, flight.heard - flight.t + uniform(0.35, 0.95)));
     }
     state.busy = window - this.dt / 2;
     state.wait = 0;
