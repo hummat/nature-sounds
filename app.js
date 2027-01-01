@@ -247,7 +247,7 @@ async function start(more) {
     node.port.onmessage = ({ data }) => {
       if (data.dry && !document.hidden) reserve = data.dry; // this device needs more
       if (data.flash) { view.flash(data.flash); behind.flash(data.flash); }
-      if (data.calls) behind.hear(data.calls, data.places);
+      if (data.calls) { behind.hear(data.calls, data.places); view.hear(data.calls); }
       if (data.played) heard(data.played.subarray(data.from), data.weather);
     };
     const { port1, port2 } = new MessageChannel();

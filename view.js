@@ -1,6 +1,7 @@
 // What all pictures share: the canvas, what every sound is doing at each pitch, lightning, and the names. The pictures
 // themselves are in pictures/, one file each. Low tones are always at one end of a picture and high tones at the other.
 const POINTS = 48, PAST = 320, SOUNDS = 12, GRAIN = 256;
+const CALLS = 10; // as many single calls are shown at once
 /** Loudness (power) as a height from 0 to 1. */
 const height = (power) => Math.min(1.1, Math.max(0, (10 * Math.log10(power + 1e-12) + 74) / 46));
 /** A smooth curve through `values` at the place `at`, which may lie between two of them. */
@@ -33,6 +34,10 @@ uniform float full, shore;  // canvas height in device pixels, height of the hor
 uniform float time, night, wind, rain, cloud, newest, alive; // newest: row of past and heard with the present; alive: 1 while playing
 uniform vec4 flash;         // position, brightness of the sky, brightness of the bolt, closeness
 uniform vec3 ground;        // colour of the page below
+uniform vec4 gusts;         // wind at this moment: speed in m/s, how much of it is a gust (0 to 1), how far it has blown, rain now (0 to 1)
+uniform int calling;        // number of calls, the newest last
+uniform vec4 calls[${CALLS}]; // pitch (0 to 1, as everywhere), seconds since it began, how long it lasts, loudness (0 to 1)
+uniform vec4 callers[${CALLS}]; // colour, a random number
 uniform int count;          // sounds heard, far to near
 uniform vec4 tint[${SOUNDS}]; // colour, presence (0 to 1 while a sound comes or goes)
 uniform float slot[${SOUNDS}]; // where the sound is in heard
@@ -155,7 +160,7 @@ function meet(a, b) {
 class View {
   /** `layers`: name, label and colour ([r, g, b] from 0 to 1) of each sound in the order of the profiles; `typical`: dB at full level; `shown`: the first picture. */
   constructor(canvas, labels, layers, typical, shown) {
-    Object.assign(this, { canvas, labels, shown, time: 0, night: 0, target: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], coming: [], made: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
+    Object.assign(this, { canvas, labels, shown, time: 0, night: 0, target: 0, bottom: innerHeight, title: { bottom: 0, right: 0 }, shore: 0.62, room: 0.42, ground: [0, 0, 0], alive: 0, playing: false, row: 0, quality: 1, slow: 0, flashes: [], coming: [], calls: [], made: [], calm: matchMedia("(prefers-reduced-motion: reduce)") });
     // far to near
     const order = ["storm", "wind", "rain", "water", "fire", "birds", "animals"];
     this.layers = layers.map((layer, index) => ({ ...layer, index, level: 0, presence: 0, typical: typical[layer.name].map((db) => 10 ** (db / 10)), shape: typical[layer.name].map((db) => height(10 ** (db / 10) * 0.5)), goal: new Float32Array(POINTS), now: new Float32Array(POINTS) }))
@@ -243,7 +248,7 @@ class View {
     return made;
   }
   /** Use a program and tell it everything in `COMMON`. */
-  common({ program, uniforms: u }, { standing, W, H, high, wind, rain, cloud, now, shine: [place, glow, bolt, close] }) {
+  common({ program, uniforms: u }, { standing, calls, W, H, high, wind, rain, cloud, now, blow, gust, blown, wet, shine: [place, glow, bolt, close] }) {
     const { gl } = this;
     gl.useProgram(program);
     gl.uniform2f(u.size, W, high);
@@ -258,6 +263,12 @@ class View {
     gl.uniform1f(u.alive, this.alive);
     gl.uniform4f(u.flash, place, glow * (0.4 + 0.6 * this.night), bolt, close); // daylight outshines it
     gl.uniform3f(u.ground, ...this.ground);
+    gl.uniform4f(u.gusts, blow, gust, blown, wet);
+    gl.uniform1i(u.calling, calls.length);
+    if (calls.length) {
+      gl.uniform4fv(u["calls[0]"], calls.flatMap((c) => [c.at, c.age, c.seconds, c.loud]));
+      gl.uniform4fv(u["callers[0]"], calls.flatMap((c) => [...c.layer.color, c.seed]));
+    }
     gl.uniform1i(u.count, standing.length);
     if (!standing.length) return;
     gl.uniform4fv(u["tint[0]"], standing.flatMap((l) => [...l.color, l.presence]));
@@ -332,6 +343,19 @@ class View {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, this.row, alone.length, 1, gl.RED, gl.UNSIGNED_BYTE, alone);
   }
 
+  /** Single calls of birds and animals, creaking trees and breaking waves, as the engine reports them. */
+  hear(calls) {
+    const now = performance.now();
+    for (const { layer: name, seconds, loud } of calls) {
+      const layer = this.layers.find((l) => l.name === name);
+      if (!layer || layer.group === "fire") continue;
+      // a pond full of frogs would leave no room for the others
+      if (this.calls.some((c) => c.layer === layer && now - c.start < 350)) continue;
+      const top = layer.shape.indexOf(Math.max(...layer.shape));
+      this.calls.push({ layer, start: now, seconds, loud: Math.min(1, 1.6 * loud), seed: Math.random(), at: Math.min(0.97, Math.max(0.03, (top + 7 * (Math.random() - 0.5)) / (POINTS - 1))) });
+    }
+  }
+
   /** The finished sound as it leaves the page. */
   listen(analyser) {
     const bins = analyser.frequencyBinCount, found = (this.found ??= new Float32Array(bins)), sums = (this.sums ??= new Float64Array(bins + 1));
@@ -396,7 +420,11 @@ class View {
    *   now, gone          time in ms, seconds since the last frame; `toward(s)` is the share of a way to go that takes s seconds
    *   W, H, high, scale  size of the canvas and height of its visible part in device pixels, device pixels per CSS pixel
    *   width, tall        size of the canvas in CSS pixels; `view.bottom` is the visible height and `view.title` the corner to keep free
-   *   wind, rain, cloud  from 0 to 1
+   *   wind, rain, cloud  from 0 to 1, as set by the sliders
+   *   blow, gust, blown  the wind at this moment: m/s, how much of it is a gust (0 to 1), how far it has blown (goes round at GRAIN)
+   *   wet                the rain at this moment, from 0 to 1
+   *   calls              single calls of the last seconds, oldest first, at most 10: { layer, at: pitch from 0 to 1, age, seconds,
+   *                      loud and seed from 0 to 1 }. Shaders find them in `calls` and `callers`, the wind in `gusts`
    *   level(...names)    the highest level among groups or sounds
    */
   draw(now) {
@@ -422,7 +450,12 @@ class View {
     const level = (...names) => Math.max(...this.layers.filter((l) => names.includes(l.group) || names.includes(l.name)).map((l) => l.level * l.presence));
     const rain = this.ease("rain", Math.min(1, 1.1 * level("rain")), toward(1.2)), wind = this.ease("wind", level("wind") * this.strength, toward(1.2));
     const cloud = this.ease("cloud", Math.min(1, 0.10 + 0.55 * level("rain") + 0.75 * level("thunder")), toward(1.2));
-    this.picture.draw({ standing, now, gone, toward, width, tall, W, H, scale, high: Math.min(tall, this.bottom) * scale, wind, rain: this.calm.matches ? 0 : rain, cloud, level, shine: this.shine(now) });
+    const still = this.calm.matches, blow = this.ease("blow", this.weather.wind, toward(still ? 3 : 0.35)), usual = this.ease("breeze", this.weather.wind, toward(20));
+    const gust = Math.min(1, Math.max(0, (blow - usual) / (1.5 + 0.6 * usual))), wet = this.ease("wet", Math.min(1, this.weather.rain / 40), toward(0.8));
+    if (!still) this.blown = ((this.blown ?? 0) + gone * (0.02 + 0.022 * Math.min(blow, 7))) % GRAIN;
+    this.calls = this.calls.filter((c) => now - c.start < 1000 * (8 + c.seconds)).slice(-CALLS);
+    for (const c of this.calls) c.age = Math.max(0, (now - c.start) / 1000);
+    this.picture.draw({ standing, calls: still ? [] : this.calls, now, gone, toward, width, tall, W, H, scale, high: Math.min(tall, this.bottom) * scale, wind, rain: still ? 0 : rain, cloud, blow, gust, blown: this.blown ?? 0, wet: still ? 0 : wet, level, shine: this.shine(now) });
     if (now - this.tagged > 900) { this.tagged = now; this.tag(this.bare ? [] : standing); }
     this.pace(gone);
   }
