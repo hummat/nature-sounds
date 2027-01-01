@@ -78,6 +78,15 @@ vec2 place() { return vec2(gl_FragCoord.x / size.x, 1. - (full - gl_FragCoord.y)
 vec3 before(vec3 c, vec2 p) {
   return mix(c, ground, smoothstep(low + .02, .0, p.y)) + (hash(gl_FragCoord.xy + fract(time)) - .5) / 160.;
 }
+/** Streaks of rain, which comes in showers that the wind drives along; far is how small they are, away in ridges. */
+float streaks(vec2 p, float far, float away) {
+  float wide = size.x / size.y, slant = .16 * (.3 + wind) * p.y;
+  float fall = textureLod(grain, vec2((p.x * wide + slant) * .9, p.y * .030 + time * .030) / sqrt(far), 0.).r;
+  float shower = smoothstep(.34, .66, textureLod(relief, vec2((p.x * wide + 1.5 * slant) * .45 - .5 * gusts.z, .13 * away), 0.).a);
+  return rain * (.20 * night * shower + smoothstep(.80 - .30 * gusts.w, 1.1 - .12 * night, fall) * (.45 + .55 * shower));
+}
+/** Colour of the rain: at night it stands out pale against the fog. */
+vec3 drops(vec3 air) { return air * 1.1 + .04 + night * vec3(.15, .20, .25); }
 /** Light of the beams. */
 vec3 shine() { return mix(vec3(.62, .40, .16), vec3(.17, .27, .34), night); }
 `;
@@ -119,7 +128,9 @@ void main() {
   c = mix(c, air, exp(-9. * y) * (.5 + .5 * cloud)); // haze over the horizon
   c += spark(p) * (.6 + 1.9 * thick);
   if (flash.z > .004 && y < 1.) { vec4 b = texture(bolt, vec2(p.x, y)); c += flash.z * (vec3(1., .97, 1.) * b.r * 1.5 + SPARK * b.g); }
-  color = vec4(before(c + .7 * shine() * beams(p), p), 1);
+  c += .7 * shine() * beams(p);
+  if (rain > .02) c = mix(c, drops(air) + spark(p), mix(.30, .50, night) * streaks(p, .4, 9.));
+  color = vec4(before(c, p), 1);
 }`;
 
 const LAND = `${AIR}
@@ -131,8 +142,9 @@ in vec3 air, bolts;
 in vec2 sways;
 uniform int hills;           // steady sounds
 uniform vec4 stain[${SOUNDS}]; // their colour and presence
+uniform float force[${SOUNDS}]; // how brightly each shines at night
 uniform sampler2D crests;    // one row per ridge: height of the land, height of the calls on it, how dense the trees are, slope to the right
-uniform sampler2D paint;     // two rows per ridge: colour of the land, colour of the calls
+uniform sampler2D paint;     // two rows per ridge: colour of the land and how brightly it shines at night, colour of the calls
 uniform sampler2D twigs;     // the top of a row of conifers
 uniform sampler2D fields;    // height of every steady sound alone in the front ridge, four in a row
 uniform sampler2D wood;      // light on a wood seen from above
@@ -140,7 +152,7 @@ uniform sampler2D breath;    // around the names: mist by day, shade at night
 uniform sampler2D lanterns;  // one row per ridge: light of single calls, and how much they push the fog away
 
 vec4 along(sampler2D rows, float u, float row, float all) { return textureLod(rows, vec2((u + ${ASIDE}) / ${1 + 2 * ASIDE}, (row + .5) / all), 0.); }
-vec3 hueAt(float u, float row) { return textureLod(paint, vec2((clamp(u, 0., 1.) * ${POINTS - 1}. + .5) / ${POINTS}., (row + .5) / ${2 * RIDGES}.), 0.).rgb; }
+vec4 hueAt(float u, float row) { return textureLod(paint, vec2((clamp(u, 0., 1.) * ${POINTS - 1}. + .5) / ${POINTS}., (row + .5) / ${2 * RIDGES}.), 0.); }
 
 void main() {
   vec2 p = place();
@@ -155,24 +167,27 @@ void main() {
   if (inside <= 0.) { color = vec4(0); return; }
 
   float s = max(deep, 0.) / tall, call = smoothstep(.02, .14, h.g) * smoothstep(-.10 - .30 * h.g, .45 * h.g, (p.y - land) / tall);
-  vec3 hue = hueAt(u, 2. * row);
-  if (call > 0.) hue = mix(hue, hueAt(u, 2. * row + 1.), call);
+  vec4 steady = hueAt(u, 2. * row);
+  vec3 hue = steady.rgb; float power = steady.a;
+  if (call > 0.) hue = mix(hue, hueAt(u, 2. * row + 1.).rgb, call);
   // quiet sounds are lower hills before the front ridge; each place has the colour of the hills right above it
   float below = deep;
   if (front == 1) {
     float weight = exp(-90. * max(deep, 0.)), crown = deep > 0. ? tree * h.b * textureLod(twigs, vec2(x + .377, .5), lod).r : 0.;
-    vec3 mixed = hue * weight;
+    vec3 mixed = hue * weight; power *= weight;
     for (int i = 0; i < hills; i += 4) {
       vec4 own = along(fields, u, float(i / 4), ${SOUNDS / 4}.), under = foot + tall * own - p.y, seen = smoothstep(0., 2. * edge, under + crown);
       vec4 share = seen * exp(-90. * max(under, 0.));
       for (int j = 0; j < 4 && i + j < hills; j++) {
         vec4 one = stain[i + j];
-        mixed += share[j] * one.a * one.rgb; weight += share[j] * one.a;
+        mixed += share[j] * one.a * one.rgb; weight += share[j] * one.a; power += share[j] * one.a * force[i + j];
         below = mix(below, min(below, under[j] + crown), seen[j]);
       }
     }
-    hue = mixed / weight;
+    hue = mixed / weight; power /= weight;
   }
+  // at night loud sounds shine, and light their slopes and the fog; less so while nothing plays
+  vec3 blaze = night * (.35 + .65 * alive) * power * (1. - .6 * call) * hue * (.30 + .80 * hue);
 
   // light comes from the right: that flank of a peak is lit, and so are the spurs that run down from the crest
   vec4 rock = textureLod(relief, vec2(x * .875, s * .275 + far.w * .06), 0.);
@@ -189,6 +204,7 @@ void main() {
   float crest = max(below, 0.), loud = clamp(2.6 * h.r - .35, .12, 1.1) * exp(min(below, 0.) / (.3 * tree)); // the tips stay dark
   body += mix(mix(hue, air, .6) * (.45 - .3 * shade) * exp(-crest / (.004 + .008 * tall)) * (.3 + .7 * lit),
     hue * mix(vec3(.55, .62, .78), hue, .35) * loud * (.44 * exp(-crest / (.005 + .010 * tall)) + (.28 + .14 * cloud) * exp(-crest / (.07 * tall))) * (1. - .6 * call), night);
+  body += blaze * (.70 * exp(-crest / (.006 + .012 * tall)) * exp(min(below, 0.) / (.5 * tree)) + (.16 + 1.5 * crowns) * (.35 + .9 * lit) * .62 * exp(-crest / (.24 * tall)));
 
   // light of single calls: on the trees around it at night, and a little by day, when it makes their colour glow
   vec4 lamp = along(lanterns, u, row, ${RIDGES}.);
@@ -199,26 +215,24 @@ void main() {
   float mild = smoothstep(0., 1.2, far.w), rise = (p.y - foot) / tall, grow = 1. + .04 * far.w;
   vec2 flow = vec2((x - .5 * wide) * .52 * grow - .125 * gusts.z - time * .003, rise * .62 - far.w * .09); // it hardly moves against its ridge, apart from the wind
   vec4 bank = textureLod(relief, flow, 0.), wisp = textureLod(relief, flow * vec2(2., 2.6) - vec2(.125 * gusts.z + time * .003, .3), 0.);
-  float puff = .66 * bank.g + .34 * wisp.g, level = mix(far.z, h.r, .6) + mix(-.36, mix(-.07, .03, night), mild) + .04 * cloud;
+  float puff = mix(bank.g, wisp.g, .34 + .25 * sways.x), level = mix(far.z, h.r, .6) + mix(-.36, mix(-.07, .03, night), mild) + .04 * cloud;
   float over = level - rise + (.62 + .25 * sways.x) * (puff - .5) - .22 * lamp.a - .10 * sways.x;
   float fog = smoothstep(-.10, .17, over) * .96;
   fog = max(fog, (1. - exp(-s * mix(1.3, .8, night) * (.5 + puff + rain))) * .75) * (1. - .45 * call * (1. - fog));
   float glow = .55 * bank.b + .45 * wisp.b, top = smoothstep(.55, .0, over);
   vec3 mist = mix(mix(vec3(.50, .59, .74), air * 1.04 + .07, clamp(.15 + .95 * glow + .25 * top, 0., 1.)) * (1. - .30 * shade) * (1. - .22 * cloud),
     mix(air * .7, air * 1.9 + vec3(.11, .165, .19) * (1. - .6 * cloud), clamp(1.6 * glow - .22 + .35 * top, 0., 1.)), night);
-  mist += lamp.rgb * exp(-max(deep, 0.) / (.30 * tall)) * (.25 + .9 * glow) * night + bolts * (.4 + 1.6 * glow);
+  mist *= 1. + .8 * night * sways.x * sways.x; // where a gust stirs it, it catches more moonlight
+  mist += (lamp.rgb * exp(-max(deep, 0.) / (.30 * tall)) * night + .70 * blaze * exp(-crest / (.34 * tall))) * (.25 + .9 * glow) + bolts * (.4 + 1.6 * glow);
   // ridges at the back turn blue and fade into the air over the horizon
   body = mix(body, mix(mix(vec3(.36, .50, .72), vec3(.018, .060, .135), night), air, far.y * far.y), far.y);
   mist = mix(mist, air + bolts, far.y * far.y);
   float near = textureLod(breath, p, 0.).r;
   fog = 1. - (1. - fog) * (1. - (1. - night) * min(1., near * (.68 + .5 * puff)));
   mist += .10 * near * (1. - night);
-  vec3 c = mix(body, mist, fog) * (1. - .66 * night * near);
+  vec3 c = mix(body, mist, fog) * (1. - (.66 - .22 * power) * night * near);
   c += shine() * beams(p) * (.22 + .9 * fog) * (1. - .5 * shade) * (1. - .5 * near);
-  if (rain > .02) { // streaks between the ridges, finer and slower in the distance
-    float fall = textureLod(grain, vec2((p.x * wide + .16 * (.3 + wind) * p.y) * .9, p.y * .030 + time * .030) / sqrt(tall / ${TALL}), 0.).r;
-    c = mix(c, air * 1.1 + bolts + .04, smoothstep(.80 - .30 * gusts.w, 1.1, fall) * .55 * rain * (1. - far.y) * (1. - near));
-  }
+  if (rain > .02) c = mix(c, drops(air) + bolts + .5 * blaze, mix(.55, .80, night) * streaks(p, tall / ${TALL}, far.w) * (1. - .6 * far.y) * (1. - near));
   color = vec4(before(c, p), inside);
 }`;
 
@@ -253,6 +267,8 @@ const PLACES = Array.from({ length: FINE }, (_, i) => {
   const at = (i / (FINE - 1)) * (1 + 2 * ASIDE) - ASIDE;
   return { pitch: Math.min(1, Math.max(0, at)) * (POINTS - 1), fade: Math.exp(-3 * Math.max(0, -at, at - 1)) };
 });
+/** How brightly a crest of this height shines at night: hardly in a quiet mix, where only few pitches are loud, and the more the louder all of it is. */
+const shining = (high, mean) => { const t = Math.min(1, Math.max(0, (0.7 * mean + 0.3 * high - 0.47) / 0.20)); return t * t * (3 - 2 * t); };
 /** Powers add up, heights don't. */
 const power = (h) => 10 ** (4.6 * h) - 1, back = (sum) => Math.log10(sum + 1) / 4.6;
 
@@ -293,7 +309,7 @@ PICTURES.land = class {
     this.breath = new Uint8Array(PATCH * PATCH);
     view.texture(11, { inner: gl.RGBA16F, width: GLOW, tall: RIDGES });
     // front to back; `heights`: 48 for each group of sounds
-    this.ridges = Array.from({ length: RIDGES }, (_, row) => ({ row, mean: 0.3, heights: new Float32Array(POINTS * KINDS), ground: new Float32Array(2 * FINE), line: new Float32Array(FINE) }));
+    this.ridges = Array.from({ length: RIDGES }, (_, row) => ({ row, mean: 0.3, loud: 0, heights: new Float32Array(POINTS * KINDS), ground: new Float32Array(2 * FINE), line: new Float32Array(FINE) }));
     this.swarm = new Swarm(view);
   }
   /** Smooth random patterns that repeat: light from the right on spurs, fog, how the light from the upper right falls on it, broad patches. */
@@ -374,7 +390,7 @@ PICTURES.land = class {
       ground[2 * i + 1] = Math.min(1, Math.max(0.25, 1.5 * course(three, at * broad)));
     }
   }
-  /** Bring a ridge to the textures. */
+  /** Bring a ridge to the textures. Its light outlasts short lulls: `loud` rises at once and sinks slowly. */
   lay(ridge) {
     const { view: { gl }, crest, colors, slim } = this, { heights, ground, row } = ridge, land = new Float32Array(POINTS), calls = new Float32Array(POINTS);
     for (let p = 0; p < POINTS; p++) {
@@ -389,6 +405,8 @@ PICTURES.land = class {
       land[p] = back(sums[0]); calls[p] = back(sums[1]);
       for (const own of [0, 1]) for (let c = 0; c < 3; c++) colors[4 * (own * POINTS + p) + c] = (255 * mixed[own][c]) / mixed[own][3];
     }
+    ridge.loud = Math.max(land.reduce((sum, h) => sum + h) / POINTS, ridge.loud - this.sink);
+    for (let p = 0; p < POINTS; p++) colors[4 * p + 3] = 255 * shining(land[p], ridge.loud);
     for (let i = 0; i < FINE; i++) {
       const { pitch, fade } = PLACES[i], n = 4 * i;
       crest[n] = STEADY * fade * Math.max(0, course(land, pitch)) + ground[2 * i];
@@ -451,6 +469,7 @@ PICTURES.land = class {
       const ridge = ridges.pop();
       ridge.heights.set(front.heights);
       ridge.ground.set(front.ground);
+      ridge.loud = front.loud;
       ridges.splice(1, 0, ridge);
       this.lights = this.lights.filter((light) => light.ridge !== ridge);
       for (const light of this.lights) if (light.ridge === front && light.stays) light.ridge = ridge;
@@ -463,6 +482,7 @@ PICTURES.land = class {
       const { heights } = ridges[1], land = toward(1.5);
       for (let n = 0; n < heights.length; n++) heights[n] = n < POINTS * CALLS ? heights[n] + (front.heights[n] - heights[n]) * land : Math.max(heights[n], front.heights[n]);
     }
+    this.sink = 0.025 * gone;
     const paint = this.hues.flat().join();
     if (late || !playing || still || paint !== this.painted) ridges.forEach((ridge) => this.lay(ridge));
     else {
@@ -523,7 +543,10 @@ PICTURES.land = class {
         gl.uniform4fv(u["away[0]"], away);
         gl.uniform1f(u.less, Math.log2(TWIGS / frame.high));
         gl.uniform1i(u.hills, steady.length);
-        if (steady.length) gl.uniform4fv(u["stain[0]"], steady.flatMap((l) => [...l.color.map((c) => c * l.shade), l.presence]));
+        if (steady.length) {
+          gl.uniform4fv(u["stain[0]"], steady.flatMap((l) => [...l.color.map((c) => c * l.shade), l.presence]));
+          gl.uniform1fv(u["force[0]"], steady.map((l) => shining(Math.max(...l.now), front.loud)));
+        }
       } else gl.drawElements(gl.TRIANGLES, 6 * COLUMNS, gl.UNSIGNED_SHORT, 0);
     });
     // from back to front, so that the lights and the flock are hidden by what is nearer
