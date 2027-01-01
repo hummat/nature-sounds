@@ -16,7 +16,8 @@ function course(values, at) {
  *   constructor(view)  makes its programs and textures with `view.program` and `view.texture`, which are dropped with it
  *   resize(W, H)       optional: the canvas has a new size in device pixels
  *   draw(frame)        once per frame, see `View.draw`
- *   spot(layer)        where the name of a sound goes: { x, y } in CSS pixels, or nothing to hide it
+ *   spot(layer)        where the name of a sound goes: { x, y } in CSS pixels, or nothing to hide it; `faint: true` while
+ *                      the picture shows nothing of the sound
  */
 const PICTURES = {};
 
@@ -98,6 +99,59 @@ vec3 heaven(vec2 p, float wide, float edge) {
 }
 `;
 
+const TWIGS = 2048, TREE = 0.024; // points of a row of trees, and how high a tree is if the row is 1 wide
+const WOOD = 1024, TIERS = 36, DEPTH = TIERS / 1.8; // a piece of wood that repeats: points across, rows of trees, height in trees
+/** A row of conifers that goes on at its other end: how high it is, how light the tree is. */
+function conifers() {
+  const high = new Float32Array(TWIGS).fill(0.22), light = new Float32Array(TWIGS).fill(0.5);
+  for (let at = 0; at < TWIGS; at += 7 + 13 * Math.random()) {
+    const tall = 0.4 + 0.6 * Math.random(), shade = Math.random(), half = TWIGS * TREE * (0.13 + 0.09 * Math.random()) * (0.5 + 0.5 * tall);
+    for (let d = -Math.ceil(half); d <= half; d++) {
+      const t = 1 - Math.abs(d) / half, n = (Math.round(at) + d + TWIGS) % TWIGS, h = Math.min(1, tall * (t + 0.05 * Math.sin(t * 30)));
+      if (h > high[n]) { high[n] = h; light[n] = shade; }
+    }
+  }
+  return { high, light };
+}
+/** Rows of these trees from above, each before the last: light at the top of a tree, dark between them. */
+function woods({ high, light }) {
+  const tall = WOOD / 2, dots = new Uint8Array(WOOD * tall), moved = Array.from({ length: TIERS }, () => Math.floor(TWIGS * Math.random())), size = moved.map(() => 0.75 + 0.5 * Math.random());
+  for (let y = 0; y < tall; y++) for (let x = 0; x < WOOD; x++) {
+    const at = ((y + 0.5) / tall) * TIERS;
+    let into = 0, n = 0;
+    for (let row = Math.floor(at) + 2; row > at - 1; row--) {
+      const r = row % TIERS;
+      n = (x * (TWIGS / WOOD) + moved[r]) % TWIGS;
+      into = (at - row) / 1.8 + high[n] * size[r];
+      if (into > 0) break;
+    }
+    dots[y * WOOD + x] = 175 * Math.exp(-2.6 * Math.max(0, into)) * (0.55 + 0.9 * light[n]);
+  }
+  return dots;
+}
+/** A smooth random pattern over x and y from 0 to 1 that repeats. */
+function pattern(cells, tall = cells) {
+  const knots = Float32Array.from({ length: cells * tall }, () => Math.random()), ease = (t) => t * t * (3 - 2 * t);
+  return (x, y) => {
+    x = ((x % 1) + 1) % 1 * cells; y = ((y % 1) + 1) % 1 * tall;
+    const i = Math.floor(x) % cells, j = Math.floor(y) % tall, u = ease(x % 1), v = ease(y % 1), at = (i, j) => knots[(j % tall) * cells + (i % cells)];
+    return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
+  };
+}
+
+/** Whether two names touch while both move straight from one place to another in the same time. */
+function meet(a, b) {
+  let start = 0, end = 1;
+  for (const [axis, reach] of [["x", (a.wide + b.wide) / 2 - 8], ["y", 17]]) {
+    const gap = a.from[axis] - b.from[axis], way = a.to[axis] - b.to[axis] - gap;
+    if (!way) { if (Math.abs(gap) >= reach) return false; continue; }
+    const [first, last] = [(-reach - gap) / way, (reach - gap) / way].sort((p, q) => p - q);
+    start = Math.max(start, first);
+    end = Math.min(end, last);
+  }
+  return start < end;
+}
+
 class View {
   /** `layers`: name, label and colour ([r, g, b] from 0 to 1) of each sound in the order of the profiles; `typical`: dB at full level; `shown`: the first picture. */
   constructor(canvas, labels, layers, typical, shown) {
@@ -141,6 +195,7 @@ class View {
     this.picture = new PICTURES[this.shown](this);
     this.canvas.width = 0; // it still has to learn its size
     this.tagged = -1e9;
+    for (const layer of this.layers) layer.named = null; // where its name stands while it can be seen
   }
   /** Change to another picture: the old one fades away first. */
   show(name) {
@@ -385,21 +440,43 @@ class View {
     if (layer.label !== text) layer.tag.textContent = layer.label = text;
   }
 
-  /** Put the names where the picture wants them, without covering each other or the title. */
+  /**
+   * Put the names near where the picture wants them, without covering each other or the title. A name rests for at least
+   * four seconds and then glides, if nothing is in its way; only one that is far off for long fades out and comes back.
+   */
   tag(standing) {
-    const width = this.canvas.clientWidth, placed = [];
-    for (const layer of this.layers) if (!standing.includes(layer)) layer.tag.style.opacity = 0;
+    const width = this.canvas.clientWidth, now = this.tagged, { title, bottom } = this, stage = `${width} ${Math.round(bottom)}`, settled = [], waiting = [];
+    const same = stage === this.stage; // or everything is somewhere else
+    this.stage = stage;
+    const hide = (layer) => { layer.tag.style.opacity = 0; layer.named = null; };
+    const fits = ({ x, y }, wide) => y > 12 && !(y < title.bottom + 8 && x - wide / 2 < title.right);
+    const free = (from, to, wide, others) => fits(to, wide) && !others.some((other) => meet({ from: this.calm.matches ? to : from, to, wide }, other));
+    const settle = ({ layer, wide, faint, before }, to, since) => {
+      const { style } = layer.tag;
+      settled.push({ from: before && !this.calm.matches ? before : to, to, wide });
+      style.transition = before ? "" : "opacity .5s"; // what can't be seen needn't glide
+      style.transform = `translate(${to.x.toFixed(1)}px, ${to.y.toFixed(1)}px) translate(-50%, -50%)`;
+      style.opacity = faint ? 0.6 : 1;
+      layer.named = { x: to.x, y: to.y, since };
+    };
+    for (const layer of this.layers) if (!standing.includes(layer)) hide(layer);
     for (const layer of [...standing].reverse()) {
-      const spot = this.picture.spot(layer);
-      if (!spot) { layer.tag.style.opacity = 0; continue; }
-      const wide = layer.label.length * 7.5 + 28, x = Math.min(width - wide / 2 - 8, Math.max(wide / 2 + 8, spot.x));
-      let { y } = spot;
-      const under = y < this.title.bottom + 8 && x - wide / 2 < this.title.right; // the title is in the way: the name moves below it
-      if (under) y = this.title.bottom + 20;
-      for (let turn = 0; turn < placed.length; turn++) for (const other of placed) if (Math.abs(other.x - x) < (other.wide + wide) / 2 && Math.abs(other.y - y) < 19) y = other.y + (under ? 19.5 : -19.5);
-      placed.push({ x, y, wide });
-      layer.tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
-      layer.tag.style.opacity = layer.presence > 0.5 && y > 12 && !(y < this.title.bottom + 8 && x - wide / 2 < this.title.right) ? 1 : 0;
+      const spot = layer.presence > 0.5 && this.picture.spot(layer);
+      if (!spot) { hide(layer); continue; }
+      const wide = layer.label.length * 7.5 + 28, before = layer.named, x = Math.min(width - wide / 2 - 8, Math.max(wide / 2 + 8, spot.x));
+      const goal = { x, y: fits({ x, y: spot.y }, wide) ? spot.y : title.bottom + 20 }; // below the title if that is in the way
+      const name = { layer, wide, before, goal, faint: spot.faint, off: before && Math.hypot(before.x - x, before.y - goal.y) };
+      if (before && (name.off < 40 || (same && now - before.since < 4000)) && free(before, before, wide, settled)) settle(name, before, before.since);
+      else waiting.push(name);
     }
+    waiting.forEach((name, n) => {
+      const { wide, before, goal } = name, others = [...settled, ...waiting.slice(n + 1).filter((other) => other.before).map((other) => ({ from: other.before, to: other.before, wide: other.wide }))];
+      for (let step = 0; step < 15; step++) {
+        const to = { x: goal.x, y: goal.y + 10 * Math.ceil(step / 2) * (step % 2 ? -1 : 1) };
+        if (free(before ?? to, to, wide, others)) return settle(name, to, now);
+      }
+      if (before && (name.off < 90 || now - before.since < 9000) && free(before, before, wide, settled)) settle(name, before, before.since);
+      else hide(name.layer);
+    });
   }
 }
